@@ -218,11 +218,17 @@ fn report_with(
         if wall_limit.is_some_and(|l| started.elapsed() > l) {
             break;
         }
-        let Some(event) = stream.recv_timeout(Duration::from_millis(250)) else {
-            if wall_limit.is_some() {
-                continue;
-            }
-            break;
+        // Live sources are polled so the time limit is honoured; a file can go
+        // quiet for a long time while it decodes up to the start point.
+        let event = match wall_limit {
+            Some(_) => match stream.recv_timeout(Duration::from_millis(250)) {
+                Some(event) => event,
+                None => continue,
+            },
+            None => match stream.recv() {
+                Some(event) => event,
+                None => break,
+            },
         };
         match event {
             SourceEvent::Frame(frame) => {
