@@ -89,7 +89,9 @@ fn ask_portal(token: Option<String>, sink: &FrameSink) -> Result<Option<Share>> 
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) if sink.stopped() => return Ok(None),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(CaptureError::Device("the screen sharing portal stopped answering".into()));
+                return Err(CaptureError::Device(
+                    "the screen sharing portal stopped answering".into(),
+                ));
             }
         }
     }
@@ -105,12 +107,14 @@ pub fn start(options: WindowOptions) -> FrameStream {
     FrameStream::spawn("duelnote-window", Delivery::DropWhenBusy, move |sink| {
         let mut token = options.restore_token.clone();
         loop {
-            let Some(share) = ask_portal(token.clone(), sink)? else { return Ok(()) };
+            let Some(share) = ask_portal(token.clone(), sink)? else {
+                return Ok(());
+            };
             if let Some(t) = &share.token {
                 sink.restore_token(t.clone());
             }
             let had_token = token.is_some();
-            match stream_node(share.fd, share.node, options.sample_fps, sink)? {
+            match stream_node(Some(share.fd), share.node, options.sample_fps, sink)? {
                 Outcome::Stopped | Outcome::Ended => return Ok(()),
                 Outcome::NoFrames if had_token => {
                     log::warn!("the saved window share delivered no frames; asking again");
@@ -219,12 +223,16 @@ fn format_params() -> Vec<u8> {
     .into_inner()
 }
 
-fn stream_node(fd: OwnedFd, node: u32, fps: f32, sink: &FrameSink) -> Result<Outcome> {
+fn stream_node(fd: Option<OwnedFd>, node: u32, fps: f32, sink: &FrameSink) -> Result<Outcome> {
     let pw_err = |e: pw::Error| CaptureError::Device(format!("PipeWire: {e}"));
     pw::init();
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(pw_err)?;
     let context = pw::context::ContextRc::new(&mainloop, None).map_err(pw_err)?;
-    let core = context.connect_fd_rc(fd, None).map_err(pw_err)?;
+    let core = match fd {
+        Some(fd) => context.connect_fd_rc(fd, None),
+        None => context.connect_rc(None),
+    }
+    .map_err(pw_err)?;
 
     let state = Rc::new(RefCell::new(State {
         sink: sink.clone(),
@@ -250,7 +258,8 @@ fn stream_node(fd: OwnedFd, node: u32, fps: f32, sink: &FrameSink) -> Result<Out
     let on_quit = mainloop.clone();
     let _listener = stream
         .add_local_listener_with_user_data(state.clone())
-        .state_changed(move |_, state, _, new| {
+        .state_changed(move |_, state, old, new| {
+            log::debug!("window stream {old:?} -> {new:?}");
             if matches!(
                 new,
                 pw::stream::StreamState::Error(_) | pw::stream::StreamState::Unconnected
@@ -349,4 +358,47 @@ fn stream_node(fd: OwnedFd, node: u32, fps: f32, sink: &FrameSink) -> Result<Out
     mainloop.run();
     let outcome = state.borrow_mut().outcome.take().unwrap_or(Outcome::Ended);
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads a local PipeWire video node, without the portal. Run with
+    /// DUELNOTE_PW_NODE=<id> cargo test -p duelnote-capture -- --ignored
+    #[test]
+    #[ignore = "needs a PipeWire video node"]
+    fn reads_a_local_node() {
+        let node: u32 = std::env::var("DUELNOTE_PW_NODE")
+            .expect("set DUELNOTE_PW_NODE")
+            .parse()
+            .unwrap();
+        let stream = FrameStream::spawn("pw-test", Delivery::DropWhenBusy, move |sink| {
+            stream_node(None, node, 8., sink).map(|_| ())
+        });
+        let mut frames = 0;
+        while let Some(event) = stream.recv_timeout(Duration::from_secs(8)) {
+            if let crate::SourceEvent::Frame(f) = event {
+                assert_eq!(f.rgb.len(), (f.width * f.height * 3) as usize);
+                frames += 1;
+                if frames == 1 {
+                    let bar = |i: u32| f.pixel(f.width * (2 * i + 1) / 14, f.height / 4);
+                    println!(
+                        "first frame {}x{}, second bar {:?}, sixth bar {:?}",
+                        f.width,
+                        f.height,
+                        bar(1),
+                        bar(5)
+                    );
+                }
+                if frames == 10 {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        println!("{frames} frames");
+        assert!(frames >= 10);
+    }
 }
