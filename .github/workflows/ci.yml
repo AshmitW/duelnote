@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       macos:
@@ -22,6 +21,7 @@ env:
 jobs:
   licences:
     name: Dependency licences
+    if: "github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore: bump version')"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -29,9 +29,9 @@ jobs:
         with:
           command: check licenses
 
-  # Each OS tests and then packages in one job, so a slow runner on one OS
-  # never holds up the others. macOS runs only from a manual run with the
-  # macOS box ticked; packages are built on version bumps and manual runs.
+  # Runs only on version bump commits and manual runs, to save Actions minutes;
+  # checks run locally before each push. Each OS tests and packages in one job,
+  # so a slow runner never holds up the others. macOS needs the manual box.
   build:
     name: Build (${{ matrix.os }})
     strategy:
@@ -40,8 +40,7 @@ jobs:
         os: >-
           ${{ fromJSON(inputs.macos && '["ubuntu-24.04","windows-latest","macos-latest"]' || '["ubuntu-24.04","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    env:
-      PACKAGE: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore: bump version') }}"
+    if: "github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore: bump version')"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -61,28 +60,25 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
       - uses: taiki-e/install-action@v2
-        if: env.PACKAGE == 'true'
         with:
           tool: cargo-packager
       # cargo-packager saves its AppRun helper as 0764, which current appimagetool rejects.
       - name: Fetch AppRun helper
-        if: env.PACKAGE == 'true' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           mkdir -p ~/.cache/.cargo-packager/AppImage
           curl -fsSL -o ~/.cache/.cargo-packager/AppImage/AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
           chmod 755 ~/.cache/.cargo-packager/AppImage/AppRun-x86_64
       - name: Build packages
-        if: env.PACKAGE == 'true'
         shell: bash
         run: cargo packager --release -p duelnote-app --formats ${{ runner.os == 'Linux' && 'appimage,deb' || runner.os == 'macOS' && 'dmg' || 'nsis' }}
       - name: Build rpm
-        if: env.PACKAGE == 'true' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           cargo install cargo-generate-rpm --locked
           mkdir -p dist
           cargo generate-rpm -p crates/duelnote-app -o dist/
       - uses: actions/upload-artifact@v4
-        if: env.PACKAGE == 'true'
         with:
           name: duelnote-${{ runner.os }}
           path: |
