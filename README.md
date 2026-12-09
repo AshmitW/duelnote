@@ -1,0 +1,101 @@
+# Duelnote
+
+Duelnote is a companion app that helps you get better at turn-based battles. It follows the battle on your screen as you play, gives you a range of tools to train with, and keeps every battle as a log you can review and replay.
+
+The goal is to help you learn faster: learn the sets you keep running into, get a feel for the numbers, and understand afterwards why a battle went the way it did. It brings all of that into one place, so it can be the one companion app you keep open while you play.
+
+It only watches. It never sends input to the game, and everything runs on your own machine.
+
+Works with Champions on Android and Nintendo Switch. iPhone and iPad should work too if you mirror the screen to a window on your computer (for example iPhone Mirroring on a Mac) and capture that window, but this is untested.
+
+> **Status:** early development (0.x). There are no releases yet. Builds from CI are for testing only.
+
+## Inputs
+
+| Input | How it works |
+|---|---|
+| Android phone (USB or wireless adb) | Duelnote opens its own view-only screen stream. It sends no input and works next to an existing screen cast. Needs `adb` from Google's platform-tools. |
+| Capture card | Opens the card as a camera. |
+| Any window | Captures a window you pick, such as a capture-card viewer or a cast window. |
+| Video file | Reads a recording after the fact. |
+
+## Install
+
+There are no packaged releases yet. Once there are, they will be:
+
+- **Linux:** AppImage (recommended), `.deb` and `.rpm`. Tested on Fedora with Wayland.
+- **Windows:** installer. Untested.
+- **macOS:** `.dmg`. Untested.
+
+The builds are not code-signed, so the system warns you the first time:
+
+- **macOS (Gatekeeper):** right-click the app in Finder, choose **Open**, then **Open** again. Or run `xattr -dr com.apple.quarantine /Applications/Duelnote.app`.
+- **Windows (SmartScreen):** on the "Windows protected your PC" screen, click **More info**, then **Run anyway**.
+
+## First run
+
+The setup asks for:
+
+1. **Input source.** Pick your phone, capture card, a window or a file.
+2. **Data sources.** Turn each source on or off (see Privacy).
+3. **Icon download (optional).** Duelnote can download menu icons from a third-party community source into a local cache, to recognise the opponent's team at team preview. It works without them, with a short manual pick instead.
+
+On a phone, turn on **Do Not Disturb** before playing. Notifications cover the screen and Duelnote marks those moments as unreadable.
+
+## Privacy
+
+Everything runs locally. There is no account, no server, no telemetry and no cloud AI.
+
+Duelnote downloads only:
+
+- data packs (game data, damage calculator, sample sets, usage statistics, screen layouts) from the project's data repository and any community sources you add yourself;
+- the optional icon cache described above.
+
+Your battles, teams, settings and evidence crops (small images kept behind uncertain readings, deleted after 30 days by default) stay on your machine.
+
+## Not for tournaments
+
+Unofficial fan-made tool. Not affiliated with or endorsed by the game's makers. Not for use in official tournaments.
+
+## Building from source
+
+You need a current stable Rust toolchain.
+
+Linux packages (Fedora):
+
+```sh
+sudo dnf install gcc clang fontconfig-devel wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel openssl-devel vulkan-loader
+```
+
+Linux packages (Ubuntu/Debian):
+
+```sh
+sudo apt install gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libvulkan1
+```
+
+Then:
+
+```sh
+cargo run --release
+cargo test --workspace
+```
+
+To build without X11 support on Linux (Wayland only), use `cargo build --no-default-features`.
+
+## Credits
+
+Duelnote builds on:
+
+- [Smogon damage-calc](https://github.com/smogon/damage-calc) (MIT): the damage calculator.
+- [Showdown](https://github.com/smogon) (MIT): game data.
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache-2.0): text recognition models.
+- [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0): the phone screen stream server.
+- [GPUI Kit / gpui-component](https://github.com/longbridge/gpui-kit) (Apache-2.0) and Zed's GPUI (Apache-2.0): the interface toolkit.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
