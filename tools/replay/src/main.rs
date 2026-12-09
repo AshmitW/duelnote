@@ -1,0 +1,173 @@
+//! Footage replayer: feeds recordings through the same pipeline as a live
+//! source and reports what came out. Recordings are listed in the git-ignored
+//! `tools/local.toml`; nothing read from them is ever written into the repo.
+
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::{Duration, Instant},
+};
+
+use duelnote_capture::{FileOptions, Frame, Pace, SourceEvent, play_file};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Local {
+    recordings: Recordings,
+}
+
+#[derive(Deserialize)]
+struct Recordings {
+    dir: PathBuf,
+    #[serde(default)]
+    singles: Vec<String>,
+    #[serde(default)]
+    doubles: Vec<String>,
+}
+
+const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|<file>] [--fps N] [--realtime] \
+[--start SECONDS] [--end SECONDS] [--save-every N]";
+
+struct Args {
+    target: String,
+    fps: f32,
+    pace: Pace,
+    start: Duration,
+    end: Option<Duration>,
+    save_every: Option<u64>,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut args = Args {
+        target: "all".into(),
+        fps: duelnote_capture::DEFAULT_FPS,
+        pace: Pace::Fastest,
+        start: Duration::ZERO,
+        end: None,
+        save_every: None,
+    };
+    let mut it = std::env::args().skip(1);
+    let secs = |v: Option<String>| -> Result<Duration, String> {
+        v.and_then(|s| s.parse::<f64>().ok())
+            .map(Duration::from_secs_f64)
+            .ok_or_else(|| USAGE.to_string())
+    };
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--fps" => args.fps = it.next().and_then(|v| v.parse().ok()).ok_or(USAGE)?,
+            "--realtime" => args.pace = Pace::RealTime,
+            "--start" => args.start = secs(it.next())?,
+            "--end" => args.end = Some(secs(it.next())?),
+            "--save-every" => {
+                args.save_every = Some(it.next().and_then(|v| v.parse().ok()).ok_or(USAGE)?)
+            }
+            "-h" | "--help" => return Err(USAGE.into()),
+            other if !other.starts_with('-') => args.target = other.into(),
+            _ => return Err(USAGE.into()),
+        }
+    }
+    Ok(args)
+}
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn files(target: &str) -> Result<Vec<PathBuf>, String> {
+    if Path::new(target).is_file() {
+        return Ok(vec![target.into()]);
+    }
+    let config = workspace_root().join("tools/local.toml");
+    let text = std::fs::read_to_string(&config).map_err(|_| {
+        format!(
+            "{} is missing; it lists the local recordings",
+            config.display()
+        )
+    })?;
+    let local: Local = toml::from_str(&text).map_err(|e| e.to_string())?;
+    let r = local.recordings;
+    let names: Vec<&String> = match target {
+        "singles" => r.singles.iter().collect(),
+        "doubles" => r.doubles.iter().collect(),
+        "all" => r.singles.iter().chain(&r.doubles).collect(),
+        _ => return Err(format!("no file or set named {target}")),
+    };
+    Ok(names.into_iter().map(|n| r.dir.join(n)).collect())
+}
+
+/// Writes a frame as a binary PPM, which needs no image library.
+fn save_ppm(frame: &Frame, path: &Path) -> std::io::Result<()> {
+    let mut data = format!("P6\n{} {}\n255\n", frame.width, frame.height).into_bytes();
+    data.extend_from_slice(&frame.rgb);
+    std::fs::write(path, data)
+}
+
+fn replay(path: &Path, args: &Args) -> Result<(), String> {
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video")
+        .to_string();
+    let out_dir = workspace_root().join("target/replay-frames").join(&name);
+    if args.save_every.is_some() {
+        std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    }
+    let options = FileOptions {
+        path: path.into(),
+        fps: args.fps,
+        pace: args.pace,
+        start: args.start,
+        end: args.end,
+    };
+    let started = Instant::now();
+    let mut count = 0u64;
+    let mut first: Option<Duration> = None;
+    let mut last = Duration::ZERO;
+    let mut size = (0, 0);
+    let mut decoded = 0;
+    for event in play_file(options) {
+        match event {
+            SourceEvent::Frame(frame) => {
+                first.get_or_insert(frame.time);
+                last = frame.time;
+                size = (frame.width, frame.height);
+                decoded = frame.index + 1;
+                if args.save_every.is_some_and(|n| count.is_multiple_of(n)) {
+                    let file = out_dir.join(format!("{:07.2}.ppm", frame.time.as_secs_f64()));
+                    save_ppm(&frame, &file).map_err(|e| e.to_string())?;
+                }
+                count += 1;
+            }
+            SourceEvent::Ended => break,
+            SourceEvent::Failed(e) => return Err(format!("{name}: {e}")),
+        }
+    }
+    let wall = started.elapsed();
+    let span = last.saturating_sub(first.unwrap_or_default());
+    println!(
+        "{name}: {count} frames at {}x{} from {:.1}s to {:.1}s ({decoded} pictures decoded) in {:.1}s, {:.1}x real time",
+        size.0,
+        size.1,
+        first.unwrap_or_default().as_secs_f64(),
+        last.as_secs_f64(),
+        wall.as_secs_f64(),
+        span.as_secs_f64() / wall.as_secs_f64().max(0.001),
+    );
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let result = parse_args().and_then(|args| {
+        for path in files(&args.target)? {
+            replay(&path, &args)?;
+        }
+        Ok(())
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

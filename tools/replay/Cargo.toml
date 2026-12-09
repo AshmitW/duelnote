@@ -1,0 +1,16 @@
+[package]
+name = "duelnote-replay"
+description = "Development tool: plays local recordings through Duelnote's pipeline. Never shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+duelnote-capture = { path = "../../crates/duelnote-capture" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+[lints]
+workspace = true
