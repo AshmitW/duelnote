@@ -1,0 +1,76 @@
+# 16:9 layout profile (Switch). Measured on 1920x1080 footage from published
+# videos, singles only, so it stays beta until checked against a real capture.
+# Doubles boxes and the target panel are placed from the phone layout and
+# have not been seen on a 16:9 screen yet.
+name = "16:9"
+version = 1
+beta = true
+reference = [1920, 1080]
+# Menu icons are drawn this many pixels wide on the reference frame.
+icon_size = 106
+
+# x, y, width, height in reference pixels.
+[regions]
+opp_name_right = { anchor = "top-right", rect = [1578, 44, 250, 64] }
+opp_name_left = { anchor = "top-right", rect = [1181, 44, 250, 64] }
+opp_hp_right = { anchor = "top-right", rect = [1728, 112, 132, 66] }
+opp_hp_left = { anchor = "top-right", rect = [1331, 112, 132, 66] }
+opp_clock = { anchor = "top-right", rect = [1510, 162, 114, 50] }
+move_time = { anchor = "top-right", rect = [1770, 296, 86, 56] }
+move_time_label = { anchor = "top-right", rect = [1580, 300, 150, 46] }
+battle_info = { anchor = "top-right", rect = [1714, 370, 152, 54] }
+move_info = { anchor = "top-right", rect = [1714, 448, 152, 54] }
+fight = { anchor = "bottom-right", rect = [1712, 760, 140, 64] }
+back = { anchor = "bottom-right", rect = [1650, 1013, 90, 56] }
+
+own_name_a = { anchor = "bottom-left", rect = [144, 928, 176, 56] }
+own_name_b = { anchor = "bottom-left", rect = [541, 928, 176, 56] }
+own_hp_a = { anchor = "bottom-left", rect = [238, 994, 178, 62] }
+own_hp_b = { anchor = "bottom-left", rect = [635, 994, 178, 62] }
+own_clock = { anchor = "bottom-left", rect = [324, 862, 110, 54] }
+
+message = { anchor = "center", rect = [280, 772, 1350, 100] }
+
+preview_title = { anchor = "top-center", rect = [680, 210, 290, 62] }
+battle_format = { anchor = "top-center", rect = [975, 12, 210, 70] }
+switch_tab = { anchor = "top-center", rect = [790, 104, 205, 56] }
+results_continue = { anchor = "bottom-center", rect = [1350, 950, 320, 84] }
+target_battle_info = { anchor = "bottom-center", rect = [960, 975, 150, 56] }
+
+opp_icon_1 = { anchor = "top-right", rect = [1590, 152, 160, 130] }
+opp_icon_2 = { anchor = "top-right", rect = [1590, 278, 160, 130] }
+opp_icon_3 = { anchor = "top-right", rect = [1590, 404, 160, 130] }
+opp_icon_4 = { anchor = "top-right", rect = [1590, 530, 160, 130] }
+opp_icon_5 = { anchor = "top-right", rect = [1590, 656, 160, 130] }
+opp_icon_6 = { anchor = "top-right", rect = [1590, 782, 160, 130] }
+
+[[screens]]
+screen = "results"
+region = "results_continue"
+text = "Continue Battling"
+
+[[screens]]
+screen = "target-panel"
+region = "target_battle_info"
+text = "Battle Info"
+
+[[screens]]
+screen = "team-preview"
+region = "preview_title"
+text = "Select"
+prefix = true
+
+[[screens]]
+screen = "switch"
+region = "switch_tab"
+text = "Moves & More"
+
+[[screens]]
+screen = "move-menu"
+region = "move_info"
+text = "Move Info"
+
+[[screens]]
+screen = "battle-idle"
+region = "battle_info"
+text = "Battle Info"

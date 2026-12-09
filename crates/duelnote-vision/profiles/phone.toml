@@ -1,0 +1,83 @@
+# Phone layout profile. Regions are measured on a reference frame and pinned
+# to an anchor; on other screens they scale with the screen height, so phones
+# with other shapes still line up. Shipped in data packs so a game update
+# that moves the UI can be fixed without an app update.
+name = "phone"
+version = 1
+reference = [2992, 1224]
+# Menu icons are drawn this many pixels wide on the reference frame.
+icon_size = 120
+
+# x, y, width, height in reference pixels.
+[regions]
+# Opponent boxes, top right. In singles only the right-hand box is used.
+opp_name_right = { anchor = "top-right", rect = [2525, 38, 265, 62] }
+opp_name_left = { anchor = "top-right", rect = [2075, 38, 265, 62] }
+opp_hp_right = { anchor = "top-right", rect = [2668, 110, 155, 76] }
+opp_hp_left = { anchor = "top-right", rect = [2217, 110, 155, 76] }
+opp_clock = { anchor = "top-right", rect = [2438, 166, 128, 58] }
+move_time = { anchor = "top-right", rect = [2694, 260, 100, 62] }
+move_time_label = { anchor = "top-right", rect = [2476, 264, 172, 54] }
+battle_info = { anchor = "top-right", rect = [2564, 378, 170, 64] }
+move_info = { anchor = "top-right", rect = [2564, 464, 170, 66] }
+fight = { anchor = "bottom-right", rect = [2668, 814, 156, 74] }
+back = { anchor = "bottom-right", rect = [2598, 1148, 102, 64] }
+
+# Own boxes, bottom left. In singles only the left-hand box is used.
+own_name_a = { anchor = "bottom-left", rect = [256, 1078, 196, 64] }
+own_name_b = { anchor = "bottom-left", rect = [706, 1076, 196, 66] }
+own_hp_a = { anchor = "bottom-left", rect = [358, 1154, 200, 70] }
+own_hp_b = { anchor = "bottom-left", rect = [812, 1154, 200, 70] }
+own_clock = { anchor = "bottom-left", rect = [456, 990, 124, 60] }
+
+# Battle messages: one left-aligned line in a band below the middle.
+message = { anchor = "center", rect = [725, 862, 1720, 140] }
+
+# Labels that identify screens.
+preview_title = { anchor = "top-center", rect = [1180, 238, 340, 70] }
+battle_format = { anchor = "top-center", rect = [1500, 12, 240, 74] }
+switch_tab = { anchor = "top-center", rect = [1300, 112, 240, 72] }
+results_continue = { anchor = "bottom-center", rect = [1935, 1078, 375, 100] }
+# Doubles target panel: "Battle Info" moves to the bottom middle.
+target_battle_info = { anchor = "bottom-center", rect = [1500, 1115, 170, 64] }
+
+# Team preview: the opponent's six icons, top to bottom.
+opp_icon_1 = { anchor = "top-right", rect = [2222, 168, 160, 142] }
+opp_icon_2 = { anchor = "top-right", rect = [2222, 309, 160, 142] }
+opp_icon_3 = { anchor = "top-right", rect = [2222, 450, 160, 142] }
+opp_icon_4 = { anchor = "top-right", rect = [2222, 591, 160, 142] }
+opp_icon_5 = { anchor = "top-right", rect = [2222, 732, 160, 142] }
+opp_icon_6 = { anchor = "top-right", rect = [2222, 873, 160, 142] }
+
+# Screens, checked in order: the first whose label reads as the given text
+# wins. "prefix" only needs the start to match ("Select 3" or "Select 4").
+[[screens]]
+screen = "results"
+region = "results_continue"
+text = "Continue Battling"
+
+[[screens]]
+screen = "target-panel"
+region = "target_battle_info"
+text = "Battle Info"
+
+[[screens]]
+screen = "team-preview"
+region = "preview_title"
+text = "Select"
+prefix = true
+
+[[screens]]
+screen = "switch"
+region = "switch_tab"
+text = "Moves & More"
+
+[[screens]]
+screen = "move-menu"
+region = "move_info"
+text = "Move Info"
+
+[[screens]]
+screen = "battle-idle"
+region = "battle_info"
+text = "Battle Info"
