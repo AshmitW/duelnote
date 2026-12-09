@@ -7,6 +7,10 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+matroska-demuxer = "0.8"
+mp4 = "0.14"
+openh264 = "0.9"
+thiserror = "2"
 
 [lints]
 workspace = true
