@@ -10,7 +10,7 @@ use std::{
 
 use duelnote_capture::{
     CardOptions, FileOptions, Frame, FrameStream, Pace, PhoneOptions, ServerFile, SourceEvent,
-    list_cards, play_file, start_card, start_phone,
+    WindowOptions, list_cards, play_file, start_card, start_phone, start_window,
 };
 use serde::Deserialize;
 
@@ -38,7 +38,8 @@ struct Recordings {
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
 [--start SECONDS] [--end SECONDS] [--save-every N]\n\
 phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
-card[:N]: watches capture card N (default 0) until --end SECONDS, default 5";
+card[:N]: watches capture card N (default 0) until --end SECONDS, default 5\n\
+window: shares a window through the system picker until --end SECONDS, default 20";
 
 struct Args {
     target: String,
@@ -151,6 +152,23 @@ fn watch_phone(args: &Args) -> Result<(), String> {
     report("phone", start_phone(options), args, Some(limit))
 }
 
+/// Window capture. The restore token is kept under target/ so a second run
+/// can skip the portal's picker.
+fn watch_window(args: &Args) -> Result<(), String> {
+    let token_file = workspace_root().join("target/window-restore-token");
+    let options = WindowOptions {
+        restore_token: std::fs::read_to_string(&token_file).ok(),
+        window_id: None,
+        sample_fps: args.fps,
+    };
+    let limit = args.end.unwrap_or(Duration::from_secs(20));
+    let stream = start_window(options);
+    report_with("window", stream, args, Some(limit), |token| {
+        let _ = std::fs::write(&token_file, token);
+        println!("window: saved a restore token");
+    })
+}
+
 fn watch_card(index: &str, args: &Args) -> Result<(), String> {
     let cards = list_cards().map_err(|e| e.to_string())?;
     for c in &cards {
@@ -175,6 +193,16 @@ fn report(
     stream: FrameStream,
     args: &Args,
     wall_limit: Option<Duration>,
+) -> Result<(), String> {
+    report_with(name, stream, args, wall_limit, |_| {})
+}
+
+fn report_with(
+    name: &str,
+    stream: FrameStream,
+    args: &Args,
+    wall_limit: Option<Duration>,
+    on_token: impl Fn(&str),
 ) -> Result<(), String> {
     let out_dir = workspace_root().join("target/replay-frames").join(name);
     if args.save_every.is_some() {
@@ -208,6 +236,7 @@ fn report(
                 }
                 count += 1;
             }
+            SourceEvent::RestoreToken(token) => on_token(&token),
             SourceEvent::Ended => break,
             SourceEvent::Failed(e) => return Err(format!("{name}: {e}")),
         }
@@ -230,6 +259,9 @@ fn main() -> ExitCode {
     let result = parse_args().and_then(|args| {
         if args.target == "phone" {
             return watch_phone(&args);
+        }
+        if args.target == "window" {
+            return watch_window(&args);
         }
         if let Some(index) = args.target.strip_prefix("card") {
             return watch_card(index, &args);

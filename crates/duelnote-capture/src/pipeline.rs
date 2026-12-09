@@ -64,6 +64,9 @@ impl Sampler {
 #[derive(Debug)]
 pub enum SourceEvent {
     Frame(Frame),
+    /// Window capture on Wayland: a token that lets the next session reuse
+    /// the user's window choice without asking again. Save it in settings.
+    RestoreToken(String),
     /// The source finished (end of file, or the device went away cleanly).
     Ended,
     Failed(CaptureError),
@@ -106,6 +109,11 @@ impl FrameSink {
                 Err(mpsc::TrySendError::Disconnected(_)) => false,
             },
         }
+    }
+
+    /// Passes on a window capture restore token.
+    pub fn restore_token(&self, token: String) {
+        let _ = self.tx.send(SourceEvent::RestoreToken(token));
     }
 
     pub fn end(&self, result: Result<(), CaptureError>) {
