@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Duelnote
+Comment=Local battle companion with live damage calcs and battle logs
+Exec=duelnote
+Icon=duelnote
+Categories=Utility;
+Terminal=false
+StartupWMClass=duelnote
