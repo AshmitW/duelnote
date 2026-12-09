@@ -1406,6 +1406,7 @@ dependencies = [
  "gpui-base",
  "gpui-component",
  "gpui-kit",
+ "log",
 ]
 
 [[package]]

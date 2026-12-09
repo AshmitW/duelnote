@@ -10,6 +10,7 @@ publish = false
 gpui-kit.workspace = true
 gpui-component.workspace = true
 gpui-base.workspace = true
+log.workspace = true
 
 [lints]
 workspace = true

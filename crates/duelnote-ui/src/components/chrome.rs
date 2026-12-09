@@ -1,0 +1,166 @@
+use gpui_kit::{prelude::FluentBuilder, *};
+
+use super::primitives::{TextStyleExt, icon};
+use crate::{
+    assets::{Icon, MARK},
+    theme::{color, radius, space, text},
+};
+
+/// Where the user is in a battle's life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
+    Preview,
+    Battle,
+    Review,
+}
+
+impl Step {
+    const ALL: [Step; 3] = [Step::Preview, Step::Battle, Step::Review];
+
+    fn label(self) -> &'static str {
+        match self {
+            Step::Preview => "Preview",
+            Step::Battle => "Battle",
+            Step::Review => "Review",
+        }
+    }
+}
+
+/// Preview → Battle → Review, with the current step filled.
+#[derive(IntoElement)]
+pub struct JourneyPill {
+    current: Step,
+}
+
+impl JourneyPill {
+    pub fn new(current: Step) -> Self {
+        Self { current }
+    }
+}
+
+impl RenderOnce for JourneyPill {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(space::S1)
+            .p(px(5.))
+            .rounded(radius::PILL)
+            .bg(color::VEIL_2);
+        for (i, step) in Step::ALL.into_iter().enumerate() {
+            if i > 0 {
+                row = row.child(div().w(px(18.)).h(px(1.)).bg(color::HAIR));
+            }
+            let on = step == self.current;
+            let done = step < self.current;
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space::S3)
+                    .px(space::S7)
+                    .py(px(7.))
+                    .rounded(radius::PILL)
+                    .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                    .when(done, |el| {
+                        el.text_color(color::TEXT)
+                            .child(div().size(px(6.)).rounded(radius::PILL).bg(color::YOU))
+                    })
+                    .when(on, |el| el.bg(color::TEXT).text_color(color::NIGHT).font_weight(text::STRONG))
+                    .child(step.label()),
+            );
+        }
+        row
+    }
+}
+
+/// The floating top row: mark and name, the journey pill, match info and settings.
+#[derive(IntoElement)]
+pub struct AppBar {
+    step: Step,
+    info: AnyElement,
+    narrow: bool,
+}
+
+impl AppBar {
+    pub fn new(step: Step, info: impl IntoElement) -> Self {
+        Self { step, info: info.into_any_element(), narrow: false }
+    }
+
+    /// Narrow: the mark alone on the left, the journey pill on the right.
+    pub fn narrow(mut self, narrow: bool) -> Self {
+        self.narrow = narrow;
+        self
+    }
+}
+
+impl RenderOnce for AppBar {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        if self.narrow {
+            return div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px(px(18.))
+                .pt(space::S8)
+                .child(img(MARK).size(px(26.)).rounded(px(7.)))
+                .child(JourneyPill::new(self.step))
+                .into_any_element();
+        }
+        let brand = div()
+            .flex()
+            .items_center()
+            .gap(space::S4)
+            .type_style(px(15.), text::STRONG, color::TEXT)
+            .child(img(MARK).size(px(26.)).rounded(px(7.)))
+            .child("Duelnote");
+        let corner = |el: Div| el.flex_1().flex().items_center().gap(space::S8);
+        div()
+            .flex()
+            .items_center()
+            .w_full()
+            .px(px(28.))
+            .pt(px(18.))
+            .child(corner(div()).child(brand))
+            .child(JourneyPill::new(self.step))
+            .child(
+                corner(div())
+                    .justify_end()
+                    .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                    .child(self.info)
+                    .child(
+                        div()
+                            .id("settings")
+                            .size(px(34.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(radius::PILL)
+                            .bg(color::VEIL_2)
+                            .cursor_pointer()
+                            .child(icon(Icon::Settings, px(16.), color::SOFT)),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+/// The night background with soft light from each side: blue behind you, amber behind them.
+pub fn backdrop() -> Div {
+    let light = |glow: Rgba| {
+        div()
+            .absolute()
+            .w(px(360.))
+            .h(px(240.))
+            .rounded(radius::PILL)
+            .shadow(vec![crate::theme::glow::soft(Rgba { a: glow.a * 0.7, ..glow }, 260.)])
+    };
+    div()
+        .relative()
+        .size_full()
+        .overflow_hidden()
+        .bg(color::NIGHT)
+        .child(light(color::YOU_GLOW).left(px(-120.)).top(px(120.)))
+        .child(light(color::THEM_GLOW).right(px(-120.)).top(px(-140.)))
+}

@@ -1,0 +1,365 @@
+use std::{ops::Range, path::PathBuf};
+
+use gpui_kit::{prelude::FluentBuilder, *};
+
+use crate::{
+    assets::Icon,
+    theme::{color, glow, radius, space, text},
+};
+
+/// Which side of the battle something belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    You,
+    Them,
+}
+
+impl Side {
+    pub fn color(self) -> Rgba {
+        match self {
+            Side::You => color::YOU,
+            Side::Them => color::THEM,
+        }
+    }
+
+    pub fn glow(self) -> Rgba {
+        match self {
+            Side::You => color::YOU_GLOW,
+            Side::Them => color::THEM_GLOW,
+        }
+    }
+}
+
+/// Text styling shortcut used by every component.
+pub trait TextStyleExt: Styled + Sized {
+    fn type_style(self, size: Pixels, weight: FontWeight, color: Rgba) -> Self {
+        self.text_size(size).font_weight(weight).text_color(color)
+    }
+}
+
+impl<T: Styled> TextStyleExt for T {}
+
+/// A line of text where some spans are emphasised (damage figures, names).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rich {
+    pub text: String,
+    pub strong: Vec<Range<usize>>,
+}
+
+impl Rich {
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self { text: text.into(), strong: Vec::new() }
+    }
+
+    /// Builds a line from parts; `*` marks a part as emphasised.
+    pub fn parts(parts: &[(&str, bool)]) -> Self {
+        let mut out = Self::default();
+        for (part, strong) in parts {
+            let start = out.text.len();
+            out.text.push_str(part);
+            if *strong {
+                out.strong.push(start..out.text.len());
+            }
+        }
+        out
+    }
+
+    pub fn render(&self, strong_color: Rgba) -> StyledText {
+        let style = HighlightStyle {
+            font_weight: Some(text::STRONG),
+            color: Some(strong_color.into()),
+            ..Default::default()
+        };
+        StyledText::new(self.text.clone())
+            .with_highlights(self.strong.iter().map(|r| (r.clone(), style)))
+    }
+}
+
+/// An icon from Duelnote's interface set.
+pub fn icon(icon: Icon, size: Pixels, color: Rgba) -> Svg {
+    svg().path(icon.path()).size(size).text_color(color).flex_none()
+}
+
+/// A picture from the user's local icon cache.
+pub fn picture(path: &PathBuf, size: Pixels) -> Img {
+    img(path.clone()).size(size).flex_none()
+}
+
+/// How a tag reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TagKind {
+    /// Something seen in battle.
+    #[default]
+    Fact,
+    /// A guess, outlined.
+    Maybe,
+    /// A drop or a problem, in the low colour.
+    Down,
+}
+
+/// A small pill: item, ability, stat stage, field effect.
+#[derive(IntoElement)]
+pub struct Tag {
+    label: SharedString,
+    kind: TagKind,
+    picture: Option<PathBuf>,
+}
+
+impl Tag {
+    pub fn new(label: impl Into<SharedString>) -> Self {
+        Self { label: label.into(), kind: TagKind::Fact, picture: None }
+    }
+
+    pub fn kind(mut self, kind: TagKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn picture(mut self, picture: Option<PathBuf>) -> Self {
+        self.picture = picture;
+        self
+    }
+}
+
+impl RenderOnce for Tag {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let base = div()
+            .flex()
+            .items_center()
+            .gap(space::S2)
+            .h(px(26.))
+            .px(space::S4)
+            .rounded(radius::PILL)
+            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+            .whitespace_nowrap();
+        let base = match self.kind {
+            TagKind::Fact => base.bg(color::VEIL_2),
+            TagKind::Maybe => base.shadow(vec![glow::ring(color::HAIR, 1.)]),
+            TagKind::Down => base.bg(color::VEIL_2).text_color(color::HP_LOW),
+        };
+        base.when_some(self.picture, |el, p| el.pl(space::S1).child(picture(&p, px(18.))))
+            .child(self.label)
+    }
+}
+
+/// Duelnote's own type marker: a glowing dot and the type name.
+#[derive(IntoElement)]
+pub struct TypeChip {
+    name: SharedString,
+}
+
+impl TypeChip {
+    pub fn new(name: impl Into<SharedString>) -> Self {
+        Self { name: name.into() }
+    }
+}
+
+impl RenderOnce for TypeChip {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let dot = color::type_dot(&self.name);
+        div()
+            .flex()
+            .items_center()
+            .gap(space::S2)
+            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+            .child(
+                div()
+                    .size(px(8.))
+                    .rounded(radius::PILL)
+                    .bg(dot)
+                    .shadow(vec![glow::soft(dot, 8.)]),
+            )
+            .child(self.name)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonKind {
+    #[default]
+    Secondary,
+    Primary,
+}
+
+/// A pill-shaped button.
+#[derive(IntoElement)]
+pub struct Button {
+    id: ElementId,
+    label: SharedString,
+    kind: ButtonKind,
+    compact: bool,
+    leading: Option<Icon>,
+    trailing: Option<Icon>,
+    on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+}
+
+impl Button {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            kind: ButtonKind::Secondary,
+            compact: false,
+            leading: None,
+            trailing: None,
+            on_click: None,
+        }
+    }
+
+    pub fn primary(mut self) -> Self {
+        self.kind = ButtonKind::Primary;
+        self
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    pub fn leading(mut self, icon: Icon) -> Self {
+        self.leading = Some(icon);
+        self
+    }
+
+    pub fn trailing(mut self, icon: Icon) -> Self {
+        self.trailing = Some(icon);
+        self
+    }
+
+    pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+}
+
+impl RenderOnce for Button {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let (bg, fg) = match self.kind {
+            ButtonKind::Primary => (color::TEXT, color::NIGHT),
+            ButtonKind::Secondary => (color::VEIL_2, color::TEXT),
+        };
+        let (h, pad, size) = if self.compact {
+            (px(34.), space::S6, text::SECONDARY)
+        } else {
+            (px(44.), space::S10, text::BODY)
+        };
+        div()
+            .id(self.id)
+            .flex()
+            .items_center()
+            .gap(space::S2)
+            .h(h)
+            .px(pad)
+            .rounded(radius::PILL)
+            .bg(bg)
+            .type_style(size, text::STRONG, fg)
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.9))
+            .when_some(self.leading, |el, i| el.child(icon(i, px(15.), fg)))
+            .child(self.label)
+            .when_some(self.trailing, |el, i| el.child(icon(i, px(15.), fg)))
+            .when_some(self.on_click, |el, f| el.on_click(f))
+    }
+}
+
+/// A section heading with an optional icon and a note on the other end.
+#[derive(IntoElement)]
+pub struct SectionLabel {
+    title: SharedString,
+    note: Option<SharedString>,
+    icon: Option<Icon>,
+    side: Side,
+}
+
+impl SectionLabel {
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        Self { title: title.into(), note: None, icon: None, side: Side::You }
+    }
+
+    pub fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// On their side the title sits on the right.
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+}
+
+impl RenderOnce for SectionLabel {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(space::S2)
+            .type_style(text::LABEL, text::STRONG, color::TEXT)
+            .when_some(self.icon, |el, i| el.child(icon(i, px(15.), color::SOFT)))
+            .child(self.title);
+        let note = self
+            .note
+            .map(|n| div().type_style(text::CAPTION, text::REGULAR, color::SOFT).child(n));
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(space::S2)
+            .when(self.side == Side::Them, |el| el.flex_row_reverse())
+            .child(title)
+            .children(note)
+    }
+}
+
+/// A faint panel: the base of every card that isn't a side card.
+pub fn veil_panel(r: Pixels) -> Div {
+    div().rounded(r).bg(color::VEIL)
+}
+
+/// A section header that opens and closes the section under it (Narrow).
+#[derive(IntoElement)]
+pub struct Disclosure {
+    id: ElementId,
+    title: SharedString,
+    icon: Option<Icon>,
+    open: bool,
+    on_toggle: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+}
+
+impl Disclosure {
+    pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, open: bool) -> Self {
+        Self { id: id.into(), title: title.into(), icon: None, open, on_toggle: None }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn on_toggle(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Box::new(f));
+        self
+    }
+}
+
+impl RenderOnce for Disclosure {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .id(self.id)
+            .flex()
+            .items_center()
+            .gap(space::S2)
+            .px(space::S2)
+            .py(space::S2)
+            .cursor_pointer()
+            .type_style(text::LABEL, text::STRONG, color::TEXT)
+            .when_some(self.icon, |el, i| el.child(icon(i, px(15.), color::SOFT)))
+            .child(div().flex_1().child(self.title))
+            .child(icon(if self.open { Icon::Collapse } else { Icon::Expand }, px(15.), color::SOFT))
+            .when_some(self.on_toggle, |el, f| el.on_click(f))
+    }
+}

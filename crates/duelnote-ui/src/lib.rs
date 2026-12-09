@@ -1,26 +1,34 @@
 //! Duelnote's interface. This is the only crate that uses GPUI; the rest of the
 //! app reaches it through plain data types and channels.
 
+pub mod assets;
+pub mod components;
+pub mod motion;
+pub mod screens;
+pub mod theme;
+
 use gpui_kit::*;
 
 const APP_TITLE: &str = "Duelnote";
 
-struct MainView;
+/// The window's root: whichever screen is showing.
+struct Root(AnyView);
 
-impl Render for MainView {
+impl Render for Root {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().bg(rgb(0x0e1116))
+        self.0.clone()
     }
 }
 
 /// Starts the UI event loop and opens the main window. Returns when the app quits.
 pub fn run() {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(assets::UiAssets)
         .run(|cx| {
             gpui_kit::init(cx);
+            theme::load_fonts(cx);
 
-            let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
+            let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
@@ -32,6 +40,16 @@ pub fn run() {
                 ..Default::default()
             };
 
-            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| MainView)).detach_and_log_err(cx);
+            // DUELNOTE_DEMO=review opens the review demo instead of the live one.
+            let review = std::env::var("DUELNOTE_DEMO").is_ok_and(|v| v == "review");
+            gpui_kit::open_window(options, cx, move |_, cx| {
+                let screen: AnyView = if review {
+                    cx.new(|_| screens::review::ReviewView).into()
+                } else {
+                    cx.new(|_| screens::live::LiveView::new()).into()
+                };
+                cx.new(|_| Root(screen))
+            })
+            .detach_and_log_err(cx);
         });
 }
