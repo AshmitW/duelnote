@@ -15,6 +15,9 @@ allow = [
     "Unlicense",
     "CC0-1.0",
     "BSL-1.0",
+    # webpki-roots: the Mozilla list of trusted certificate authorities, used to
+    # check HTTPS downloads. A permissive data licence.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 

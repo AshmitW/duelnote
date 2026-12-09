@@ -1,5 +1,7 @@
 //! Data packs: sources, download, signature check and the local cache.
 
+pub mod icons;
+
 /// Pack schema versions this build of the app can read.
 pub const SUPPORTED_SCHEMA_VERSIONS: std::ops::RangeInclusive<u32> = 1..=1;
 
