@@ -1,0 +1,20 @@
+[package]
+name = "duelnote-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+gpui-kit.workspace = true
+gpui-component.workspace = true
+gpui-base.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["x11"]
+# X11 support on Linux next to Wayland. Building it needs the libxkbcommon-x11 development files.
+x11 = ["gpui-kit/x11"]

@@ -1,0 +1,7 @@
+/target/
+/documents/
+tools/local.toml
+*.mkv
+*.mp4
+/duelnote-data/
+/dist/

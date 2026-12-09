@@ -1,0 +1,42 @@
+[package]
+name = "duelnote-app"
+description = "Companion app for turn-based battles: training tools and battle logs you can review and replay, to help you get better."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "duelnote"
+path = "src/main.rs"
+
+[dependencies]
+duelnote-ui.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["x11"]
+x11 = ["duelnote-ui/x11"]
+
+[package.metadata.packager]
+product-name = "Duelnote"
+identifier = "io.github.duelnote"
+category = "Utility"
+before-packaging-command = "cargo build --release -p duelnote-app"
+out-dir = "../../dist"
+binaries = [{ path = "duelnote", main = true }]
+icons = ["../../assets/icons/duelnote-32.png", "../../assets/icons/duelnote-128.png", "../../assets/icons/duelnote-256.png", "../../assets/icons/duelnote-512.png"]
+license-file = "../../LICENSE"
+formats = ["appimage", "deb", "dmg", "nsis"]
+
+[package.metadata.generate-rpm]
+name = "duelnote"
+assets = [
+    { source = "target/release/duelnote", dest = "/usr/bin/duelnote", mode = "755" },
+    { source = "LICENSE", dest = "/usr/share/licenses/duelnote/LICENSE", mode = "644" },
+    { source = "assets/duelnote.desktop", dest = "/usr/share/applications/duelnote.desktop", mode = "644" },
+    { source = "assets/icons/duelnote-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/duelnote.png", mode = "644" },
+]
