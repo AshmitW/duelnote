@@ -41,6 +41,7 @@ pub fn start_window(options: WindowOptions) -> FrameStream {
 }
 
 /// Byte layout of a packed 3- or 4-byte pixel format.
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
     pub bytes: usize,
@@ -49,6 +50,7 @@ pub(crate) struct Layout {
     pub b: usize,
 }
 
+#[cfg(target_os = "linux")]
 impl Layout {
     pub const RGB: Layout = Layout {
         bytes: 3,
@@ -88,6 +90,7 @@ impl Layout {
     };
 }
 
+#[cfg(target_os = "linux")]
 /// Copies packed pixels into tightly packed RGB, honouring the row stride.
 pub(crate) fn packed_to_rgb(
     data: &[u8],
@@ -109,7 +112,7 @@ pub(crate) fn packed_to_rgb(
     Some(out)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
