@@ -10,13 +10,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/AshmitW/duelnote"
 
 [workspace.dependencies]
-duelnote-battle = { path = "crates/duelnote-battle" }
-duelnote-calc = { path = "crates/duelnote-calc" }
-duelnote-capture = { path = "crates/duelnote-capture" }
-duelnote-data = { path = "crates/duelnote-data" }
-duelnote-infer = { path = "crates/duelnote-infer" }
 duelnote-ui = { path = "crates/duelnote-ui", default-features = false }
-duelnote-vision = { path = "crates/duelnote-vision" }
 
 # The UI toolkit is pinned exactly. Upgrade these together, on purpose.
 gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
