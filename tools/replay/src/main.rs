@@ -9,8 +9,8 @@ use std::{
 };
 
 use duelnote_capture::{
-    FileOptions, Frame, FrameStream, Pace, PhoneOptions, ServerFile, SourceEvent, play_file,
-    start_phone,
+    CardOptions, FileOptions, Frame, FrameStream, Pace, PhoneOptions, ServerFile, SourceEvent,
+    list_cards, play_file, start_card, start_phone,
 };
 use serde::Deserialize;
 
@@ -37,7 +37,8 @@ struct Recordings {
 
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
 [--start SECONDS] [--end SECONDS] [--save-every N]\n\
-phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10";
+phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
+card[:N]: watches capture card N (default 0) until --end SECONDS, default 5";
 
 struct Args {
     target: String,
@@ -150,6 +151,25 @@ fn watch_phone(args: &Args) -> Result<(), String> {
     report("phone", start_phone(options), args, Some(limit))
 }
 
+fn watch_card(index: &str, args: &Args) -> Result<(), String> {
+    let cards = list_cards().map_err(|e| e.to_string())?;
+    for c in &cards {
+        println!("card {}: {}", c.index, c.name);
+    }
+    let index = index.trim_start_matches(':').parse().unwrap_or(0);
+    let options = CardOptions {
+        index,
+        sample_fps: args.fps,
+    };
+    let limit = args.end.unwrap_or(Duration::from_secs(5));
+    report(
+        &format!("card{index}"),
+        start_card(options),
+        args,
+        Some(limit),
+    )
+}
+
 fn report(
     name: &str,
     stream: FrameStream,
@@ -210,6 +230,9 @@ fn main() -> ExitCode {
     let result = parse_args().and_then(|args| {
         if args.target == "phone" {
             return watch_phone(&args);
+        }
+        if let Some(index) = args.target.strip_prefix("card") {
+            return watch_card(index, &args);
         }
         for path in files(&args.target)? {
             replay(&path, &args)?;

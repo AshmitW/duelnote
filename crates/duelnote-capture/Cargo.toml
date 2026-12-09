@@ -10,8 +10,10 @@ publish = false
 log.workspace = true
 matroska-demuxer = "0.8"
 mp4 = "0.14"
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
 openh264 = "0.9"
 thiserror = "2"
+zune-jpeg = "0.5"
 
 [lints]
 workspace = true
