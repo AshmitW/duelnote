@@ -8,12 +8,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use duelnote_capture::{FileOptions, Frame, Pace, SourceEvent, play_file};
+use duelnote_capture::{
+    FileOptions, Frame, FrameStream, Pace, PhoneOptions, ServerFile, SourceEvent, play_file,
+    start_phone,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Local {
     recordings: Recordings,
+    phone: Option<Phone>,
+}
+
+#[derive(Deserialize)]
+struct Phone {
+    serial: Option<String>,
+    display_id: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -25,8 +35,9 @@ struct Recordings {
     doubles: Vec<String>,
 }
 
-const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|<file>] [--fps N] [--realtime] \
-[--start SECONDS] [--end SECONDS] [--save-every N]";
+const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
+[--start SECONDS] [--end SECONDS] [--save-every N]\n\
+phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10";
 
 struct Args {
     target: String,
@@ -73,10 +84,7 @@ fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn files(target: &str) -> Result<Vec<PathBuf>, String> {
-    if Path::new(target).is_file() {
-        return Ok(vec![target.into()]);
-    }
+fn local() -> Result<Local, String> {
     let config = workspace_root().join("tools/local.toml");
     let text = std::fs::read_to_string(&config).map_err(|_| {
         format!(
@@ -84,8 +92,14 @@ fn files(target: &str) -> Result<Vec<PathBuf>, String> {
             config.display()
         )
     })?;
-    let local: Local = toml::from_str(&text).map_err(|e| e.to_string())?;
-    let r = local.recordings;
+    toml::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn files(target: &str) -> Result<Vec<PathBuf>, String> {
+    if Path::new(target).is_file() {
+        return Ok(vec![target.into()]);
+    }
+    let r = local()?.recordings;
     let names: Vec<&String> = match target {
         "singles" => r.singles.iter().collect(),
         "doubles" => r.doubles.iter().collect(),
@@ -108,10 +122,6 @@ fn replay(path: &Path, args: &Args) -> Result<(), String> {
         .and_then(|s| s.to_str())
         .unwrap_or("video")
         .to_string();
-    let out_dir = workspace_root().join("target/replay-frames").join(&name);
-    if args.save_every.is_some() {
-        std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    }
     let options = FileOptions {
         path: path.into(),
         fps: args.fps,
@@ -119,13 +129,53 @@ fn replay(path: &Path, args: &Args) -> Result<(), String> {
         start: args.start,
         end: args.end,
     };
+    report(&name, play_file(options), args, None)
+}
+
+fn watch_phone(args: &Args) -> Result<(), String> {
+    let phone = local()?
+        .phone
+        .ok_or("tools/local.toml has no [phone] section")?;
+    let server = ServerFile::system().ok_or("no installed scrcpy server was found")?;
+    println!(
+        "phone: scrcpy server {} from {}",
+        server.version,
+        server.path.display()
+    );
+    let mut options = PhoneOptions::new(server);
+    options.serial = phone.serial;
+    options.display_id = phone.display_id;
+    options.sample_fps = args.fps;
+    let limit = args.end.unwrap_or(Duration::from_secs(10));
+    report("phone", start_phone(options), args, Some(limit))
+}
+
+fn report(
+    name: &str,
+    stream: FrameStream,
+    args: &Args,
+    wall_limit: Option<Duration>,
+) -> Result<(), String> {
+    let out_dir = workspace_root().join("target/replay-frames").join(name);
+    if args.save_every.is_some() {
+        std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    }
     let started = Instant::now();
     let mut count = 0u64;
     let mut first: Option<Duration> = None;
     let mut last = Duration::ZERO;
     let mut size = (0, 0);
     let mut decoded = 0;
-    for event in play_file(options) {
+    loop {
+        if wall_limit.is_some_and(|l| started.elapsed() > l) {
+            break;
+        }
+        let Some(event) = stream.recv_timeout(Duration::from_millis(250)) else {
+            if wall_limit.is_some() {
+                continue;
+            }
+            break;
+        };
         match event {
             SourceEvent::Frame(frame) => {
                 first.get_or_insert(frame.time);
@@ -158,6 +208,9 @@ fn replay(path: &Path, args: &Args) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let result = parse_args().and_then(|args| {
+        if args.target == "phone" {
+            return watch_phone(&args);
+        }
         for path in files(&args.target)? {
             replay(&path, &args)?;
         }
