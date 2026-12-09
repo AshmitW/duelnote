@@ -1,35 +1,32 @@
-//! Message grammar: battle messages turned into events.
+//! Message grammar: battle messages, as read off the screen, turned into actions.
 //!
 //! Each template compiles to a pattern that ignores spacing and case, since
 //! the reader sometimes drops or adds a space ("usedSurf"). Names come back
 //! as read; matching them against the regulation's lists happens later.
-//! A message no template knows is kept as [`Event::Unknown`], never dropped.
+//! A message no template knows is kept as [`Message::Unknown`], never dropped.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Own,
-    Opponent,
-}
+pub use crate::event::Side;
 
 /// A battler named in a message. "The opposing X" is theirs, a bare name ours.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mon {
     pub side: Side,
     pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Effectiveness {
     Super,
     NotVery,
     None,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Weather {
     Rain,
     Sun,
@@ -37,7 +34,7 @@ pub enum Weather {
     Snow,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terrain {
     Electric,
     Grassy,
@@ -45,7 +42,7 @@ pub enum Terrain {
     Psychic,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Poison,
     BadPoison,
@@ -56,8 +53,8 @@ pub enum Status {
     Confusion,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Event {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Message {
     /// "X sent out A!", "X sent out A and B!" (theirs) or "Go! A!" (ours).
     SentOut {
         side: Side,
@@ -147,7 +144,7 @@ pub enum Event {
 }
 
 /// One template: a pattern plus how to build the event from its captures.
-type Build = Box<dyn Fn(&[&str]) -> Option<Event> + Send + Sync>;
+type Build = Box<dyn Fn(&[&str]) -> Option<Message> + Send + Sync>;
 
 struct Template {
     pattern: Regex,
@@ -222,259 +219,259 @@ const STAT_CHANGES: [(&str, i8); 8] = [
 
 static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
     use Effectiveness as E;
-    let t = |template: &str, build: fn(&[&str]) -> Option<Event>| Template {
+    let t = |template: &str, build: fn(&[&str]) -> Option<Message>| Template {
         pattern: compile(template),
         build: Box::new(build),
     };
     let mut templates = vec![
         t("Go! {a} and {b}!", |c| {
-            Some(Event::SentOut {
+            Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
                 mons: vec![clean(c[0]), clean(c[1])],
             })
         }),
         t("Go! {a}!", |c| {
-            Some(Event::SentOut {
+            Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
                 mons: vec![clean(c[0])],
             })
         }),
         t("You're in charge, {a}!", |c| {
-            Some(Event::SentOut {
+            Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
                 mons: vec![clean(c[0])],
             })
         }),
         t("Your foe's weak! Get 'em, {a}!", |c| {
-            Some(Event::SentOut {
+            Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
                 mons: vec![clean(c[0])],
             })
         }),
         t("{trainer} sent out {mons}!", |c| {
-            Some(Event::SentOut {
+            Some(Message::SentOut {
                 side: Side::Opponent,
                 trainer: Some(clean(c[0])),
                 mons: names(c[1]),
             })
         }),
         t("Come back, {a}!", |c| {
-            Some(Event::Withdrew {
+            Some(Message::Withdrew {
                 side: Side::Own,
                 mon: clean(c[0]),
             })
         }),
         t("{a}, come back!", |c| {
-            Some(Event::Withdrew {
+            Some(Message::Withdrew {
                 side: Side::Own,
                 mon: clean(c[0]),
             })
         }),
         t("{trainer} withdrew {a}!", |c| {
-            Some(Event::Withdrew {
+            Some(Message::Withdrew {
                 side: Side::Opponent,
                 mon: clean(c[1]),
             })
         }),
         t("{mon} used {move}!", |c| {
-            Some(Event::UsedMove {
+            Some(Message::UsedMove {
                 mon: mon(c[0]),
                 name: clean(c[1]),
             })
         }),
         t("{mon} fainted!", |c| {
-            Some(Event::Fainted { mon: mon(c[0]) })
+            Some(Message::Fainted { mon: mon(c[0]) })
         }),
         t("It's super effective!", |_| {
-            Some(Event::Effective {
+            Some(Message::Effective {
                 kind: E::Super,
                 target: None,
             })
         }),
         t("It's super effective on {mon}!", |c| {
-            Some(Event::Effective {
+            Some(Message::Effective {
                 kind: E::Super,
                 target: Some(mon(c[0])),
             })
         }),
         t("It's not very effective...", |_| {
-            Some(Event::Effective {
+            Some(Message::Effective {
                 kind: E::NotVery,
                 target: None,
             })
         }),
         t("It's not very effective on {mon}...", |c| {
-            Some(Event::Effective {
+            Some(Message::Effective {
                 kind: E::NotVery,
                 target: Some(mon(c[0])),
             })
         }),
         t("It doesn't affect {mon}...", |c| {
-            Some(Event::Effective {
+            Some(Message::Effective {
                 kind: E::None,
                 target: Some(mon(c[0])),
             })
         }),
         t("A critical hit!", |_| {
-            Some(Event::CriticalHit { target: None })
+            Some(Message::CriticalHit { target: None })
         }),
         t("A critical hit on {mon}!", |c| {
-            Some(Event::CriticalHit {
+            Some(Message::CriticalHit {
                 target: Some(mon(c[0])),
             })
         }),
         t("{mon}'s {item} is reacting to {trainer}'s {ring}!", |c| {
-            Some(Event::MegaReacting {
+            Some(Message::MegaReacting {
                 mon: mon(c[0]),
                 item: clean(c[1]),
                 trainer: clean(c[2]),
             })
         }),
         t("{mon} has Mega Evolved into {form}!", |c| {
-            Some(Event::MegaEvolved {
+            Some(Message::MegaEvolved {
                 mon: mon(c[0]),
                 form: clean(c[1]),
             })
         }),
         // The game names the target generically here; the word is not needed.
         t("The {who} was hit {n} times!", |c| {
-            Some(Event::HitTimes {
+            Some(Message::HitTimes {
                 count: c[1].trim().parse().ok()?,
             })
         }),
         t("Hit {n} times!", |c| {
-            Some(Event::HitTimes {
+            Some(Message::HitTimes {
                 count: c[0].trim().parse().ok()?,
             })
         }),
         t("The {who} was hit 1 time!", |_| {
-            Some(Event::HitTimes { count: 1 })
+            Some(Message::HitTimes { count: 1 })
         }),
         t("{mon} was damaged by the recoil!", |c| {
-            Some(Event::Recoil { mon: mon(c[0]) })
+            Some(Message::Recoil { mon: mon(c[0]) })
         }),
         t("{mon} flinched and couldn't move!", |c| {
-            Some(Event::Flinched { mon: mon(c[0]) })
+            Some(Message::Flinched { mon: mon(c[0]) })
         }),
         t("{mon} protected itself!", |c| {
-            Some(Event::Protected { mon: mon(c[0]) })
+            Some(Message::Protected { mon: mon(c[0]) })
         }),
         t("{mon} lost some of its HP!", |c| {
-            Some(Event::LostHp { mon: mon(c[0]) })
+            Some(Message::LostHp { mon: mon(c[0]) })
         }),
         t("{mon} had its energy drained!", |c| {
-            Some(Event::EnergyDrained { mon: mon(c[0]) })
+            Some(Message::EnergyDrained { mon: mon(c[0]) })
         }),
         t("{mon} was badly poisoned!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::BadPoison,
             })
         }),
         t("{mon} was poisoned!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::Poison,
             })
         }),
         t("{mon} was burned!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::Burn,
             })
         }),
         t("{mon} is paralyzed! It may be unable to move!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::Paralysis,
             })
         }),
         t("{mon} fell asleep!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::Sleep,
             })
         }),
         t("{mon} was frozen solid!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::Freeze,
             })
         }),
         t("{mon} became confused!", |c| {
-            Some(Event::StatusInflicted {
+            Some(Message::StatusInflicted {
                 mon: mon(c[0]),
                 status: Status::Confusion,
             })
         }),
         t("It started to rain!", |_| {
-            Some(Event::WeatherStarted(Weather::Rain))
+            Some(Message::WeatherStarted(Weather::Rain))
         }),
         t("The sunlight turned harsh!", |_| {
-            Some(Event::WeatherStarted(Weather::Sun))
+            Some(Message::WeatherStarted(Weather::Sun))
         }),
         t("A sandstorm kicked up!", |_| {
-            Some(Event::WeatherStarted(Weather::Sand))
+            Some(Message::WeatherStarted(Weather::Sand))
         }),
         t("It started to snow!", |_| {
-            Some(Event::WeatherStarted(Weather::Snow))
+            Some(Message::WeatherStarted(Weather::Snow))
         }),
         t("An electric current ran across the battlefield!", |_| {
-            Some(Event::TerrainStarted(Terrain::Electric))
+            Some(Message::TerrainStarted(Terrain::Electric))
         }),
         t("Grass grew to cover the battlefield!", |_| {
-            Some(Event::TerrainStarted(Terrain::Grassy))
+            Some(Message::TerrainStarted(Terrain::Grassy))
         }),
         t("Mist swirled around the battlefield!", |_| {
-            Some(Event::TerrainStarted(Terrain::Misty))
+            Some(Message::TerrainStarted(Terrain::Misty))
         }),
         t("The battlefield got weird!", |_| {
-            Some(Event::TerrainStarted(Terrain::Psychic))
+            Some(Message::TerrainStarted(Terrain::Psychic))
         }),
         t("The tailwind blew from behind your team!", |_| {
-            Some(Event::Tailwind { side: Side::Own })
+            Some(Message::Tailwind { side: Side::Own })
         }),
         t("The tailwind blew from behind the opposing team!", |_| {
-            Some(Event::Tailwind {
+            Some(Message::Tailwind {
                 side: Side::Opponent,
             })
         }),
         t("{mon} twisted the dimensions!", |c| {
-            Some(Event::TrickRoom { mon: mon(c[0]) })
+            Some(Message::TrickRoom { mon: mon(c[0]) })
         }),
         t("{mon} restored a little HP using its {item}!", |c| {
-            Some(Event::ItemUsed {
+            Some(Message::ItemUsed {
                 mon: mon(c[0]),
                 item: clean(c[1]),
             })
         }),
         t("{mon} hung on using its {item}!", |c| {
-            Some(Event::ItemUsed {
+            Some(Message::ItemUsed {
                 mon: mon(c[0]),
                 item: clean(c[1]),
             })
         }),
         t("{mon} restored HP using its {item}!", |c| {
-            Some(Event::ItemUsed {
+            Some(Message::ItemUsed {
                 mon: mon(c[0]),
                 item: clean(c[1]),
             })
         }),
         t(
             "The server did not receive your input, so a move was automatically chosen for you.",
-            |_| Some(Event::AutoChosen),
+            |_| Some(Message::AutoChosen),
         ),
         t("You defeated {trainer}!", |c| {
-            Some(Event::Won {
+            Some(Message::Won {
                 opponent: clean(c[0]),
             })
         }),
         t("You lost to {trainer}!", |c| {
-            Some(Event::Lost {
+            Some(Message::Lost {
                 opponent: clean(c[0]),
             })
         }),
@@ -483,7 +480,7 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
         templates.push(Template {
             pattern: compile(&format!("{{mon}}'s {{stat}} {wording}!")),
             build: Box::new(move |c: &[&str]| {
-                Some(Event::StatChange {
+                Some(Message::StatChange {
                     mon: mon(c[0]),
                     stats: names(c[1]),
                     stages,
@@ -495,7 +492,7 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
 });
 
 /// Parses one message. Templates are tried in order; the first match wins.
-pub fn parse(message: &str) -> Event {
+pub fn parse(message: &str) -> Message {
     for template in TEMPLATES.iter() {
         if let Some(caps) = template.pattern.captures(message) {
             let parts: Vec<&str> = caps
@@ -508,7 +505,7 @@ pub fn parse(message: &str) -> Event {
             }
         }
     }
-    Event::Unknown(clean(message))
+    Message::Unknown(clean(message))
 }
 
 #[cfg(test)]
@@ -533,14 +530,14 @@ mod tests {
     fn moves_and_sides() {
         assert_eq!(
             parse("The opposing Tatsugiri used Surf!"),
-            Event::UsedMove {
+            Message::UsedMove {
                 mon: opp("Tatsugiri"),
                 name: "Surf".into()
             }
         );
         assert_eq!(
             parse("Annihilape used Drain Punch!"),
-            Event::UsedMove {
+            Message::UsedMove {
                 mon: own("Annihilape"),
                 name: "Drain Punch".into()
             }
@@ -551,14 +548,14 @@ mod tests {
     fn missing_spaces_still_match() {
         assert_eq!(
             parse("Annihilape usedDrainPunch!"),
-            Event::UsedMove {
+            Message::UsedMove {
                 mon: own("Annihilape"),
                 name: "DrainPunch".into()
             }
         );
         assert_eq!(
             parse("Go!Metagross!"),
-            Event::SentOut {
+            Message::SentOut {
                 side: Side::Own,
                 trainer: None,
                 mons: vec!["Metagross".into()]
@@ -566,7 +563,7 @@ mod tests {
         );
         assert_eq!(
             parse("The opposing Tatsugiri has MegaEvolved into Mega Tatsugiri!"),
-            Event::MegaEvolved {
+            Message::MegaEvolved {
                 mon: opp("Tatsugiri"),
                 form: "Mega Tatsugiri".into()
             }
@@ -577,7 +574,7 @@ mod tests {
     fn send_outs() {
         assert_eq!(
             parse("Noel sent out Latios and Armarouge!"),
-            Event::SentOut {
+            Message::SentOut {
                 side: Side::Opponent,
                 trainer: Some("Noel".into()),
                 mons: vec!["Latios".into(), "Armarouge".into()]
@@ -585,7 +582,7 @@ mod tests {
         );
         assert_eq!(
             parse("Go! Garchomp and Greninja!"),
-            Event::SentOut {
+            Message::SentOut {
                 side: Side::Own,
                 trainer: None,
                 mons: vec!["Garchomp".into(), "Greninja".into()]
@@ -597,7 +594,7 @@ mod tests {
     fn stat_changes() {
         assert_eq!(
             parse("The opposing Tatsugiri's Sp. Atk harshly fell!"),
-            Event::StatChange {
+            Message::StatChange {
                 mon: opp("Tatsugiri"),
                 stats: vec!["Sp. Atk".into()],
                 stages: -2
@@ -605,7 +602,7 @@ mod tests {
         );
         assert_eq!(
             parse("Metagross's Attack rose sharply!"),
-            Event::StatChange {
+            Message::StatChange {
                 mon: own("Metagross"),
                 stats: vec!["Attack".into()],
                 stages: 2
@@ -613,7 +610,7 @@ mod tests {
         );
         assert!(matches!(
             parse("Metagross's Attack went sideways!"),
-            Event::Unknown(_)
+            Message::Unknown(_)
         ));
     }
 
@@ -621,7 +618,7 @@ mod tests {
     fn mega_and_effectiveness() {
         assert_eq!(
             parse("The opposing Tatsugiri's Tatsugirinite is reacting to みなと's Omni Ring!"),
-            Event::MegaReacting {
+            Message::MegaReacting {
                 mon: opp("Tatsugiri"),
                 item: "Tatsugirinite".into(),
                 trainer: "みなと".into()
@@ -629,21 +626,21 @@ mod tests {
         );
         assert_eq!(
             parse("It's not very effective..."),
-            Event::Effective {
+            Message::Effective {
                 kind: Effectiveness::NotVery,
                 target: None
             }
         );
         assert_eq!(
             parse("It's super effective on Garchomp!"),
-            Event::Effective {
+            Message::Effective {
                 kind: Effectiveness::Super,
                 target: Some(own("Garchomp"))
             }
         );
         assert_eq!(
             parse("The battler was hit 3 times!"),
-            Event::HitTimes { count: 3 }
+            Message::HitTimes { count: 3 }
         );
     }
 
@@ -651,7 +648,7 @@ mod tests {
     fn several_stats_and_loose_endings() {
         assert_eq!(
             parse("Pawmot's Defense and Sp. Def fell"),
-            Event::StatChange {
+            Message::StatChange {
                 mon: own("Pawmot"),
                 stats: vec!["Defense".into(), "Sp. Def".into()],
                 stages: -1
@@ -659,29 +656,29 @@ mod tests {
         );
         assert_eq!(
             parse("It's not very effective on the opposing Corviknight."),
-            Event::Effective {
+            Message::Effective {
                 kind: Effectiveness::NotVery,
                 target: Some(opp("Corviknight"))
             }
         );
         assert_eq!(
             parse("The opposing Incineroar was damaged by the recoil"),
-            Event::Recoil {
+            Message::Recoil {
                 mon: opp("Incineroar")
             }
         );
         assert_eq!(
             parse("The opposing Raichu flinched and couldn't move!"),
-            Event::Flinched { mon: opp("Raichu") }
+            Message::Flinched { mon: opp("Raichu") }
         );
         assert_eq!(
             parse("The battler was hit 1 time!"),
-            Event::HitTimes { count: 1 }
+            Message::HitTimes { count: 1 }
         );
     }
 
     #[test]
     fn unknown_is_kept() {
-        assert_eq!(parse("Clear  Body"), Event::Unknown("Clear Body".into()));
+        assert_eq!(parse("Clear  Body"), Message::Unknown("Clear Body".into()));
     }
 }

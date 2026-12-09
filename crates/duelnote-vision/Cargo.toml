@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 log.workspace = true
 png = "0.18"
-regex = "1"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-24"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

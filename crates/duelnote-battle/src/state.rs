@@ -1,0 +1,390 @@
+//! Battle state, rebuilt from the event list. Nothing here is stored: after
+//! any edit to the log, the state is folded again from the start.
+
+use std::collections::BTreeMap;
+
+use crate::{
+    event::{Event, EventKind, Format, Hp, Outcome, Side},
+    message::{Message, Mon, Status, Terrain, Weather},
+    names,
+};
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MonState {
+    /// The name as the game shows it, or the icon name from team preview
+    /// until the battler is sent out.
+    pub name: String,
+    pub hp: Option<Hp>,
+    pub fainted: bool,
+    pub status: Option<Status>,
+    /// Stat stages by stat name, -6 to +6. Cleared on switching out.
+    pub stages: BTreeMap<String, i8>,
+    /// Moves seen, in the order they were first used.
+    pub moves: Vec<String>,
+    pub item: Option<String>,
+    /// The Mega form, once it has Mega Evolved.
+    pub mega: Option<String>,
+    /// Seen in battle (sent out), not only at team preview.
+    pub seen: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SideState {
+    pub trainer: Option<String>,
+    pub team: Vec<MonState>,
+    /// Team indexes of the battlers on the field, by slot in the order the
+    /// game named them.
+    pub active: [Option<usize>; 2],
+    pub tailwind: bool,
+}
+
+impl SideState {
+    /// The team index of a named battler, adding it if it is new.
+    fn find_or_add(&mut self, name: &str) -> usize {
+        if let Some(i) = names::closest(name, self.team.iter().map(|m| m.name.as_str())) {
+            return i;
+        }
+        self.team.push(MonState {
+            name: name.to_string(),
+            ..MonState::default()
+        });
+        self.team.len() - 1
+    }
+
+    /// The team index of a named battler, preferring those on the field.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        let active: Vec<usize> = self.active.iter().flatten().copied().collect();
+        names::closest(name, active.iter().map(|&i| self.team[i].name.as_str()))
+            .map(|k| active[k])
+            .or_else(|| names::closest(name, self.team.iter().map(|m| m.name.as_str())))
+    }
+
+    fn send_out(&mut self, name: &str, slots: u8) {
+        let i = self.find_or_add(name);
+        let mon = &mut self.team[i];
+        mon.seen = true;
+        // A battler sent out replaces its preview icon name.
+        if mon.name.contains('-') || mon.name.chars().all(|c| !c.is_uppercase()) {
+            mon.name = name.to_string();
+        }
+        if self.active.contains(&Some(i)) {
+            return;
+        }
+        let slots = &mut self.active[..usize::from(slots)];
+        // An empty slot first, then one whose battler fainted.
+        let free = slots.iter().position(Option::is_none);
+        let fainted = || {
+            slots
+                .iter()
+                .position(|s| s.is_some_and(|j| self.team[j].fainted))
+        };
+        if let Some(slot) = free.or_else(fainted) {
+            slots[slot] = Some(i);
+        }
+    }
+
+    fn withdraw(&mut self, name: &str) {
+        if let Some(i) = self.find(name) {
+            self.team[i].stages.clear();
+            for slot in self.active.iter_mut().filter(|s| **s == Some(i)) {
+                *slot = None;
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Field {
+    pub weather: Option<Weather>,
+    pub terrain: Option<Terrain>,
+    pub trick_room: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BattleState {
+    pub format: Option<Format>,
+    pub turn: u16,
+    pub own: SideState,
+    pub opponent: SideState,
+    pub field: Field,
+    pub ended: bool,
+    pub outcome: Option<Outcome>,
+}
+
+impl BattleState {
+    pub fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Self {
+        let mut state = BattleState::default();
+        for event in events {
+            state.apply(event);
+        }
+        state
+    }
+
+    pub fn side(&self, side: Side) -> &SideState {
+        match side {
+            Side::Own => &self.own,
+            Side::Opponent => &self.opponent,
+        }
+    }
+
+    pub fn side_mut(&mut self, side: Side) -> &mut SideState {
+        match side {
+            Side::Own => &mut self.own,
+            Side::Opponent => &mut self.opponent,
+        }
+    }
+
+    /// A battler's current state, if it is known.
+    pub fn mon(&self, side: Side, name: &str) -> Option<&MonState> {
+        let s = self.side(side);
+        s.find(name).map(|i| &s.team[i])
+    }
+
+    fn mon_mut(&mut self, mon: &Mon) -> &mut MonState {
+        let side = self.side_mut(mon.side);
+        let i = side
+            .find(&mon.name)
+            .unwrap_or_else(|| side.find_or_add(&mon.name));
+        &mut side.team[i]
+    }
+
+    fn slots(&self) -> u8 {
+        self.format.unwrap_or(Format::Singles).active_slots()
+    }
+
+    pub fn apply(&mut self, event: &Event) {
+        self.turn = self.turn.max(event.turn);
+        match &event.kind {
+            EventKind::Preview { format, opponents } => {
+                self.format = Some(*format);
+                for name in opponents.iter().flatten() {
+                    self.opponent.find_or_add(name);
+                }
+            }
+            EventKind::TurnStarted => {}
+            EventKind::Hp { mon, hp } => {
+                if let Some(side) = event.side {
+                    let s = self.side_mut(side);
+                    let i = s.find(mon).unwrap_or_else(|| s.find_or_add(mon));
+                    s.team[i].hp = Some(*hp);
+                }
+            }
+            EventKind::Ended { outcome } => {
+                self.ended = true;
+                self.outcome = self.outcome.or(*outcome);
+            }
+            EventKind::Message(message) => self.apply_message(message),
+        }
+    }
+
+    fn apply_message(&mut self, message: &Message) {
+        let slots = self.slots();
+        match message {
+            Message::SentOut {
+                side,
+                trainer,
+                mons,
+            } => {
+                let s = self.side_mut(*side);
+                if trainer.is_some() {
+                    s.trainer.clone_from(trainer);
+                }
+                for name in mons {
+                    s.send_out(name, slots);
+                }
+            }
+            Message::Withdrew { side, mon } => self.side_mut(*side).withdraw(mon),
+            Message::UsedMove { mon, name } => {
+                let m = self.mon_mut(mon);
+                if !m
+                    .moves
+                    .iter()
+                    .any(|known| names::similarity(known, name) >= 0.85)
+                {
+                    m.moves.push(name.clone());
+                }
+            }
+            Message::Fainted { mon } => {
+                let m = self.mon_mut(mon);
+                m.fainted = true;
+                m.hp = Some(match m.hp {
+                    Some(Hp::Exact { max, .. }) => Hp::Exact { current: 0, max },
+                    _ => Hp::Percent(0),
+                });
+                m.stages.clear();
+            }
+            Message::StatChange { mon, stats, stages } => {
+                let m = self.mon_mut(mon);
+                for stat in stats {
+                    let stage = m.stages.entry(stat.clone()).or_default();
+                    *stage = (*stage + stages).clamp(-6, 6);
+                }
+            }
+            Message::MegaEvolved { mon, form } => self.mon_mut(mon).mega = Some(form.clone()),
+            Message::MegaReacting { mon, item, .. } | Message::ItemUsed { mon, item } => {
+                self.mon_mut(mon).item = Some(item.clone());
+            }
+            Message::StatusInflicted { mon, status } => {
+                // Confusion sits alongside a main status and ends on switching.
+                if *status != Status::Confusion {
+                    self.mon_mut(mon).status = Some(*status);
+                }
+            }
+            Message::WeatherStarted(w) => self.field.weather = Some(*w),
+            Message::TerrainStarted(t) => self.field.terrain = Some(*t),
+            Message::Tailwind { side } => self.side_mut(*side).tailwind = true,
+            Message::TrickRoom { .. } => self.field.trick_room = !self.field.trick_room,
+            Message::Won { opponent } => {
+                self.opponent
+                    .trainer
+                    .get_or_insert_with(|| opponent.clone());
+                self.ended = true;
+                self.outcome = Some(Outcome::Won);
+            }
+            Message::Lost { opponent } => {
+                self.opponent
+                    .trainer
+                    .get_or_insert_with(|| opponent.clone());
+                self.ended = true;
+                self.outcome = Some(Outcome::Lost);
+            }
+            Message::Effective { .. }
+            | Message::CriticalHit { .. }
+            | Message::HitTimes { .. }
+            | Message::Recoil { .. }
+            | Message::Flinched { .. }
+            | Message::Protected { .. }
+            | Message::LostHp { .. }
+            | Message::EnergyDrained { .. }
+            | Message::AutoChosen
+            | Message::Unknown(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::parse;
+
+    fn message(turn: u16, text: &str) -> Event {
+        Event {
+            turn,
+            time_ms: 0,
+            side: None,
+            kind: EventKind::Message(parse(text)),
+            raw: Some(text.into()),
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        }
+    }
+
+    fn hp(turn: u16, side: Side, mon: &str, hp: Hp) -> Event {
+        Event {
+            turn,
+            time_ms: 0,
+            side: Some(side),
+            kind: EventKind::Hp {
+                mon: mon.into(),
+                hp,
+            },
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: Some(hp),
+        }
+    }
+
+    #[test]
+    fn a_singles_battle() {
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Singles,
+                opponents: vec![Some("aggron".into()), None, Some("basculegion".into())],
+            },
+            ..message(0, "")
+        };
+        let events = [
+            preview,
+            message(0, "Teo sent out Aggron!"),
+            message(0, "Go! Latias!"),
+            hp(
+                0,
+                Side::Own,
+                "Latias",
+                Hp::Exact {
+                    current: 187,
+                    max: 187,
+                },
+            ),
+            message(1, "Latias used Calm Mind!"),
+            message(1, "Latias's Sp. Atk and Sp. Def rose!"),
+            message(1, "The opposing Aggron used Metal Burst!"),
+            message(2, "Latias used Calm Mind!"),
+            message(2, "Latias's Sp. Atk and Sp. Def rose!"),
+            hp(2, Side::Opponent, "Aggron", Hp::Percent(50)),
+            message(3, "Latias used Aura Sphere!"),
+            message(3, "The opposing Aggron fainted!"),
+            message(3, "Teo sent out Basculegion!"),
+            message(4, "Latias fainted!"),
+            message(4, "Go! Dragapult!"),
+            message(5, "You defeated Teo!"),
+        ];
+        let s = BattleState::from_events(&events);
+        assert_eq!(s.turn, 5);
+        assert_eq!(s.outcome, Some(Outcome::Won));
+        assert_eq!(s.opponent.trainer.as_deref(), Some("Teo"));
+        let latias = s.mon(Side::Own, "Latias").unwrap();
+        assert_eq!(latias.moves, ["Calm Mind", "Aura Sphere"]);
+        assert!(latias.fainted && latias.stages.is_empty());
+        assert_eq!(
+            latias.hp,
+            Some(Hp::Exact {
+                current: 0,
+                max: 187
+            })
+        );
+        let aggron = s.mon(Side::Opponent, "Aggron").unwrap();
+        assert!(aggron.fainted && aggron.seen);
+        assert_eq!(aggron.name, "Aggron");
+        // Two preview icons plus nothing new: Basculegion took its icon's place.
+        assert_eq!(s.opponent.team.len(), 2);
+        assert_eq!(s.opponent.active[0], s.opponent.find("Basculegion"));
+        assert_eq!(s.own.active[0], s.own.find("Dragapult"));
+    }
+
+    #[test]
+    fn doubles_slots_and_stages() {
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Doubles,
+                opponents: vec![],
+            },
+            ..message(0, "")
+        };
+        let events = [
+            preview,
+            message(0, "Noel sent out Latios and Armarouge!"),
+            message(0, "Go! Garchomp and Greninja!"),
+            message(1, "The opposing Latios's Sp. Atk rose sharply!"),
+            message(1, "Garchomp fainted!"),
+            message(1, "Go! Pawmot!"),
+            message(2, "Come back, Greninja!"),
+            message(2, "Go! Maushold!"),
+            message(2, "It started to rain!"),
+        ];
+        let s = BattleState::from_events(&events);
+        let names = |side: &SideState| -> Vec<String> {
+            side.active
+                .iter()
+                .map(|i| i.map(|i| side.team[i].name.clone()).unwrap_or_default())
+                .collect()
+        };
+        assert_eq!(names(&s.opponent), ["Latios", "Armarouge"]);
+        assert_eq!(names(&s.own), ["Pawmot", "Maushold"]);
+        let latios = s.mon(Side::Opponent, "Latios").unwrap();
+        assert_eq!(latios.stages.get("Sp. Atk"), Some(&2));
+        assert_eq!(s.field.weather, Some(Weather::Rain));
+    }
+}

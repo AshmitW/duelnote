@@ -11,7 +11,7 @@ const ICON_EVERY: Duration = Duration::from_millis(500);
 use duelnote_capture::Frame;
 use duelnote_vision::{
     HudBox, IconMatcher, IconRgba, Image, MessageVoter, PaddleOcr, Profile, ScreenReader,
-    ScreenReading, SlotVotes, TextDetector, Voted, grammar,
+    ScreenReading, SlotVotes, TextDetector, Voted,
 };
 
 pub struct VisionLog {
@@ -151,7 +151,7 @@ fn print_message(voted: &Voted) {
         voted.text,
         voted.votes,
         voted.frames,
-        grammar::parse(&voted.text)
+        duelnote_battle::message::parse(&voted.text)
     );
 }
 

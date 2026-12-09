@@ -1,7 +1,6 @@
 //! Screen reading: layout profiles, screen-type detection, text reading and icon matching.
 
 pub mod detect;
-pub mod grammar;
 pub mod hp;
 pub mod icons;
 pub mod image;
