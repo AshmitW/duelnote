@@ -1621,22 +1621,22 @@ dependencies = [
 
 [[package]]
 name = "duelnote-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "duelnote-ui",
 ]
 
 [[package]]
 name = "duelnote-battle"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "duelnote-calc"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "duelnote-capture"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ashpd 0.14.3",
  "log",
@@ -1653,15 +1653,15 @@ dependencies = [
 
 [[package]]
 name = "duelnote-data"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "duelnote-infer"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "duelnote-replay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "duelnote-capture",
  "serde",
@@ -1670,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-vision"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "dunce"
