@@ -42,11 +42,23 @@ pub struct BenchMate {
 
 impl BenchMate {
     pub fn new(name: impl Into<SharedString>, percent: Option<u8>) -> Self {
-        Self { name: name.into(), percent, fainted: false, unseen: false, picture: None }
+        Self {
+            name: name.into(),
+            percent,
+            fainted: false,
+            unseen: false,
+            picture: None,
+        }
     }
 
     pub fn unseen() -> Self {
-        Self { name: "Not seen yet".into(), percent: None, fainted: false, unseen: true, picture: None }
+        Self {
+            name: "Not seen yet".into(),
+            percent: None,
+            fainted: false,
+            unseen: true,
+            picture: None,
+        }
     }
 
     pub fn fainted(mut self) -> Self {
@@ -84,10 +96,18 @@ impl RenderOnce for BenchChip {
             .rounded(radius::PILL)
             .whitespace_nowrap()
             .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-            .map(|el| if mate.picture.is_some() && !mate.unseen { el.pl(px(2.)) } else { el })
+            .map(|el| {
+                if mate.picture.is_some() && !mate.unseen {
+                    el.pl(px(2.))
+                } else {
+                    el
+                }
+            })
             .shadow(vec![glow::ring(color::HAIR, 1.)])
             .when(mate.fainted, |el| el.opacity(0.45).line_through())
-            .when_some(mate.picture.filter(|_| !mate.unseen), |el, p| el.child(picture(&p, px(28.))))
+            .when_some(mate.picture.filter(|_| !mate.unseen), |el, p| {
+                el.child(picture(&p, px(28.)))
+            })
             .child(label)
     }
 }
@@ -202,16 +222,32 @@ impl SideCard {
                     .items_end()
                     .child(
                         div()
-                            .child(div().type_style(text::SECONDARY, text::REGULAR, color::SOFT).child(self.role))
-                            .child(div().type_style(text::NAME_COMPACT, text::STRONG, color::TEXT).child(self.name)),
+                            .child(
+                                div()
+                                    .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                                    .child(self.role),
+                            )
+                            .child(
+                                div()
+                                    .type_style(text::NAME_COMPACT, text::STRONG, color::TEXT)
+                                    .child(self.name),
+                            ),
                     )
                     .child(
                         div()
                             .flex()
                             .items_baseline()
                             .gap(space::S2)
-                            .child(div().type_style(text::HEALTH_COMPACT, text::STRONG, color::TEXT).child(figure.0))
-                            .child(div().type_style(text::TITLE, text::REGULAR, color::SOFT).child(figure.1)),
+                            .child(
+                                div()
+                                    .type_style(text::HEALTH_COMPACT, text::STRONG, color::TEXT)
+                                    .child(figure.0),
+                            )
+                            .child(
+                                div()
+                                    .type_style(text::TITLE, text::REGULAR, color::SOFT)
+                                    .child(figure.1),
+                            ),
                     ),
             )
             .child(
@@ -248,8 +284,17 @@ impl RenderOnce for SideCard {
             .gap(space::S2)
             .mt(if self.compact { space::S2 } else { space::S5 })
             .when(them, |el| el.justify_end())
-            .child(div().type_style(hp_size, text::STRONG, color::TEXT).line_height(relative(1.)).child(figure.0))
-            .child(div().type_style(text::TITLE, text::REGULAR, color::SOFT).child(figure.1));
+            .child(
+                div()
+                    .type_style(hp_size, text::STRONG, color::TEXT)
+                    .line_height(relative(1.))
+                    .child(figure.0),
+            )
+            .child(
+                div()
+                    .type_style(text::TITLE, text::REGULAR, color::SOFT)
+                    .child(figure.1),
+            );
 
         let rows = |items: Vec<AnyElement>| {
             div()
@@ -265,13 +310,20 @@ impl RenderOnce for SideCard {
             .id(self.id.clone())
             .relative()
             .overflow_hidden()
-            .rounded(if self.compact { radius::SIDE_CARD_COMPACT } else { radius::SIDE_CARD })
+            .rounded(if self.compact {
+                radius::SIDE_CARD_COMPACT
+            } else {
+                radius::SIDE_CARD
+            })
             .bg(color::VEIL)
             .p(pad)
             .when(them, |el| el.text_right());
 
         if self.selected {
-            card = card.shadow(vec![glow::ring(color::YOU, 1.5), glow::lifted(color::YOU_GLOW)]);
+            card = card.shadow(vec![
+                glow::ring(color::YOU, 1.5),
+                glow::lifted(color::YOU_GLOW),
+            ]);
         }
 
         if let Some(p) = self.picture.clone() {
@@ -289,13 +341,25 @@ impl RenderOnce for SideCard {
             };
         }
 
-        let tags: Vec<AnyElement> = self.tags.into_iter().map(|t| t.into_any_element()).collect();
-        let bench: Vec<AnyElement> = self.bench.into_iter().map(|b| BenchChip(b).into_any_element()).collect();
+        let tags: Vec<AnyElement> = self
+            .tags
+            .into_iter()
+            .map(|t| t.into_any_element())
+            .collect();
+        let bench: Vec<AnyElement> = self
+            .bench
+            .into_iter()
+            .map(|b| BenchChip(b).into_any_element())
+            .collect();
 
         card.child(
             div()
                 .relative()
-                .child(div().type_style(text::SECONDARY, text::REGULAR, color::SOFT).child(self.role))
+                .child(
+                    div()
+                        .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                        .child(self.role),
+                )
                 .child(
                     div()
                         .type_style(name_size, text::STRONG, color::TEXT)
@@ -325,7 +389,14 @@ mod tests {
 
     #[test]
     fn health_fraction() {
-        assert_eq!(HealthFigure::Exact { current: 50, max: 200 }.fraction(), 0.25);
+        assert_eq!(
+            HealthFigure::Exact {
+                current: 50,
+                max: 200
+            }
+            .fraction(),
+            0.25
+        );
         assert_eq!(HealthFigure::Exact { current: 0, max: 0 }.fraction(), 0.);
         assert_eq!(HealthFigure::Percent(48).fraction(), 0.48);
     }

@@ -17,8 +17,8 @@ pub use chrome::{AppBar, JourneyPill, Step, backdrop};
 pub use dial::{Clocks, InlineTimer, TurnDial};
 pub use health::{HealthBar, HealthCurve};
 pub use primitives::{
-    Button, ButtonKind, Disclosure, Rich, SectionLabel, Side, Tag, TagKind, TextStyleExt, TypeChip, icon,
-    picture, veil_panel,
+    Button, ButtonKind, Disclosure, Rich, SectionLabel, Side, Tag, TagKind, TextStyleExt, TypeChip,
+    icon, picture, veil_panel,
 };
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use spine::{Spine, SpineEvent, SpineItem};

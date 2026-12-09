@@ -19,7 +19,9 @@ fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 fn has_hex_literal(line: &str) -> bool {
     line.match_indices('#').any(|(i, _)| {
         let rest = &line[i + 1..];
-        rest.len() >= 6 && rest[..6].chars().all(|c| c.is_ascii_hexdigit()) && !rest[..6].chars().all(|c| c.is_ascii_digit())
+        rest.len() >= 6
+            && rest[..6].chars().all(|c| c.is_ascii_hexdigit())
+            && !rest[..6].chars().all(|c| c.is_ascii_digit())
     })
 }
 
@@ -43,5 +45,9 @@ fn colours_and_fonts_only_come_from_the_theme() {
             }
         }
     }
-    assert!(problems.is_empty(), "use theme tokens instead:\n{}", problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "use theme tokens instead:\n{}",
+        problems.join("\n")
+    );
 }

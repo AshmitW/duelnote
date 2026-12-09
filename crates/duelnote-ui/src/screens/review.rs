@@ -20,7 +20,11 @@ fn match_info() -> Div {
             div()
                 .flex()
                 .items_baseline()
-                .child(div().type_style(text::LABEL, text::STRONG, color::TEXT).child("Kaito"))
+                .child(
+                    div()
+                        .type_style(text::LABEL, text::STRONG, color::TEXT)
+                        .child("Kaito"),
+                )
                 .child(", doubles"),
         )
 }
@@ -54,7 +58,9 @@ impl Render for ReviewView {
                     .summary(true),
             );
 
-        let ev = |side, parts: &[(&str, bool)]| SpineItem::Event(SpineEvent::new(side, Rich::parts(parts)));
+        let ev = |side, parts: &[(&str, bool)]| {
+            SpineItem::Event(SpineEvent::new(side, Rich::parts(parts)))
+        };
         let spine = div()
             .w(layout_spine())
             .flex_none()
@@ -62,13 +68,24 @@ impl Render for ReviewView {
             .flex_col()
             .items_center()
             .gap(space::S5)
-            .child(TurnDial::custom("Replay", "4 / 9", "turns", 4. / 9., color::CHECK))
+            .child(TurnDial::custom(
+                "Replay",
+                "4 / 9",
+                "turns",
+                4. / 9.,
+                color::CHECK,
+            ))
             .child(
                 div()
                     .flex()
                     .gap(space::S3)
                     .child(Button::new("prev", "Previous").compact())
-                    .child(Button::new("play", "Play").primary().compact().leading(Icon::Play))
+                    .child(
+                        Button::new("play", "Play")
+                            .primary()
+                            .compact()
+                            .leading(Icon::Play),
+                    )
                     .child(Button::new("next", "Next").compact()),
             )
             .child(Spine::new(
@@ -77,11 +94,27 @@ impl Render for ReviewView {
                     SpineItem::Turn("Turn 4".into()),
                     ev(Some(Side::Them), &[("Indeedee-F used Follow Me", false)]),
                     SpineItem::Event(
-                        SpineEvent::new(Some(Side::Them), Rich::plain("Psychic? Being checked")).check().selected(),
+                        SpineEvent::new(Some(Side::Them), Rich::plain("Psychic? Being checked"))
+                            .check()
+                            .selected(),
                     ),
-                    ev(None, &[("Kingambit lost ", false), ("2%", true), (", Maushold ", false), ("61%", true)]),
-                    ev(Some(Side::You), &[("Maushold held on with its Focus Sash", false)]),
-                    ev(Some(Side::You), &[("Kowtow Cleave. Armarouge fainted", false)]),
+                    ev(
+                        None,
+                        &[
+                            ("Kingambit lost ", false),
+                            ("2%", true),
+                            (", Maushold ", false),
+                            ("61%", true),
+                        ],
+                    ),
+                    ev(
+                        Some(Side::You),
+                        &[("Maushold held on with its Focus Sash", false)],
+                    ),
+                    ev(
+                        Some(Side::You),
+                        &[("Kowtow Cleave. Armarouge fainted", false)],
+                    ),
                     SpineItem::Turn("Turn 5".into()),
                     ev(Some(Side::Them), &[("Garchomp came in", false)]),
                     ev(Some(Side::You), &[("Maushold switched to Pelipper", false)]),
@@ -101,7 +134,11 @@ impl Render for ReviewView {
                 "What did Armarouge use?",
                 EvidenceCrop::new("From your screen, turn 4", None)
                     .placeholder("The opposing Armarouge used Exp nding Force!"),
-                vec!["Expanding Force".into(), "Psychic".into(), "Something else".into()],
+                vec![
+                    "Expanding Force".into(),
+                    "Psychic".into(),
+                    "Something else".into(),
+                ],
             ))
             .child(
                 SideSnapshot::new(Side::Them, "Opponent after turn 4")

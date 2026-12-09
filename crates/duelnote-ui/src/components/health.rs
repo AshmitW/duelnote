@@ -73,10 +73,10 @@ impl RenderOnce for HealthBar {
             .rounded(radius::BAR)
             .bg(color::TRACK);
 
-        let animate = self
-            .from
-            .filter(|from| (from - target).abs() > 0.001)
-            .zip(self.motion.scale(motion::duration::DRAIN + motion::duration::TRAIL));
+        let animate = self.from.filter(|from| (from - target).abs() > 0.001).zip(
+            self.motion
+                .scale(motion::duration::DRAIN + motion::duration::TRAIL),
+        );
 
         match animate {
             None => track
@@ -123,7 +123,12 @@ pub struct HealthCurve {
 
 impl HealthCurve {
     pub fn new(side: Side, title: impl Into<SharedString>, points: Vec<f32>) -> Self {
-        Self { side, title: title.into(), points, marked: None }
+        Self {
+            side,
+            title: title.into(),
+            points,
+            marked: None,
+        }
     }
 
     /// The turn to mark, as an index into the points.
@@ -149,15 +154,19 @@ impl RenderOnce for HealthCurve {
                 let y = |v: f32| bounds.origin.y + px(4. + (h - 8.) * (1. - v.clamp(0., 1.)));
                 if let Some(m) = marked.filter(|m| *m <= n) {
                     let band = px((w / n as f32).max(24.) * 0.8);
-                    let mark = Bounds::new(point(x(m) - band / 2., bounds.origin.y), size(band, bounds.size.height));
+                    let mark = Bounds::new(
+                        point(x(m) - band / 2., bounds.origin.y),
+                        size(band, bounds.size.height),
+                    );
                     window.paint_quad(fill(mark, color::VEIL_2).corner_radii(px(10.)));
                 }
-                let mut path = PathBuilder::stroke(px(3.)).with_style(PathStyle::Stroke(StrokeOptions {
-                    line_width: 3.,
-                    line_cap: LineCap::Round,
-                    line_join: LineJoin::Round,
-                    ..Default::default()
-                }));
+                let mut path =
+                    PathBuilder::stroke(px(3.)).with_style(PathStyle::Stroke(StrokeOptions {
+                        line_width: 3.,
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Default::default()
+                    }));
                 for (i, v) in points.iter().enumerate() {
                     if i == 0 {
                         path.move_to(point(x(i), y(*v)));
@@ -172,7 +181,11 @@ impl RenderOnce for HealthCurve {
         )
         .w_full()
         .h(px(96.));
-        let mut title = div().flex().justify_between().mb(space::S5).type_style(text::SECONDARY, text::REGULAR, color::SOFT);
+        let mut title = div().flex().justify_between().mb(space::S5).type_style(
+            text::SECONDARY,
+            text::REGULAR,
+            color::SOFT,
+        );
         title = match self.side {
             Side::You => title.child(self.title).children(note),
             Side::Them => title.children(note).child(self.title),

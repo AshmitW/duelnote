@@ -167,8 +167,14 @@ mod tests {
 
     #[test]
     fn reduced_motion_caps_length() {
-        assert_eq!(MotionLevel::Reduced.scale(duration::DRAIN), Some(Duration::from_millis(150)));
+        assert_eq!(
+            MotionLevel::Reduced.scale(duration::DRAIN),
+            Some(Duration::from_millis(150))
+        );
         assert_eq!(MotionLevel::Off.scale(duration::DRAIN), None);
-        assert_eq!(MotionLevel::Full.scale(duration::BASE), Some(duration::BASE));
+        assert_eq!(
+            MotionLevel::Full.scale(duration::BASE),
+            Some(duration::BASE)
+        );
     }
 }

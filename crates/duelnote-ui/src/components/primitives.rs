@@ -1,4 +1,7 @@
-use std::{ops::Range, path::PathBuf};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
@@ -6,6 +9,9 @@ use crate::{
     assets::Icon,
     theme::{color, glow, radius, space, text},
 };
+
+/// A click callback held by a component until it renders.
+type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// Which side of the battle something belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +54,10 @@ pub struct Rich {
 
 impl Rich {
     pub fn plain(text: impl Into<String>) -> Self {
-        Self { text: text.into(), strong: Vec::new() }
+        Self {
+            text: text.into(),
+            strong: Vec::new(),
+        }
     }
 
     /// Builds a line from parts; `*` marks a part as emphasised.
@@ -77,12 +86,16 @@ impl Rich {
 
 /// An icon from Duelnote's interface set.
 pub fn icon(icon: Icon, size: Pixels, color: Rgba) -> Svg {
-    svg().path(icon.path()).size(size).text_color(color).flex_none()
+    svg()
+        .path(icon.path())
+        .size(size)
+        .text_color(color)
+        .flex_none()
 }
 
 /// A picture from the user's local icon cache.
-pub fn picture(path: &PathBuf, size: Pixels) -> Img {
-    img(path.clone()).size(size).flex_none()
+pub fn picture(path: &Path, size: Pixels) -> Img {
+    img(path.to_path_buf()).size(size).flex_none()
 }
 
 /// How a tag reads.
@@ -107,7 +120,11 @@ pub struct Tag {
 
 impl Tag {
     pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), kind: TagKind::Fact, picture: None }
+        Self {
+            label: label.into(),
+            kind: TagKind::Fact,
+            picture: None,
+        }
     }
 
     pub fn kind(mut self, kind: TagKind) -> Self {
@@ -137,8 +154,10 @@ impl RenderOnce for Tag {
             TagKind::Maybe => base.shadow(vec![glow::ring(color::HAIR, 1.)]),
             TagKind::Down => base.bg(color::VEIL_2).text_color(color::HP_LOW),
         };
-        base.when_some(self.picture, |el, p| el.pl(space::S1).child(picture(&p, px(18.))))
-            .child(self.label)
+        base.when_some(self.picture, |el, p| {
+            el.pl(space::S1).child(picture(&p, px(18.)))
+        })
+        .child(self.label)
     }
 }
 
@@ -189,7 +208,7 @@ pub struct Button {
     compact: bool,
     leading: Option<Icon>,
     trailing: Option<Icon>,
-    on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+    on_click: Option<ClickHandler>,
 }
 
 impl Button {
@@ -272,7 +291,12 @@ pub struct SectionLabel {
 
 impl SectionLabel {
     pub fn new(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), note: None, icon: None, side: Side::You }
+        Self {
+            title: title.into(),
+            note: None,
+            icon: None,
+            side: Side::You,
+        }
     }
 
     pub fn note(mut self, note: impl Into<SharedString>) -> Self {
@@ -301,9 +325,11 @@ impl RenderOnce for SectionLabel {
             .type_style(text::LABEL, text::STRONG, color::TEXT)
             .when_some(self.icon, |el, i| el.child(icon(i, px(15.), color::SOFT)))
             .child(self.title);
-        let note = self
-            .note
-            .map(|n| div().type_style(text::CAPTION, text::REGULAR, color::SOFT).child(n));
+        let note = self.note.map(|n| {
+            div()
+                .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                .child(n)
+        });
         div()
             .flex()
             .items_center()
@@ -327,12 +353,18 @@ pub struct Disclosure {
     title: SharedString,
     icon: Option<Icon>,
     open: bool,
-    on_toggle: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+    on_toggle: Option<ClickHandler>,
 }
 
 impl Disclosure {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, open: bool) -> Self {
-        Self { id: id.into(), title: title.into(), icon: None, open, on_toggle: None }
+        Self {
+            id: id.into(),
+            title: title.into(),
+            icon: None,
+            open,
+            on_toggle: None,
+        }
     }
 
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -359,7 +391,15 @@ impl RenderOnce for Disclosure {
             .type_style(text::LABEL, text::STRONG, color::TEXT)
             .when_some(self.icon, |el, i| el.child(icon(i, px(15.), color::SOFT)))
             .child(div().flex_1().child(self.title))
-            .child(icon(if self.open { Icon::Collapse } else { Icon::Expand }, px(15.), color::SOFT))
+            .child(icon(
+                if self.open {
+                    Icon::Collapse
+                } else {
+                    Icon::Expand
+                },
+                px(15.),
+                color::SOFT,
+            ))
             .when_some(self.on_toggle, |el, f| el.on_click(f))
     }
 }

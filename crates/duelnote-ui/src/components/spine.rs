@@ -32,7 +32,14 @@ pub struct SpineEvent {
 
 impl SpineEvent {
     pub fn new(side: Option<Side>, text: Rich) -> Self {
-        Self { side, text, check: false, newest: false, selected: false, picture: None }
+        Self {
+            side,
+            text,
+            check: false,
+            newest: false,
+            selected: false,
+            picture: None,
+        }
     }
 
     pub fn check(mut self) -> Self {
@@ -68,7 +75,13 @@ pub struct Spine {
 
 impl Spine {
     pub fn new(id: impl Into<ElementId>, items: Vec<SpineItem>) -> Self {
-        Self { id: id.into(), items, motion: MotionLevel::Full, fade: true, fill: true }
+        Self {
+            id: id.into(),
+            items,
+            motion: MotionLevel::Full,
+            fade: true,
+            fill: true,
+        }
     }
 
     pub fn motion(mut self, motion: MotionLevel) -> Self {
@@ -107,7 +120,12 @@ fn turn_pill(label: SharedString) -> Div {
     )
 }
 
-fn bubble(ev: SpineEvent, index: usize, spine: &ElementId, motion_level: MotionLevel) -> AnyElement {
+fn bubble(
+    ev: SpineEvent,
+    index: usize,
+    spine: &ElementId,
+    motion_level: MotionLevel,
+) -> AnyElement {
     let Some(side) = ev.side else {
         return div()
             .w_full()
@@ -134,13 +152,24 @@ fn bubble(ev: SpineEvent, index: usize, spine: &ElementId, motion_level: MotionL
         .px(space::S5)
         .py(space::S3)
         .rounded(radius::EVENT)
-        .bg(if ev.newest { color::VEIL_2 } else { color::VEIL })
+        .bg(if ev.newest {
+            color::VEIL_2
+        } else {
+            color::VEIL
+        })
         .type_style(text::CAPTION, text::REGULAR, fg)
         .line_height(relative(1.4));
     let mut shadows = Vec::new();
     if ev.check {
         body = body.bg(color::CHECK_WASH);
-        shadows.push(glow::ring(if ev.selected { color::CHECK } else { color::CHECK_EDGE }, if ev.selected { 1.5 } else { 1. }));
+        shadows.push(glow::ring(
+            if ev.selected {
+                color::CHECK
+            } else {
+                color::CHECK_EDGE
+            },
+            if ev.selected { 1.5 } else { 1. },
+        ));
     } else if ev.selected {
         shadows.push(glow::ring(color::TEXT, 1.5));
     }
@@ -149,7 +178,9 @@ fn bubble(ev: SpineEvent, index: usize, spine: &ElementId, motion_level: MotionL
     }
     let body = body
         .shadow(shadows)
-        .when_some(ev.picture.clone(), |el, p| el.child(picture(&p, px(22.)).mt(px(-2.))))
+        .when_some(ev.picture.clone(), |el, p| {
+            el.child(picture(&p, px(22.)).mt(px(-2.)))
+        })
         .child(div().flex_1().min_w_0().child(ev.text.render(strong)));
 
     let dot = div()
@@ -173,7 +204,14 @@ fn bubble(ev: SpineEvent, index: usize, spine: &ElementId, motion_level: MotionL
         })
         .flex()
         .when(side == Side::You, |el| el.justify_end())
-        .child(div().relative().w_full().max_w(BUBBLE_MAX).child(body).child(dot));
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .max_w(BUBBLE_MAX)
+                .child(body)
+                .child(dot),
+        );
 
     let wrapper = div().w_full().mb(space::S3);
     if ev.newest && motion_level.allows_movement() {
@@ -240,7 +278,13 @@ impl RenderOnce for Spine {
                         .h(relative(0.22))
                         .bg(linear_gradient(
                             180.,
-                            linear_color_stop(Rgba { a: 0., ..color::NIGHT }, 0.),
+                            linear_color_stop(
+                                Rgba {
+                                    a: 0.,
+                                    ..color::NIGHT
+                                },
+                                0.,
+                            ),
                             linear_color_stop(color::NIGHT, 1.),
                         )),
                 )

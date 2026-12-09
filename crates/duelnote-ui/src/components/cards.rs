@@ -21,7 +21,11 @@ impl Range {
     }
 
     pub fn label(&self) -> String {
-        format!("{}–{}", (self.low * 100.).floor() as i32, (self.high * 100.).floor() as i32)
+        format!(
+            "{}–{}",
+            (self.low * 100.).floor() as i32,
+            (self.high * 100.).floor() as i32
+        )
     }
 }
 
@@ -166,19 +170,29 @@ impl OptionCard {
             .px(space::S9)
             .py(space::S5);
         if self.best {
-            card = card.bg(color::KO_WASH).shadow(vec![glow::ring(color::KO_EDGE, 1.)]);
+            card = card
+                .bg(color::KO_WASH)
+                .shadow(vec![glow::ring(color::KO_EDGE, 1.)]);
         }
         card.when(self.idle, |el| el.opacity(0.55))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().type_style(px(15.), text::STRONG, color::TEXT).child(self.name))
+                    .child(
+                        div()
+                            .type_style(px(15.), text::STRONG, color::TEXT)
+                            .child(self.name),
+                    )
                     .child(
                         div()
                             .type_style(
                                 text::CAPTION,
-                                if self.best { text::STRONG } else { text::REGULAR },
+                                if self.best {
+                                    text::STRONG
+                                } else {
+                                    text::REGULAR
+                                },
                                 if self.best { color::KO } else { color::SOFT },
                             )
                             .child(self.verdict),
@@ -214,9 +228,10 @@ impl RenderOnce for OptionCard {
             .px(space::S8)
             .py(space::S7);
         if self.best {
-            card = card
-                .bg(color::KO_WASH)
-                .shadow(vec![glow::ring(color::KO_EDGE, 1.), glow::lifted(color::KO_GLOW)]);
+            card = card.bg(color::KO_WASH).shadow(vec![
+                glow::ring(color::KO_EDGE, 1.),
+                glow::lifted(color::KO_GLOW),
+            ]);
         }
         if self.idle {
             card = card.opacity(0.55);
@@ -241,12 +256,18 @@ impl RenderOnce for OptionCard {
                         .flex_1()
                         .flex()
                         .flex_col()
-                        .type_style(px(11.), text::REGULAR, if t.knocks_out { color::KO } else { color::SOFT })
+                        .type_style(
+                            px(11.),
+                            text::REGULAR,
+                            if t.knocks_out { color::KO } else { color::SOFT },
+                        )
                         .child(t.target.clone())
                         .child(
-                            div()
-                                .type_style(px(20.), text::STRONG, fg)
-                                .child(t.range.map(|r| format!("{}%", r.label())).unwrap_or("—".into())),
+                            div().type_style(px(20.), text::STRONG, fg).child(
+                                t.range
+                                    .map(|r| format!("{}%", r.label()))
+                                    .unwrap_or("—".into()),
+                            ),
                         )
                 }))
         } else {
@@ -262,12 +283,20 @@ impl RenderOnce for OptionCard {
                         .child(range.map(|r| r.label()).unwrap_or("—".into())),
                 )
                 .when(range.is_some(), |el| {
-                    el.child(div().type_style(text::LABEL, text::REGULAR, color::SOFT).child("%"))
+                    el.child(
+                        div()
+                            .type_style(text::LABEL, text::REGULAR, color::SOFT)
+                            .child("%"),
+                    )
                 })
         };
 
         let card = card
-            .child(div().type_style(text::TITLE, text::STRONG, color::TEXT).child(self.name))
+            .child(
+                div()
+                    .type_style(text::TITLE, text::STRONG, color::TEXT)
+                    .child(self.name),
+            )
             .child(kind)
             .child(figure)
             .when(self.targets.is_empty() && !self.summary, |el| {
@@ -278,7 +307,11 @@ impl RenderOnce for OptionCard {
                     .mt(space::S4)
                     .type_style(
                         text::SECONDARY,
-                        if self.best { text::STRONG } else { text::REGULAR },
+                        if self.best {
+                            text::STRONG
+                        } else {
+                            text::REGULAR
+                        },
                         if self.best { color::KO } else { color::SOFT },
                     )
                     .child(self.verdict),
@@ -311,7 +344,13 @@ pub struct ThreatCard {
 
 impl ThreatCard {
     pub fn new(name: impl Into<SharedString>, range: Option<Range>) -> Self {
-        Self { name: name.into(), type_name: None, note: "".into(), range, unseen: false }
+        Self {
+            name: name.into(),
+            type_name: None,
+            note: "".into(),
+            range,
+            unseen: false,
+        }
     }
 
     pub fn kind(mut self, type_name: Option<&str>, note: &str) -> Self {
@@ -347,7 +386,11 @@ impl RenderOnce for ThreatCard {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().type_style(text::TITLE, text::STRONG, color::TEXT).child(self.name))
+                .child(
+                    div()
+                        .type_style(text::TITLE, text::STRONG, color::TEXT)
+                        .child(self.name),
+                )
                 .child(
                     div()
                         .flex()
@@ -364,7 +407,11 @@ impl RenderOnce for ThreatCard {
                 .flex_none()
                 .type_style(text::RANGE_SMALL, text::STRONG, color::TEXT)
                 .whitespace_nowrap()
-                .child(self.range.map(|r| format!("{}%", r.label())).unwrap_or("—".into())),
+                .child(
+                    self.range
+                        .map(|r| format!("{}%", r.label()))
+                        .unwrap_or("—".into()),
+                ),
         )
     }
 }
@@ -381,11 +428,21 @@ pub struct Known {
 
 impl Known {
     pub fn seen(name: impl Into<SharedString>) -> Self {
-        Self { name: name.into(), percent: None, picture: None, ruled_out: false }
+        Self {
+            name: name.into(),
+            percent: None,
+            picture: None,
+            ruled_out: false,
+        }
     }
 
     pub fn likely(name: impl Into<SharedString>, percent: u8) -> Self {
-        Self { name: name.into(), percent: Some(percent), picture: None, ruled_out: false }
+        Self {
+            name: name.into(),
+            percent: Some(percent),
+            picture: None,
+            ruled_out: false,
+        }
     }
 
     pub fn picture(mut self, picture: Option<PathBuf>) -> Self {
@@ -403,7 +460,10 @@ pub struct SoFarPanel {
 
 impl SoFarPanel {
     pub fn new(title: impl Into<SharedString>, lines: Vec<Known>) -> Self {
-        Self { title: title.into(), lines }
+        Self {
+            title: title.into(),
+            lines,
+        }
     }
 }
 
@@ -424,10 +484,18 @@ impl RenderOnce for SoFarPanel {
                             .items_center()
                             .gap(space::S2)
                             .type_style(text::LABEL, text::STRONG, color::TEXT)
-                            .child(super::primitives::icon(crate::assets::Icon::Known, px(15.), color::SOFT))
+                            .child(super::primitives::icon(
+                                crate::assets::Icon::Known,
+                                px(15.),
+                                color::SOFT,
+                            ))
                             .child(self.title),
                     )
-                    .child(div().type_style(text::CAPTION, text::REGULAR, color::SOFT).child("how often")),
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                            .child("how often"),
+                    ),
             )
             .children(self.lines.into_iter().map(|k| {
                 let fact = k.percent.is_none();
@@ -458,7 +526,13 @@ impl RenderOnce for SoFarPanel {
                                 .h(px(5.))
                                 .rounded(px(3.))
                                 .bg(color::TRACK)
-                                .child(div().h_full().w(relative(p as f32 / 100.)).rounded(px(3.)).bg(color::THEM)),
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative(p as f32 / 100.))
+                                        .rounded(px(3.))
+                                        .bg(color::THEM),
+                                ),
                         )
                     })
                     .child(
@@ -497,14 +571,26 @@ impl LastTimeCard {
         result: impl Into<SharedString>,
         rows: Vec<(SharedString, SharedString)>,
     ) -> Self {
-        Self { opponent: opponent.into(), when: when.into(), outcome, result: result.into(), rows }
+        Self {
+            opponent: opponent.into(),
+            when: when.into(),
+            outcome,
+            result: result.into(),
+            rows,
+        }
     }
 }
 
 impl RenderOnce for LastTimeCard {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let (pill_bg, pill_fg) = match self.outcome {
-            Outcome::Win => (Rgba { a: 0.15, ..color::HP_OK }, color::HP_OK),
+            Outcome::Win => (
+                Rgba {
+                    a: 0.15,
+                    ..color::HP_OK
+                },
+                color::HP_OK,
+            ),
             Outcome::Loss => (color::LOW_WASH, color::HP_LOW),
         };
         veil_panel(radius::PANEL)
@@ -517,10 +603,19 @@ impl RenderOnce for LastTimeCard {
                     .items_center()
                     .gap(space::S2)
                     .type_style(text::LABEL, text::STRONG, color::TEXT)
-                    .child(super::primitives::icon(crate::assets::Icon::History, px(15.), color::SOFT))
+                    .child(super::primitives::icon(
+                        crate::assets::Icon::History,
+                        px(15.),
+                        color::SOFT,
+                    ))
                     .child(format!("Last time against {}", self.opponent)),
             )
-            .child(div().type_style(text::CAPTION, text::REGULAR, color::SOFT).mb(space::S3).child(self.when))
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .mb(space::S3)
+                    .child(self.when),
+            )
             .child(
                 div().flex().child(
                     div()
@@ -532,18 +627,27 @@ impl RenderOnce for LastTimeCard {
                         .child(self.result),
                 ),
             )
-            .child(div().mt(space::S4).children(self.rows.into_iter().map(|(k, v)| {
+            .child(
                 div()
-                    .flex()
-                    .justify_between()
-                    .gap(space::S4)
-                    .py(px(7.))
-                    .border_t_1()
-                    .border_color(color::HAIR)
-                    .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
-                    .child(div().flex_none().child(k))
-                    .child(div().text_right().type_style(text::SECONDARY, text::STRONG, color::TEXT).child(v))
-            })))
+                    .mt(space::S4)
+                    .children(self.rows.into_iter().map(|(k, v)| {
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap(space::S4)
+                            .py(px(7.))
+                            .border_t_1()
+                            .border_color(color::HAIR)
+                            .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                            .child(div().flex_none().child(k))
+                            .child(
+                                div()
+                                    .text_right()
+                                    .type_style(text::SECONDARY, text::STRONG, color::TEXT)
+                                    .child(v),
+                            )
+                    })),
+            )
     }
 }
 
@@ -557,7 +661,11 @@ pub struct EvidenceCrop {
 
 impl EvidenceCrop {
     pub fn new(caption: impl Into<SharedString>, image: Option<PathBuf>) -> Self {
-        Self { caption: caption.into(), image, placeholder: "".into() }
+        Self {
+            caption: caption.into(),
+            image,
+            placeholder: "".into(),
+        }
     }
 
     /// Text shown where the image would be, for demos and missing crops.
@@ -588,7 +696,11 @@ impl RenderOnce for EvidenceCrop {
         };
         div()
             .mt(space::S4)
-            .child(div().type_style(px(11.), text::REGULAR, color::MUTE).child(self.caption))
+            .child(
+                div()
+                    .type_style(px(11.), text::REGULAR, color::MUTE)
+                    .child(self.caption),
+            )
             .child(frame)
     }
 }
@@ -604,7 +716,11 @@ pub struct CorrectionCard {
 }
 
 impl CorrectionCard {
-    pub fn new(question: impl Into<SharedString>, crop: EvidenceCrop, choices: Vec<SharedString>) -> Self {
+    pub fn new(
+        question: impl Into<SharedString>,
+        crop: EvidenceCrop,
+        choices: Vec<SharedString>,
+    ) -> Self {
         Self {
             question: question.into(),
             explain: "This reading was unsure. Pick what the game said.".into(),
@@ -629,25 +745,38 @@ impl RenderOnce for CorrectionCard {
             .shadow(vec![glow::ring(color::CHECK_EDGE, 1.5)])
             .px(space::S9)
             .py(space::S8)
-            .child(div().type_style(text::TITLE, text::STRONG, color::TEXT).child(self.question))
-            .child(div().type_style(text::CAPTION, text::REGULAR, color::SOFT).child(self.explain))
+            .child(
+                div()
+                    .type_style(text::TITLE, text::STRONG, color::TEXT)
+                    .child(self.question),
+            )
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child(self.explain),
+            )
             .child(self.crop)
-            .child(div().flex().flex_wrap().gap(space::S2).mt(space::S4).children(
-                self.choices.into_iter().enumerate().map(move |(i, c)| {
-                    let on = chosen == Some(i);
-                    div()
-                        .px(space::S5)
-                        .py(space::S2)
-                        .rounded(radius::PILL)
-                        .bg(if on { color::CHECK } else { color::VEIL_2 })
-                        .type_style(
-                            text::SECONDARY,
-                            if on { text::STRONG } else { text::REGULAR },
-                            if on { color::NIGHT } else { color::TEXT },
-                        )
-                        .child(c)
-                }),
-            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(space::S2)
+                    .mt(space::S4)
+                    .children(self.choices.into_iter().enumerate().map(move |(i, c)| {
+                        let on = chosen == Some(i);
+                        div()
+                            .px(space::S5)
+                            .py(space::S2)
+                            .rounded(radius::PILL)
+                            .bg(if on { color::CHECK } else { color::VEIL_2 })
+                            .type_style(
+                                text::SECONDARY,
+                                if on { text::STRONG } else { text::REGULAR },
+                                if on { color::NIGHT } else { color::TEXT },
+                            )
+                            .child(c)
+                    })),
+            )
             .child(
                 div()
                     .flex()
@@ -669,12 +798,27 @@ pub struct SideSnapshot {
 
 impl SideSnapshot {
     pub fn new(side: Side, title: impl Into<SharedString>) -> Self {
-        Self { side, title: title.into(), rows: Vec::new() }
+        Self {
+            side,
+            title: title.into(),
+            rows: Vec::new(),
+        }
     }
 
     /// A member: name, health fraction, figure to show, optional picture.
-    pub fn row(mut self, name: &str, fraction: f32, figure: &str, picture: Option<PathBuf>) -> Self {
-        self.rows.push((name.to_string().into(), fraction, figure.to_string().into(), picture));
+    pub fn row(
+        mut self,
+        name: &str,
+        fraction: f32,
+        figure: &str,
+        picture: Option<PathBuf>,
+    ) -> Self {
+        self.rows.push((
+            name.to_string().into(),
+            fraction,
+            figure.to_string().into(),
+            picture,
+        ));
         self
     }
 }
@@ -688,41 +832,59 @@ impl RenderOnce for SideSnapshot {
             .px(px(26.))
             .py(space::S9)
             .when(them, |el| el.text_right())
-            .child(div().type_style(text::SECONDARY, text::REGULAR, color::SOFT).child(self.title))
-            .child(div().mt(space::S5).children(self.rows.into_iter().map(move |(name, f, fig, pic)| {
-                let out = f <= 0.;
-                let label = div()
-                    .w(px(140.))
-                    .flex()
-                    .items_center()
-                    .gap(space::S2)
-                    .whitespace_nowrap()
-                    .when(them, |el| el.justify_end())
-                    .when(out, |el| el.line_through().text_color(color::MUTE))
-                    .when_some(pic.clone().filter(|_| !them), |el, p| el.child(picture(&p, px(26.))))
-                    .child(name)
-                    .when_some(pic.filter(|_| them), |el, p| el.child(picture(&p, px(26.))));
-                let bar = div()
-                    .flex_1()
-                    .h(px(8.))
-                    .rounded(px(4.))
-                    .bg(color::TRACK)
-                    .flex()
-                    .when(them, |el| el.justify_end())
-                    .child(div().h_full().w(relative(f.clamp(0., 1.))).rounded(px(4.)).bg(color::health(f)));
-                let figure = div().w(px(46.)).when(!them, |el| el.text_right()).when(out, |el| el.text_color(color::MUTE)).child(fig);
-                let row = div()
-                    .flex()
-                    .items_center()
-                    .gap(space::S4)
-                    .py(space::S1)
-                    .type_style(text::SECONDARY, text::REGULAR, color::TEXT);
-                if them {
-                    row.child(figure).child(bar).child(label)
-                } else {
-                    row.child(label).child(bar).child(figure)
-                }
-            })))
+            .child(
+                div()
+                    .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                    .child(self.title),
+            )
+            .child(div().mt(space::S5).children(self.rows.into_iter().map(
+                move |(name, f, fig, pic)| {
+                    let out = f <= 0.;
+                    let label = div()
+                        .w(px(140.))
+                        .flex()
+                        .items_center()
+                        .gap(space::S2)
+                        .whitespace_nowrap()
+                        .when(them, |el| el.justify_end())
+                        .when(out, |el| el.line_through().text_color(color::MUTE))
+                        .when_some(pic.clone().filter(|_| !them), |el, p| {
+                            el.child(picture(&p, px(26.)))
+                        })
+                        .child(name)
+                        .when_some(pic.filter(|_| them), |el, p| el.child(picture(&p, px(26.))));
+                    let bar = div()
+                        .flex_1()
+                        .h(px(8.))
+                        .rounded(px(4.))
+                        .bg(color::TRACK)
+                        .flex()
+                        .when(them, |el| el.justify_end())
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(f.clamp(0., 1.)))
+                                .rounded(px(4.))
+                                .bg(color::health(f)),
+                        );
+                    let figure = div()
+                        .w(px(46.))
+                        .when(!them, |el| el.text_right())
+                        .when(out, |el| el.text_color(color::MUTE))
+                        .child(fig);
+                    let row = div()
+                        .flex()
+                        .items_center()
+                        .gap(space::S4)
+                        .py(space::S1)
+                        .type_style(text::SECONDARY, text::REGULAR, color::TEXT);
+                    if them {
+                        row.child(figure).child(bar).child(label)
+                    } else {
+                        row.child(label).child(bar).child(figure)
+                    }
+                },
+            )))
     }
 }
 

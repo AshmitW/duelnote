@@ -52,7 +52,11 @@ impl RenderOnce for TurnDial {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let remaining = self.remaining.clamp(0., 1.);
         let ring = self.ring;
-        let figure_color = if ring == color::HP_LOW { color::HP_LOW } else { color::TEXT };
+        let figure_color = if ring == color::HP_LOW {
+            color::HP_LOW
+        } else {
+            color::TEXT
+        };
         let stroke = 6.;
         div()
             .relative()
@@ -65,15 +69,23 @@ impl RenderOnce for TurnDial {
                         let c = bounds.center();
                         let r = bounds.size.width.as_f32() / 2. - stroke / 2. - 1.;
                         let at = |a: f32| point(c.x + px(r * a.cos()), c.y + px(r * a.sin()));
-                        let style = || PathStyle::Stroke(StrokeOptions {
-                            line_width: stroke,
-                            line_cap: LineCap::Round,
-                            ..Default::default()
-                        });
+                        let style = || {
+                            PathStyle::Stroke(StrokeOptions {
+                                line_width: stroke,
+                                line_cap: LineCap::Round,
+                                ..Default::default()
+                            })
+                        };
                         let mut track = PathBuilder::stroke(px(stroke)).with_style(style());
                         track.move_to(at(-PI / 2.));
                         track.arc_to(point(px(r), px(r)), px(0.), false, true, at(PI / 2.));
-                        track.arc_to(point(px(r), px(r)), px(0.), false, true, at(-PI / 2. + 0.0001));
+                        track.arc_to(
+                            point(px(r), px(r)),
+                            px(0.),
+                            false,
+                            true,
+                            at(-PI / 2. + 0.0001),
+                        );
                         if let Ok(p) = track.build() {
                             window.paint_path(p, color::TRACK);
                         }
@@ -101,7 +113,11 @@ impl RenderOnce for TurnDial {
                     .items_center()
                     .justify_center()
                     .gap(px(1.))
-                    .child(div().type_style(text::CAPTION, text::REGULAR, color::SOFT).child(self.above))
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                            .child(self.above),
+                    )
                     .child(
                         div()
                             .type_style(text::DIAL, text::STRONG, figure_color)
@@ -127,7 +143,10 @@ pub struct Clocks {
 
 impl Clocks {
     pub fn new(you: impl Into<SharedString>, them: impl Into<SharedString>) -> Self {
-        Self { you: you.into(), them: them.into() }
+        Self {
+            you: you.into(),
+            them: them.into(),
+        }
     }
 }
 
@@ -139,7 +158,11 @@ impl RenderOnce for Clocks {
                 .items_baseline()
                 .gap(space::S2)
                 .child(who)
-                .child(div().type_style(text::LABEL, text::STRONG, color::TEXT).child(time))
+                .child(
+                    div()
+                        .type_style(text::LABEL, text::STRONG, color::TEXT)
+                        .child(time),
+                )
         };
         div()
             .flex()
@@ -175,8 +198,16 @@ impl RenderOnce for InlineTimer {
             .child(format!("Turn {},", self.turn))
             .child(
                 div()
-                    .type_style(px(18.), text::STRONG, if urgent { color::HP_LOW } else { color::TEXT })
-                    .child(format!("{}:{:02}", self.seconds_left / 60, self.seconds_left % 60)),
+                    .type_style(
+                        px(18.),
+                        text::STRONG,
+                        if urgent { color::HP_LOW } else { color::TEXT },
+                    )
+                    .child(format!(
+                        "{}:{:02}",
+                        self.seconds_left / 60,
+                        self.seconds_left % 60
+                    )),
             )
             .child("to choose")
     }

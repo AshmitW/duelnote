@@ -66,7 +66,11 @@ impl RenderOnce for JourneyPill {
                         el.text_color(color::TEXT)
                             .child(div().size(px(6.)).rounded(radius::PILL).bg(color::YOU))
                     })
-                    .when(on, |el| el.bg(color::TEXT).text_color(color::NIGHT).font_weight(text::STRONG))
+                    .when(on, |el| {
+                        el.bg(color::TEXT)
+                            .text_color(color::NIGHT)
+                            .font_weight(text::STRONG)
+                    })
                     .child(step.label()),
             );
         }
@@ -84,7 +88,11 @@ pub struct AppBar {
 
 impl AppBar {
     pub fn new(step: Step, info: impl IntoElement) -> Self {
-        Self { step, info: info.into_any_element(), narrow: false }
+        Self {
+            step,
+            info: info.into_any_element(),
+            narrow: false,
+        }
     }
 
     /// Narrow: the mark alone on the left, the journey pill on the right.
@@ -154,7 +162,13 @@ pub fn backdrop() -> Div {
             .w(px(360.))
             .h(px(240.))
             .rounded(radius::PILL)
-            .shadow(vec![crate::theme::glow::soft(Rgba { a: glow.a * 0.7, ..glow }, 260.)])
+            .shadow(vec![crate::theme::glow::soft(
+                Rgba {
+                    a: glow.a * 0.7,
+                    ..glow
+                },
+                260.,
+            )])
     };
     div()
         .relative()

@@ -40,18 +40,54 @@ impl Icon {
 }
 
 const EMBEDDED: &[(&str, &[u8])] = &[
-    ("icons/duelnote/settings.svg", include_bytes!("../assets/icons/settings.svg")),
-    ("icons/duelnote/swords.svg", include_bytes!("../assets/icons/swords.svg")),
-    ("icons/duelnote/shield-alert.svg", include_bytes!("../assets/icons/shield-alert.svg")),
-    ("icons/duelnote/eye.svg", include_bytes!("../assets/icons/eye.svg")),
-    ("icons/duelnote/history.svg", include_bytes!("../assets/icons/history.svg")),
-    ("icons/duelnote/play.svg", include_bytes!("../assets/icons/play.svg")),
-    ("icons/duelnote/chevron-left.svg", include_bytes!("../assets/icons/chevron-left.svg")),
-    ("icons/duelnote/chevron-right.svg", include_bytes!("../assets/icons/chevron-right.svg")),
-    ("icons/duelnote/circle-help.svg", include_bytes!("../assets/icons/circle-help.svg")),
-    ("icons/duelnote/chevron-down.svg", include_bytes!("../assets/icons/chevron-down.svg")),
-    ("icons/duelnote/chevron-up.svg", include_bytes!("../assets/icons/chevron-up.svg")),
-    ("brand/duelnote.png", include_bytes!("../../../assets/icons/duelnote-128.png")),
+    (
+        "icons/duelnote/settings.svg",
+        include_bytes!("../assets/icons/settings.svg"),
+    ),
+    (
+        "icons/duelnote/swords.svg",
+        include_bytes!("../assets/icons/swords.svg"),
+    ),
+    (
+        "icons/duelnote/shield-alert.svg",
+        include_bytes!("../assets/icons/shield-alert.svg"),
+    ),
+    (
+        "icons/duelnote/eye.svg",
+        include_bytes!("../assets/icons/eye.svg"),
+    ),
+    (
+        "icons/duelnote/history.svg",
+        include_bytes!("../assets/icons/history.svg"),
+    ),
+    (
+        "icons/duelnote/play.svg",
+        include_bytes!("../assets/icons/play.svg"),
+    ),
+    (
+        "icons/duelnote/chevron-left.svg",
+        include_bytes!("../assets/icons/chevron-left.svg"),
+    ),
+    (
+        "icons/duelnote/chevron-right.svg",
+        include_bytes!("../assets/icons/chevron-right.svg"),
+    ),
+    (
+        "icons/duelnote/circle-help.svg",
+        include_bytes!("../assets/icons/circle-help.svg"),
+    ),
+    (
+        "icons/duelnote/chevron-down.svg",
+        include_bytes!("../assets/icons/chevron-down.svg"),
+    ),
+    (
+        "icons/duelnote/chevron-up.svg",
+        include_bytes!("../assets/icons/chevron-up.svg"),
+    ),
+    (
+        "brand/duelnote.png",
+        include_bytes!("../../../assets/icons/duelnote-128.png"),
+    ),
 ];
 
 /// The Duelnote mark, as an embedded asset path.
