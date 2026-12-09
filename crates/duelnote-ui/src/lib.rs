@@ -32,7 +32,6 @@ pub fn run() {
                 ..Default::default()
             };
 
-            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| MainView))
-                .detach_and_log_err(cx);
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| MainView)).detach_and_log_err(cx);
         });
 }
