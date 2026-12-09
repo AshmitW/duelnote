@@ -1,5 +1,6 @@
 /target/
 /documents/
+CLAUDE.local.md
 tools/local.toml
 *.mkv
 *.mp4
