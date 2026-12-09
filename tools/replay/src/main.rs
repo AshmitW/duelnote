@@ -2,6 +2,8 @@
 //! source and reports what came out. Recordings are listed in the git-ignored
 //! `tools/local.toml`; nothing read from them is ever written into the repo.
 
+mod vision;
+
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
@@ -36,7 +38,7 @@ struct Recordings {
 }
 
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
-[--start SECONDS] [--end SECONDS] [--save-every N]\n\
+[--start SECONDS] [--end SECONDS] [--save-every N] [--vision]\n\
 phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
 card[:N]: watches capture card N (default 0) until --end SECONDS, default 5\n\
 window: shares a window through the system picker until --end SECONDS, default 20";
@@ -48,6 +50,7 @@ struct Args {
     start: Duration,
     end: Option<Duration>,
     save_every: Option<u64>,
+    vision: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -58,6 +61,7 @@ fn parse_args() -> Result<Args, String> {
         start: Duration::ZERO,
         end: None,
         save_every: None,
+        vision: false,
     };
     let mut it = std::env::args().skip(1);
     let secs = |v: Option<String>| -> Result<Duration, String> {
@@ -69,6 +73,7 @@ fn parse_args() -> Result<Args, String> {
         match a.as_str() {
             "--fps" => args.fps = it.next().and_then(|v| v.parse().ok()).ok_or(USAGE)?,
             "--realtime" => args.pace = Pace::RealTime,
+            "--vision" => args.vision = true,
             "--start" => args.start = secs(it.next())?,
             "--end" => args.end = Some(secs(it.next())?),
             "--save-every" => {
@@ -208,6 +213,12 @@ fn report_with(
     if args.save_every.is_some() {
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     }
+    let mut vision = match args.vision {
+        true => Some(vision::VisionLog::new(
+            &workspace_root().join("target/models"),
+        )?),
+        false => None,
+    };
     let started = Instant::now();
     let mut count = 0u64;
     let mut first: Option<Duration> = None;
@@ -240,6 +251,9 @@ fn report_with(
                     let file = out_dir.join(format!("{:07.2}.ppm", frame.time.as_secs_f64()));
                     save_ppm(&frame, &file).map_err(|e| e.to_string())?;
                 }
+                if let Some(v) = vision.as_mut() {
+                    v.frame(&frame)?;
+                }
                 count += 1;
             }
             SourceEvent::RestoreToken(token) => on_token(&token),
@@ -258,6 +272,9 @@ fn report_with(
         wall.as_secs_f64(),
         span.as_secs_f64() / wall.as_secs_f64().max(0.001),
     );
+    if let Some(mut v) = vision {
+        println!("{}", v.summary());
+    }
     Ok(())
 }
 

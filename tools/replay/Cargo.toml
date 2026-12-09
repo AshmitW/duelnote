@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 duelnote-capture = { path = "../../crates/duelnote-capture" }
+duelnote-vision = { path = "../../crates/duelnote-vision" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 
