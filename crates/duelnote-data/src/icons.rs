@@ -6,7 +6,7 @@
 use std::{
     io::Read,
     path::{Path, PathBuf},
-    sync::Once,
+    sync::OnceLock,
 };
 
 use serde::Deserialize;
@@ -115,12 +115,12 @@ impl IconCache {
         }
     }
 
-    /// Downloads every missing icon. Only call this after the user agreed.
-    /// `progress` gets (done, total) after each file.
+    /// Downloads every missing icon, several at once. Only call this after
+    /// the user agreed. `progress` gets (done, total) after each file.
     pub fn download(
         &self,
         manifest: &IconManifest,
-        mut progress: impl FnMut(usize, usize),
+        progress: impl FnMut(usize, usize) + Send,
     ) -> Result<(), IconError> {
         std::fs::create_dir_all(&self.dir).map_err(|source| IconError::Io {
             path: self.dir.clone(),
@@ -128,29 +128,67 @@ impl IconCache {
         })?;
         let agent = agent();
         let total = manifest.icons.len();
-        for (i, entry) in manifest.icons.iter().enumerate() {
-            let path = self.file(entry);
-            if !std::fs::metadata(&path).is_ok_and(|m| m.len() == entry.size) {
-                let url = manifest.url(entry);
-                let bytes = fetch(&agent, &url, entry.size)?;
-                if git_blob_hash(&bytes) != entry.hash {
-                    return Err(IconError::Checksum {
-                        name: entry.name().to_string(),
-                    });
-                }
-                let part = path.with_extension("part");
-                std::fs::write(&part, &bytes).map_err(|source| IconError::Io {
-                    path: part.clone(),
-                    source,
-                })?;
-                std::fs::rename(&part, &path).map_err(|source| IconError::Io {
-                    path: path.clone(),
-                    source,
-                })?;
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let progress = std::sync::Mutex::new(progress);
+        let failed: std::sync::Mutex<Option<IconError>> = std::sync::Mutex::new(None);
+        std::thread::scope(|scope| {
+            for _ in 0..PARALLEL {
+                scope.spawn(|| {
+                    loop {
+                        if failed.lock().is_ok_and(|f| f.is_some()) {
+                            return;
+                        }
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(entry) = manifest.icons.get(i) else {
+                            return;
+                        };
+                        if let Err(e) = self.fetch_one(&agent, manifest, entry)
+                            && let Ok(mut f) = failed.lock()
+                        {
+                            f.get_or_insert(e);
+                            return;
+                        }
+                        let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        if let Ok(mut p) = progress.lock() {
+                            p(n, total);
+                        }
+                    }
+                });
             }
-            progress(i + 1, total);
+        });
+        match failed.into_inner().ok().flatten() {
+            Some(e) => Err(e),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Downloads one icon unless it's already cached, checking its hash.
+    fn fetch_one(
+        &self,
+        agent: &ureq::Agent,
+        manifest: &IconManifest,
+        entry: &IconEntry,
+    ) -> Result<(), IconError> {
+        let path = self.file(entry);
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() == entry.size) {
+            return Ok(());
+        }
+        let bytes = fetch(agent, &manifest.url(entry), entry.size)?;
+        if git_blob_hash(&bytes) != entry.hash {
+            return Err(IconError::Checksum {
+                name: entry.name().to_string(),
+            });
+        }
+        let part = path.with_extension("part");
+        std::fs::write(&part, &bytes).map_err(|source| IconError::Io {
+            path: part.clone(),
+            source,
+        })?;
+        std::fs::rename(&part, &path).map_err(|source| IconError::Io {
+            path: path.clone(),
+            source,
+        })
     }
 
     /// Reads a cached icon's PNG bytes.
@@ -170,20 +208,30 @@ impl IconCache {
     }
 }
 
+/// One HTTPS client for the whole app. Making one loads the system
+/// certificates and starts fresh connections, which took over a second per
+/// file when each download made its own.
+/// How many icons download at once.
+const PARALLEL: usize = 8;
+
 pub(crate) fn agent() -> ureq::Agent {
-    static PROVIDER: Once = Once::new();
-    // ring lacks post-quantum key exchange, hence the deprecation. That is
-    // fine for public files that are hash-checked anyway, and the other
-    // backend (aws-lc) carries a licence the project does not allow.
-    #[allow(deprecated)]
-    PROVIDER.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-    ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_global(Some(std::time::Duration::from_secs(30)))
-        .build()
-        .into()
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            // ring lacks post-quantum key exchange, hence the deprecation. That
+            // is fine for public files that are hash-checked anyway, and the
+            // other backend (aws-lc) carries a licence the project does not
+            // allow.
+            #[allow(deprecated)]
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            ureq::Agent::config_builder()
+                .https_only(true)
+                .timeout_global(Some(std::time::Duration::from_secs(30)))
+                .timeout_connect(Some(std::time::Duration::from_secs(10)))
+                .build()
+                .into()
+        })
+        .clone()
 }
 
 fn fetch(agent: &ureq::Agent, url: &str, size: u64) -> Result<Vec<u8>, IconError> {
