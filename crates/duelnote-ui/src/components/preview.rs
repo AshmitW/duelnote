@@ -22,6 +22,18 @@ pub struct PreviewRow {
     line: SharedString,
     choices: Vec<(String, String)>,
     on_pick: Option<Pick>,
+    tag: Option<(SharedString, TagStyle)>,
+}
+
+/// How a row's tag looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagStyle {
+    /// Yours, suggested to bring: filled with your colour.
+    Bring,
+    /// Theirs, a threat: red.
+    Threat,
+    /// Theirs, plain information such as how often it leads.
+    Note,
 }
 
 impl PreviewRow {
@@ -38,7 +50,13 @@ impl PreviewRow {
             line: line.into(),
             choices: Vec::new(),
             on_pick: None,
+            tag: None,
         }
+    }
+
+    pub fn tag(mut self, label: impl Into<SharedString>, style: TagStyle) -> Self {
+        self.tag = Some((label.into(), style));
+        self
     }
 
     /// An unsure slot: offer these (value, label) choices.
@@ -69,6 +87,7 @@ impl RenderOnce for PreviewRow {
             .flex()
             .flex_col()
             .when(theirs, |el| el.items_end())
+            .when(!theirs, |el| el.items_start())
             .child(
                 div()
                     .type_style(text::TITLE, text::STRONG, color::TEXT)
@@ -78,7 +97,24 @@ impl RenderOnce for PreviewRow {
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                     .child(self.line),
-            );
+            )
+            .when_some(self.tag, |el, (label, style)| {
+                let (bg, fg, weight) = match style {
+                    TagStyle::Bring => (color::YOU, color::NIGHT, text::STRONG),
+                    TagStyle::Threat => (color::LOW_WASH, color::HP_LOW, text::STRONG),
+                    TagStyle::Note => (color::VEIL_2, color::SOFT, text::REGULAR),
+                };
+                el.child(
+                    div()
+                        .mt(space::S1)
+                        .px(space::S3)
+                        .py(px(2.))
+                        .rounded(radius::PILL)
+                        .bg(bg)
+                        .type_style(text::PILL, weight, fg)
+                        .child(label),
+                )
+            });
         let pick = self.on_pick.clone();
         let chips = div().flex_1().flex().flex_wrap().gap(space::S2).children(
             self.choices

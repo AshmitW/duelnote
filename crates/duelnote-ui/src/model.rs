@@ -492,6 +492,8 @@ pub struct PreviewSlotData {
     pub line: String,
     /// For an unsure slot: (what to send back, what to show), best first.
     pub choices: Vec<(String, String)>,
+    /// "Threat to 4 of yours" (red) or "Leads 62%".
+    pub tag: Option<(String, bool)>,
 }
 
 /// Team preview: your team and theirs, before the battle starts.
@@ -505,6 +507,8 @@ pub struct PreviewData {
     pub theirs: Vec<PreviewSlotData>,
     /// Everyone in Speed order, fastest first. Empty until the calculator is ready.
     pub speed: Vec<SpeedRow>,
+    /// Your members suggested to bring, by index in `yours`, with a reason.
+    pub bring: Vec<(usize, String)>,
 }
 
 /// One line of the speed spine.

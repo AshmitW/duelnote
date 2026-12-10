@@ -193,11 +193,21 @@ impl LiveView {
             .flex()
             .flex_col()
             .gap(space::S4)
-            .child(SectionLabel::new("Your team").note(p.your_note.clone()))
+            .child(SectionLabel::new("Your team").note(if p.bring.is_empty() {
+                p.your_note.clone()
+            } else {
+                format!("Bring {}: suggested", p.bring.len())
+            }))
             .children(p.yours.iter().enumerate().map(|(i, m)| {
                 let name = m.title.split(" @ ").next().unwrap_or("").to_string();
-                let line = m.title.split(" @ ").nth(1).unwrap_or("").to_string();
-                PreviewRow::new(("your-preview", i), Side::You, Some(name), line)
+                let item = m.title.split(" @ ").nth(1).unwrap_or("").to_string();
+                match p.bring.iter().find(|(at, _)| *at == i) {
+                    Some((_, why)) => {
+                        PreviewRow::new(("your-preview", i), Side::You, Some(name), why.clone())
+                            .tag("Bring", TagStyle::Bring)
+                    }
+                    None => PreviewRow::new(("your-preview", i), Side::You, Some(name), item),
+                }
             }))
             .when(p.yours.is_empty(), |el| {
                 el.child(
@@ -222,14 +232,19 @@ impl LiveView {
                 let pick = cx.listener(move |this: &mut Self, species: &String, _, cx| {
                     this.pick(slot, species.clone(), cx)
                 });
-                PreviewRow::new(
+                let row = PreviewRow::new(
                     ("their-preview", slot),
                     Side::Them,
                     s.name.clone(),
                     s.line.clone(),
                 )
                 .choices(s.choices.clone())
-                .on_pick(move |species, w, cx| pick(&species, w, cx))
+                .on_pick(move |species, w, cx| pick(&species, w, cx));
+                match &s.tag {
+                    Some((label, true)) => row.tag(label.clone(), TagStyle::Threat),
+                    Some((label, false)) => row.tag(label.clone(), TagStyle::Note),
+                    None => row,
+                }
             }));
         div()
             .flex()

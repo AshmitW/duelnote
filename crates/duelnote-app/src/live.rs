@@ -14,7 +14,7 @@ use std::{
 };
 
 use duelnote_battle::{
-    event::Event,
+    event::{Event, Format},
     state::BattleState,
     storage::{Store, StoredTeam},
     team::{TeamMember, parse_team},
@@ -26,14 +26,20 @@ use duelnote_capture::{
     start_phone, start_window,
 };
 use duelnote_data::packs::{Kind, Packs, Shard, Source};
-use duelnote_infer::{SetBook, panel::panel, speed::speed_tiers};
+use duelnote_infer::{
+    SetBook,
+    advisor::{Advice, advise},
+    panel::panel,
+    speed::speed_tiers,
+    usage::UsageBook,
+};
 use duelnote_pipeline::{Config, Output, Pipeline, save};
 use duelnote_ui::model::{LivePanel, LiveUpdate, SpeedRow};
 use duelnote_vision::Image;
 use jiff::Timestamp;
 
 use crate::{
-    bridge::{live_data, live_panel, preview_data, speed_rows},
+    bridge::{apply_advice, live_data, live_panel, preview_data, speed_rows},
     teams::best_team,
 };
 
@@ -169,6 +175,8 @@ impl Paths {
 struct Calc {
     calc: Calculator,
     book: SetBook,
+    /// Usage statistics for singles and doubles, when the packs carry them.
+    usage: [Option<UsageBook>; 2],
 }
 
 /// The pack source: the official one, or a local one for development
@@ -198,10 +206,19 @@ fn load_book(paths: &Paths) -> Option<(Packs, SetBook)> {
     Some((packs, book))
 }
 
+/// The ladder cutoff whose usage stands for "most players".
+const USAGE_CUTOFF: u32 = 1500;
+
 fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
     let bundle = packs.first(Kind::Calc).and_then(|s| packs.read(s))?;
     let calc = Calculator::start(bundle).ok()?;
-    Some(Calc { calc, book })
+    let usage = ["singles", "doubles"].map(|format| {
+        packs
+            .usage(format, USAGE_CUTOFF)
+            .and_then(|s| packs.read(s))
+            .and_then(|text| UsageBook::from_json(&text).ok())
+    });
+    Some(Calc { calc, book, usage })
 }
 
 /// Your saved teams, read again at the start of each battle.
@@ -360,8 +377,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     };
     let (mut book, mut calc) = load();
     let mut teams = saved_teams(store.as_ref());
-    type SpeedKey = (Vec<String>, Option<String>);
-    let mut speed_cache: Option<(SpeedKey, Vec<SpeedRow>)> = None;
+    type PreviewKey = (Vec<String>, Option<String>);
+    let mut preview_cache: Option<(PreviewKey, Vec<SpeedRow>, Advice)> = None;
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -500,26 +517,33 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                             team.as_ref().map(|(n, t)| (n.as_str(), t.as_slice())),
                             book.as_ref(),
                         );
-                        // Speed tiers change only when a slot is named, so
-                        // they are worked out again only then.
+                        // Speed tiers and advice change only when a slot is
+                        // named, so they are worked out again only then.
                         let names: Vec<String> =
                             data.theirs.iter().filter_map(|s| s.name.clone()).collect();
                         let key = (names.clone(), team.as_ref().map(|(n, _)| n.clone()));
-                        if speed_cache.as_ref().map(|c| &c.0) != Some(&key) {
-                            let rows = calc
-                                .as_ref()
-                                .and_then(|c| {
-                                    let yours = team.as_ref().map_or(&[][..], |t| t.1.as_slice());
-                                    speed_tiers(yours, &names, &c.book, &c.calc).ok()
-                                })
-                                .map(|e| speed_rows(&e))
-                                .unwrap_or_default();
-                            speed_cache = Some((key, rows));
+                        if preview_cache.as_ref().map(|c| &c.0) != Some(&key) {
+                            let yours = team.as_ref().map_or(&[][..], |t| t.1.as_slice());
+                            let worked = calc.as_ref().and_then(|c| {
+                                let speed = speed_tiers(yours, &names, &c.book, &c.calc).ok()?;
+                                let format = if doubles {
+                                    Format::Doubles
+                                } else {
+                                    Format::Singles
+                                };
+                                let usage = c.usage[usize::from(doubles)].as_ref();
+                                let advice =
+                                    advise(yours, &names, format, &c.book, usage, &speed, &c.calc)
+                                        .unwrap_or_default();
+                                Some((speed_rows(&speed), advice))
+                            });
+                            let (rows, advice) = worked.unwrap_or_default();
+                            preview_cache = Some((key, rows, advice));
                         }
-                        data.speed = speed_cache
-                            .as_ref()
-                            .map(|c| c.1.clone())
-                            .unwrap_or_default();
+                        if let Some((_, rows, advice)) = &preview_cache {
+                            data.speed = rows.clone();
+                            apply_advice(&mut data, advice);
+                        }
                         let _ = tx.send(LiveUpdate::Preview(Box::new(data)));
                     }
                     Output::Note(_) | Output::Message(_) => {}

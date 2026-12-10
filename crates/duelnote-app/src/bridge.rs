@@ -499,6 +499,7 @@ pub fn preview_data(
                     let shown = display_name(&name);
                     PreviewSlotData {
                         slot,
+                        tag: None,
                         line: if s.picked.is_some() {
                             "Picked by you".into()
                         } else {
@@ -510,6 +511,7 @@ pub fn preview_data(
                 }
                 None if s.ranked.is_empty() => PreviewSlotData {
                     slot,
+                    tag: None,
                     name: None,
                     line: "Download species pictures to recognise it".into(),
                     choices: Vec::new(),
@@ -527,6 +529,7 @@ pub fn preview_data(
                     }
                     PreviewSlotData {
                         slot,
+                        tag: None,
                         name: None,
                         line: "Not sure from the picture".into(),
                         choices,
@@ -543,6 +546,46 @@ pub fn preview_data(
         your_note: team.map(|(n, _)| n.to_string()).unwrap_or_default(),
         theirs,
         speed: Vec::new(),
+        bring: Vec::new(),
+    }
+}
+
+/// Their threats to at least this many of yours get the red tag.
+const THREAT_TO: usize = 3;
+/// How many of theirs get a "Leads" tag, and the rate it takes.
+const LEADS_SHOWN: usize = 2;
+const LEAD_AT_LEAST: f64 = 0.1;
+
+/// Puts the advisor's picks and tags on the preview.
+pub fn apply_advice(data: &mut PreviewData, advice: &duelnote_infer::advisor::Advice) {
+    data.bring = advice
+        .bring
+        .iter()
+        .map(|p| (p.index, p.reason.clone()))
+        .collect();
+    let threat_to = THREAT_TO.min(data.yours.len().max(1));
+    let mut leads: Vec<(&str, f64)> = advice
+        .threats
+        .iter()
+        .filter(|t| t.hits_hard < threat_to)
+        .filter_map(|t| Some((t.name.as_str(), t.lead?)))
+        .filter(|(_, l)| *l >= LEAD_AT_LEAST)
+        .collect();
+    leads.sort_by(|a, b| b.1.total_cmp(&a.1));
+    leads.truncate(LEADS_SHOWN);
+    for slot in &mut data.theirs {
+        let Some(name) = &slot.name else { continue };
+        let Some(t) = advice.threats.iter().find(|t| &t.name == name) else {
+            continue;
+        };
+        slot.tag = if t.hits_hard >= threat_to {
+            Some((format!("Threat to {} of yours", t.hits_hard), true))
+        } else {
+            leads
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, l)| (format!("Leads {:.0}%", l * 100.), false))
+        };
     }
 }
 

@@ -7,8 +7,10 @@
 //! out outright: published sets are incomplete and readings can be wrong,
 //! so evidence against a set lowers its weight instead.
 
+pub mod advisor;
 pub mod panel;
 pub mod speed;
+pub mod usage;
 
 use std::collections::BTreeMap;
 
