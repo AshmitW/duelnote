@@ -384,7 +384,7 @@ impl LiveView {
                 div()
                     .type_style(text::BODY, text::REGULAR, color::SOFT)
                     .child(format!(
-                        "Start a Casual battle {place}. Duelnote picks it up at team preview."
+                        "Start a battle {place}. Duelnote picks it up at team preview."
                     )),
             )
             .child(
@@ -832,21 +832,24 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>) -> Vec<SpineItem> {
                 format!("Turn {}", t.turn)
             };
             let newest = Some(t.turn) == last;
-            std::iter::once(SpineItem::Turn(label.into())).chain(t.lines.iter().map(move |l| {
-                let side = match l.side {
-                    LineSide::You => Some(Side::You),
-                    LineSide::Them => Some(Side::Them),
-                    LineSide::Neither => None,
-                };
-                let mut e = SpineEvent::new(side, Rich::plain(l.text.clone()));
-                if l.check {
-                    e = e.check();
-                }
-                if newest {
-                    e = e.newest();
-                }
-                SpineItem::Event(e)
-            }))
+            // Newest first inside a turn too, to match the turn order.
+            std::iter::once(SpineItem::Turn(label.into())).chain(t.lines.iter().rev().map(
+                move |l| {
+                    let side = match l.side {
+                        LineSide::You => Some(Side::You),
+                        LineSide::Them => Some(Side::Them),
+                        LineSide::Neither => None,
+                    };
+                    let mut e = SpineEvent::new(side, Rich::plain(l.text.clone()));
+                    if l.check {
+                        e = e.check();
+                    }
+                    if newest {
+                        e = e.newest();
+                    }
+                    SpineItem::Event(e)
+                },
+            ))
         })
         .collect()
 }
