@@ -238,7 +238,8 @@ fn verdict(targets: &[TargetOdds]) -> String {
     }
 }
 
-fn evidence(state: &BattleState, mon: &MonState) -> Evidence {
+/// What the battle has shown about one opposing battler, for prediction.
+pub fn evidence(state: &BattleState, mon: &MonState) -> Evidence {
     Evidence {
         format: state.format,
         moves: mon.moves.clone(),
@@ -293,9 +294,19 @@ fn with_battle(mut calc: CalcMon, mon: &MonState) -> CalcMon {
     if let Some(form) = &mon.mega {
         // "Mega Latios" -> "Latios-Mega", as the calculator names forms.
         let base = form.trim_start_matches("Mega ").replace(' ', "-");
-        calc.species = format!("{base}-Mega");
+        calc.species = format!("{}-Mega", default_form(&base));
     }
     calc
+}
+
+/// Species whose Mega the calculator only knows per form: the game's Mega
+/// message names the base species, so the default form stands in.
+fn default_form(base: &str) -> &str {
+    match base {
+        "Tatsugiri" => "Tatsugiri-Curly",
+        "Meowstic" => "Meowstic-M",
+        other => other,
+    }
 }
 
 fn stat_key(stat: &str) -> Option<&'static str> {
@@ -386,6 +397,19 @@ Jolly Nature
             hp_before: None,
             hp_after: None,
         }
+    }
+
+    #[test]
+    fn megas_known_only_per_form_get_the_default_form() {
+        let mon = |form: &str| MonState {
+            name: "x".into(),
+            mega: Some(form.into()),
+            ..MonState::default()
+        };
+        let species = |form| with_battle(CalcMon::default(), &mon(form)).species;
+        assert_eq!(species("Mega Tatsugiri"), "Tatsugiri-Curly-Mega");
+        assert_eq!(species("Mega Meowstic"), "Meowstic-M-Mega");
+        assert_eq!(species("Mega Latios"), "Latios-Mega");
     }
 
     #[test]
