@@ -182,6 +182,14 @@ pub trait Backend {
         let _ = action;
         self.settings()
     }
+    fn waiting(&self) -> WaitingData {
+        WaitingData::default()
+    }
+    /// Whether the source can be found right now, and a line saying so.
+    fn probe(&self, kind: SourceKind) -> (bool, String) {
+        let _ = kind;
+        (false, String::new())
+    }
 }
 
 /// How a battler's health is known.
@@ -373,11 +381,17 @@ pub enum SourceKind {
     Phone,
     Card,
     Window,
+    /// A recorded video, read once.
+    Recording,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsData {
+    /// First-run setup has been finished.
+    pub setup_done: bool,
     pub source: SourceKind,
+    /// The recording's file name, when the source is a recording.
+    pub recording: Option<String>,
     /// The latest status from the watcher, such as "Phone connected".
     pub status: Option<(bool, String)>,
     /// "Updated today, 3.4 MB", or what is wrong.
@@ -399,6 +413,9 @@ pub struct SettingsData {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingAction {
     Source(SourceKind),
+    /// Reads this recorded video.
+    Recording(std::path::PathBuf),
+    FinishSetup,
     Smogon(bool),
     KeepCrops(bool),
     ReducedMotion(bool),
@@ -406,4 +423,16 @@ pub enum SettingAction {
     CheckData,
     /// Downloads the species pictures. Only on the user's click.
     DownloadPictures,
+}
+
+/// What the live page shows before a battle.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaitingData {
+    pub source: SourceKind,
+    /// "Last: won against Rin".
+    pub last: Option<String>,
+    pub has_team: bool,
+    /// "Data: ready" or "Data: not downloaded".
+    pub data_line: String,
+    pub data_ok: bool,
 }

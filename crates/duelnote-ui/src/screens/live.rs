@@ -2,6 +2,7 @@
 //! The arrangement follows the window width (see layout.md).
 
 use std::{
+    rc::Rc,
     sync::mpsc::{Receiver, TryRecvError},
     time::Duration,
 };
@@ -12,8 +13,8 @@ use crate::{
     assets::Icon,
     components::*,
     model::{
-        BattleResult, BattlerData, BenchData, HealthData, KnownData, LineSide, LiveData, LiveLine,
-        LivePanel, LiveTurn, LiveUpdate, SideData, TagTone,
+        Backend, BattleResult, BattlerData, BenchData, HealthData, KnownData, LineSide, LiveData,
+        LiveLine, LivePanel, LiveTurn, LiveUpdate, SideData, SourceKind, TagTone, WaitingData,
     },
     theme::{
         color,
@@ -34,12 +35,17 @@ pub struct LiveView {
     /// Bumped to replay the arrival animations.
     epoch: u64,
     open: Open,
-    /// The battle being watched; the demo is shown until one arrives.
+    /// The battle being watched; the waiting page is shown until one arrives.
     data: Option<LiveData>,
     status: Option<(bool, String)>,
     /// The finished battle on screen is in history.
     saved: bool,
     listening: Option<Task<()>>,
+    /// Show the sample battle instead of waiting (`DUELNOTE_DEMO=live`).
+    demo: bool,
+    waiting: WaitingData,
+    backend: Option<Rc<dyn Backend>>,
+    on_paste_team: Option<Callback>,
 }
 
 impl LiveView {
@@ -51,6 +57,38 @@ impl LiveView {
             status: None,
             saved: false,
             listening: None,
+            demo: false,
+            waiting: WaitingData::default(),
+            backend: None,
+            on_paste_team: None,
+        }
+    }
+
+    /// The sample battle, for screenshots.
+    pub fn demo() -> Self {
+        Self {
+            demo: true,
+            ..Self::new()
+        }
+    }
+
+    /// What to show while waiting comes from here.
+    pub fn backend(mut self, backend: Rc<dyn Backend>) -> Self {
+        self.waiting = backend.waiting();
+        self.backend = Some(backend);
+        self
+    }
+
+    /// Called from the waiting page's "Paste a team".
+    pub fn on_paste_team(&mut self, f: impl Fn(&mut Window, &mut App) + 'static) {
+        self.on_paste_team = Some(Rc::new(f));
+    }
+
+    /// Reads the waiting page's facts again (after Teams or Settings changed).
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(b) = &self.backend {
+            self.waiting = b.waiting();
+            cx.notify();
         }
     }
 
@@ -95,16 +133,92 @@ impl LiveView {
                 }
                 self.data = Some(*data);
             }
-            LiveUpdate::Saved(_) => self.saved = true,
+            LiveUpdate::Saved(_) => {
+                self.saved = true;
+                if let Some(b) = &self.backend {
+                    self.waiting = b.waiting();
+                }
+            }
         }
         cx.notify();
     }
 
-    fn shown(&self) -> (LiveData, bool) {
+    fn shown(&self) -> Option<(LiveData, bool)> {
         match &self.data {
-            Some(d) => (d.clone(), false),
-            None => (demo_data(), true),
+            Some(d) => Some((d.clone(), false)),
+            None if self.demo => Some((demo_data(), true)),
+            None => None,
         }
+    }
+
+    /// Before a battle: what is being watched and what is ready.
+    fn waiting_view(&self, cx: &mut Context<Self>) -> Div {
+        let w = &self.waiting;
+        let reading = self.status.as_ref().is_some_and(|s| s.0);
+        let status = self.status.clone().unwrap_or_else(|| {
+            let label = if self.listening.is_some() {
+                "Starting"
+            } else {
+                "Not watching"
+            };
+            (false, label.into())
+        });
+        let place = match w.source {
+            SourceKind::Phone => "on your phone",
+            SourceKind::Card => "on your console",
+            SourceKind::Window => "in the window you share",
+            SourceKind::Recording => "in the recording",
+        };
+        let paste = self.on_paste_team.clone();
+        let mut col = div()
+            .w(px(560.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(space::S5)
+            .child(waiting_ring(reading))
+            .child(
+                div()
+                    .mt(space::S7)
+                    .type_style(px(24.), text::STRONG, color::TEXT)
+                    .child("Waiting for a battle"),
+            )
+            .child(
+                div()
+                    .type_style(text::BODY, text::REGULAR, color::SOFT)
+                    .child(format!(
+                        "Start a Casual battle {place}. Duelnote picks it up at team preview."
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(space::S3)
+                    .child(status_tag(status.0, status.1))
+                    .child(status_tag(w.data_ok, w.data_line.clone())),
+            );
+        if !w.has_team {
+            col = col.child(
+                div().mt(space::S7).w_full().child(
+                    NoticeCard::new(
+                        "No team yet",
+                        "Paste one, or just play: Duelnote builds it from what it sees, and your side's numbers show as estimates until it knows the sets.",
+                    )
+                    .action(
+                        Button::new("waiting-paste", "Paste a team")
+                            .compact()
+                            .when_some(paste, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
+                    ),
+                ),
+            );
+        }
+        let _ = cx;
+        div()
+            .flex_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(col)
     }
 }
 
@@ -115,6 +229,9 @@ impl Default for LiveView {
 }
 
 /// How often the watcher's updates are picked up.
+/// A plain callback from the root.
+type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
+
 const POLL: Duration = Duration::from_millis(100);
 
 const DEMO_SECONDS_LEFT: u32 = 17;
@@ -717,13 +834,25 @@ impl LiveView {
 impl Render for LiveView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bp = Breakpoint::for_width(window.viewport_size().width);
-        let (data, demo) = self.shown();
-        let body = match bp {
-            Breakpoint::Narrow => self.narrow(bp, &data, demo, cx),
-            Breakpoint::Compact => self.compact(bp, &data, demo),
-            Breakpoint::Standard | Breakpoint::Wide => self.standard(bp, &data, demo),
+        let (body, bar) = match self.shown() {
+            Some((data, demo)) => {
+                let body = match bp {
+                    Breakpoint::Narrow => self.narrow(bp, &data, demo, cx),
+                    Breakpoint::Compact => self.compact(bp, &data, demo),
+                    Breakpoint::Standard | Breakpoint::Wide => self.standard(bp, &data, demo),
+                };
+                let bar =
+                    AppBar::new(Step::Battle, match_info(&data)).narrow(bp == Breakpoint::Narrow);
+                (body, bar)
+            }
+            None => {
+                let last = self.waiting.last.clone().unwrap_or_default();
+                let bar = AppBar::new(Step::Preview, div().child(last))
+                    .page(Page::Live)
+                    .narrow(bp == Breakpoint::Narrow);
+                (self.waiting_view(cx).into_any_element(), bar)
+            }
         };
-        let bar = AppBar::new(Step::Battle, match_info(&data)).narrow(bp == Breakpoint::Narrow);
         backdrop()
             .id("live")
             .font_family(crate::theme::FONT_FAMILY)

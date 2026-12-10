@@ -187,6 +187,8 @@ pub mod text {
     use super::*;
 
     pub const HEALTH: Pixels = px(42.);
+    /// Setup step headings.
+    pub const HERO: Pixels = px(34.);
     pub const HEALTH_COMPACT: Pixels = px(32.);
     pub const DIAL: Pixels = px(30.);
     pub const RANGE: Pixels = px(28.);

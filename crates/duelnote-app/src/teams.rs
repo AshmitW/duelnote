@@ -263,16 +263,17 @@ pub fn best_team(teams: &[StoredTeam], state: &BattleState) -> Option<i64> {
     if seen.is_empty() {
         return None;
     }
+    // The format is preferred, not required: a team saved without one still matches.
     let doubles = state.format.map(|f| f == Format::Doubles);
     teams
         .iter()
-        .filter(|t| doubles.is_none_or(|d| d == t.doubles))
         .filter_map(|t| {
             let team = parse_team(&t.paste).ok()?;
-            duelnote_battle::team::fit(&team, &seen).map(|n| (n, t.favourite, t.id))
+            let same_format = doubles == Some(t.doubles);
+            duelnote_battle::team::fit(&team, &seen).map(|n| (n, same_format, t.favourite, t.id))
         })
         .max()
-        .map(|(_, _, id)| id)
+        .map(|(.., id)| id)
 }
 
 #[cfg(test)]

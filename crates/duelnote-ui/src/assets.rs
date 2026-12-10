@@ -19,6 +19,10 @@ pub enum Icon {
     Help,
     Expand,
     Collapse,
+    Phone,
+    Card,
+    Window,
+    Recording,
 }
 
 impl Icon {
@@ -35,11 +39,31 @@ impl Icon {
             Icon::Help => "icons/duelnote/circle-help.svg",
             Icon::Expand => "icons/duelnote/chevron-down.svg",
             Icon::Collapse => "icons/duelnote/chevron-up.svg",
+            Icon::Phone => "icons/duelnote/smartphone.svg",
+            Icon::Card => "icons/duelnote/gamepad.svg",
+            Icon::Window => "icons/duelnote/monitor.svg",
+            Icon::Recording => "icons/duelnote/file-video.svg",
         }
     }
 }
 
 const EMBEDDED: &[(&str, &[u8])] = &[
+    (
+        "icons/duelnote/smartphone.svg",
+        include_bytes!("../assets/icons/smartphone.svg"),
+    ),
+    (
+        "icons/duelnote/gamepad.svg",
+        include_bytes!("../assets/icons/gamepad.svg"),
+    ),
+    (
+        "icons/duelnote/monitor.svg",
+        include_bytes!("../assets/icons/monitor.svg"),
+    ),
+    (
+        "icons/duelnote/file-video.svg",
+        include_bytes!("../assets/icons/file-video.svg"),
+    ),
     (
         "icons/duelnote/settings.svg",
         include_bytes!("../assets/icons/settings.svg"),

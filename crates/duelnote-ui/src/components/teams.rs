@@ -453,3 +453,60 @@ impl RenderOnce for TeamDetail {
             )
     }
 }
+
+/// A notice with a title, a line and one action, outlined in the check colour.
+#[derive(IntoElement)]
+pub struct NoticeCard {
+    title: SharedString,
+    line: SharedString,
+    action: Option<AnyElement>,
+}
+
+impl NoticeCard {
+    pub fn new(title: impl Into<SharedString>, line: impl Into<SharedString>) -> Self {
+        Self {
+            title: title.into(),
+            line: line.into(),
+            action: None,
+        }
+    }
+
+    pub fn action(mut self, button: impl IntoElement) -> Self {
+        self.action = Some(button.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for NoticeCard {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(space::S9)
+            .px(space::S9)
+            .py(space::S7)
+            .rounded(radius::OPTION)
+            .bg(color::CHECK_WASH)
+            .border_1()
+            .border_color(color::CHECK_EDGE)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(space::S1)
+                    .child(
+                        div()
+                            .type_style(text::LABEL, text::STRONG, color::TEXT)
+                            .child(self.title),
+                    )
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                            .child(self.line),
+                    ),
+            )
+            .children(self.action)
+    }
+}

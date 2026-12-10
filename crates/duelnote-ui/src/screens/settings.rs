@@ -30,6 +30,27 @@ pub fn apply_motion(reduced: bool, cx: &mut App) {
     }));
 }
 
+/// Asks for a recording, then hands its path to `then` on the view.
+pub fn pick_recording<V: 'static>(
+    cx: &mut Context<V>,
+    then: impl FnOnce(&mut V, std::path::PathBuf, &mut Context<V>) + 'static,
+) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some("Read this recording".into()),
+    });
+    cx.spawn(async move |this, cx| {
+        if let Ok(Ok(Some(paths))) = chosen.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            this.update(cx, |view, cx| then(view, path, cx)).ok();
+        }
+    })
+    .detach();
+}
+
 impl SettingsView {
     pub fn new(backend: Rc<dyn Backend>) -> Self {
         let data = backend.settings();
@@ -110,6 +131,12 @@ impl Render for SettingsView {
             let kind = match i {
                 1 => SourceKind::Card,
                 2 => SourceKind::Window,
+                3 => {
+                    pick_recording(cx, |this, path, cx| {
+                        this.act(SettingAction::Recording(path), cx)
+                    });
+                    return;
+                }
                 _ => SourceKind::Phone,
             };
             this.act(SettingAction::Source(kind), cx);
@@ -118,11 +145,16 @@ impl Render for SettingsView {
             SourceKind::Phone => 0,
             SourceKind::Card => 1,
             SourceKind::Window => 2,
+            SourceKind::Recording => 3,
         };
         let source_line = match d.source {
-            SourceKind::Phone => "Android phone, over adb (USB or wireless)",
-            SourceKind::Card => "A capture card, opened as a camera",
-            SourceKind::Window => "A window you pick, such as a cast or card viewer",
+            SourceKind::Phone => "Android phone, over adb (USB or wireless)".to_string(),
+            SourceKind::Card => "A capture card, opened as a camera".to_string(),
+            SourceKind::Window => "A window you pick, such as a cast or card viewer".to_string(),
+            SourceKind::Recording => format!(
+                "Reading {}",
+                d.recording.clone().unwrap_or_else(|| "a recording".into())
+            ),
         };
         let mut watching = SettingGroup::new("Watching").row(
             SettingRow::new("Where you play").line(source_line).control(

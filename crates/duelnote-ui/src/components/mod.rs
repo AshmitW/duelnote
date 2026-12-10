@@ -8,6 +8,7 @@ mod health;
 mod history;
 mod primitives;
 mod settings;
+mod setup;
 mod side_card;
 mod spine;
 mod teams;
@@ -17,7 +18,7 @@ pub use cards::{
     SoFarPanel, TargetRange, ThreatCard,
 };
 pub use chrome::{AppBar, JourneyPill, Navigate, Page, Step, backdrop};
-pub use dial::{Clocks, InlineTimer, TurnDial};
+pub use dial::{Clocks, InlineTimer, TurnDial, waiting_ring};
 pub use health::{HealthBar, HealthCurve};
 pub use history::{HistoryRow, Segmented, day_pill};
 pub use primitives::{
@@ -25,6 +26,7 @@ pub use primitives::{
     TypeChip, icon, picture, veil_panel,
 };
 pub use settings::{SettingGroup, SettingRow, status_tag};
+pub use setup::{ChoiceCard, step_dots};
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use spine::{Spine, SpineEvent, SpineItem};
-pub use teams::{MemberChip, TeamCard, TeamDetail, UnsavedTeamBanner};
+pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};

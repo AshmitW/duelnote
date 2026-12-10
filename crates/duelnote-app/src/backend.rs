@@ -9,7 +9,7 @@ use std::{
 };
 
 use duelnote_battle::{
-    event::{EventKind, Format},
+    event::{EventKind, Format, Outcome},
     message::parse,
     state::BattleState,
     storage::{Edit, Store},
@@ -21,7 +21,7 @@ use duelnote_data::{
 };
 use duelnote_ui::model::{
     Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, SettingAction,
-    SettingsData, SourceKind, TeamAction, TeamsData,
+    SettingsData, SourceKind, TeamAction, TeamsData, WaitingData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -324,8 +324,14 @@ impl Backend for StoreBackend {
         let source = match store.setting(keys::SOURCE).ok().flatten().as_deref() {
             Some("card") => SourceKind::Card,
             Some("window") => SourceKind::Window,
+            Some("recording") => SourceKind::Recording,
             _ => SourceKind::Phone,
         };
+        let recording = store.setting(keys::RECORDING).ok().flatten().map(|p| {
+            PathBuf::from(&p)
+                .file_name()
+                .map_or(p.clone(), |n| n.to_string_lossy().into_owned())
+        });
         let data_line = match (data_error, Packs::open(&pack_source(), &paths.packs)) {
             (Some(e), _) => e,
             (None, Ok(packs)) => {
@@ -348,7 +354,9 @@ impl Backend for StoreBackend {
             }
         };
         SettingsData {
+            setup_done: flag(&store, keys::SETUP_DONE, false),
             source,
+            recording,
             status: self.status.lock().ok().and_then(|s| s.clone()),
             data_line,
             data_busy,
@@ -378,8 +386,13 @@ impl Backend for StoreBackend {
                         SourceKind::Phone => "phone",
                         SourceKind::Card => "card",
                         SourceKind::Window => "window",
+                        SourceKind::Recording => "recording",
                     },
                 ),
+                SettingAction::Recording(path) => store
+                    .set_setting(keys::RECORDING, &path.display().to_string())
+                    .and_then(|_| store.set_setting(keys::SOURCE, "recording")),
+                SettingAction::FinishSetup => store.set_setting(keys::SETUP_DONE, "on"),
                 SettingAction::Smogon(b) => store.set_setting(keys::SMOGON, on(*b)),
                 SettingAction::KeepCrops(b) => store.set_setting(keys::KEEP_CROPS, on(*b)),
                 SettingAction::ReducedMotion(b) => store.set_setting(keys::REDUCED_MOTION, on(*b)),
@@ -395,6 +408,80 @@ impl Backend for StoreBackend {
             _ => {}
         }
         self.settings()
+    }
+
+    fn waiting(&self) -> WaitingData {
+        let settings = self.settings();
+        let store = self.store.borrow();
+        let last = store
+            .list()
+            .ok()
+            .and_then(|l| l.into_iter().next())
+            .map(|b| {
+                let against = b
+                    .opponent
+                    .as_deref()
+                    .map(|o| format!(" {o}"))
+                    .unwrap_or_default();
+                match b.outcome {
+                    Some(Outcome::Won) => format!("Last: won against{against}"),
+                    Some(Outcome::Lost) => format!("Last: lost to{against}"),
+                    _ => format!("Last: unfinished, against{against}"),
+                }
+            });
+        let paths = Paths::find(self.path.clone());
+        let data_ok = Packs::open(&pack_source(), &paths.packs).is_ok();
+        WaitingData {
+            source: settings.source,
+            last,
+            has_team: store.teams().is_ok_and(|t| !t.is_empty()),
+            data_line: if data_ok {
+                "Data ready".into()
+            } else {
+                "No data yet".into()
+            },
+            data_ok,
+        }
+    }
+
+    fn probe(&self, kind: SourceKind) -> (bool, String) {
+        match kind {
+            SourceKind::Phone => {
+                let out = std::process::Command::new("adb").arg("devices").output();
+                let Ok(out) = out else {
+                    return (
+                        false,
+                        "adb isn't installed: get Google's platform-tools".into(),
+                    );
+                };
+                let found = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .skip(1)
+                    .find(|l| l.ends_with("\tdevice"))
+                    .map(|l| l.split('\t').next().unwrap_or("").to_string());
+                match found {
+                    Some(serial) if serial.contains(':') => {
+                        (true, "Phone found over wireless adb".into())
+                    }
+                    Some(_) => (true, "Phone found over USB".into()),
+                    None => (
+                        false,
+                        "No phone found: turn on USB or wireless debugging".into(),
+                    ),
+                }
+            }
+            SourceKind::Card => match duelnote_capture::list_cards() {
+                Ok(cards) if !cards.is_empty() => {
+                    (true, format!("{} capture card found", cards.len()))
+                }
+                _ => (false, "No capture card found".into()),
+            },
+            SourceKind::Window => (true, "You pick the window when watching starts".into()),
+            SourceKind::Recording => match self.settings().recording {
+                Some(name) => (true, name),
+                None => (false, "Pick a recording to read".into()),
+            },
+        }
     }
 
     fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData> {

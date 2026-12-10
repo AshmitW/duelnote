@@ -87,6 +87,8 @@ pub enum Page {
     Review,
     Teams,
     Settings,
+    /// First-run setup.
+    Setup,
 }
 
 /// Switches the window to another page. Set once by the app's root.

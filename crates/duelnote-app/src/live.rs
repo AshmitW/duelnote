@@ -41,13 +41,16 @@ const RETRY: Duration = Duration::from_secs(5);
 
 /// Setting keys in the store, with their defaults.
 pub mod keys {
-    /// "phone", "card" or "window".
+    /// "phone", "card", "window" or "recording".
     pub const SOURCE: &str = "source";
     pub const SMOGON: &str = "smogon";
     pub const KEEP_CROPS: &str = "keep_crops";
     pub const REDUCED_MOTION: &str = "reduced_motion";
     /// Linux window capture: the portal's token for the window picked last.
     pub const WINDOW_TOKEN: &str = "window_token";
+    /// The recorded video read when the source is "recording".
+    pub const RECORDING: &str = "recording";
+    pub const SETUP_DONE: &str = "setup_done";
 }
 
 /// A yes/no setting, "on" or "off" in the store.
@@ -168,6 +171,12 @@ fn now_ms() -> i64 {
 }
 
 /// Starts the source the user picked. Phone needs scrcpy's server.
+fn source_setting(store: Option<&Store>) -> String {
+    store
+        .and_then(|s| s.setting(keys::SOURCE).ok().flatten())
+        .unwrap_or_else(|| "phone".into())
+}
+
 fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), String> {
     if let Some(path) = env::var_os("DUELNOTE_FILE") {
         // Plays a recording as if it were live, for development.
@@ -178,10 +187,16 @@ fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), Str
         };
         return Ok((play_file(options), "recording"));
     }
-    let kind = store
-        .and_then(|s| s.setting(keys::SOURCE).ok().flatten())
-        .unwrap_or_else(|| "phone".into());
+    let kind = source_setting(store);
     match kind.as_str() {
+        "recording" => {
+            let path = store
+                .and_then(|s| s.setting(keys::RECORDING).ok().flatten())
+                .ok_or("No recording picked yet")?;
+            let mut options = FileOptions::new(path);
+            options.pace = Pace::Fastest;
+            Ok((play_file(options), "recording"))
+        }
         "card" => Ok((
             start_card(CardOptions {
                 index: 0,
@@ -253,7 +268,22 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
     let mut teams = saved_teams(store.as_ref());
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
+    // A recording is read once; after that the watcher waits for a new choice.
+    let mut finished: Option<String> = None;
     loop {
+        let wanted = format!(
+            "{}:{}",
+            source_setting(store.as_ref()),
+            store
+                .as_ref()
+                .and_then(|s| s.setting(keys::RECORDING).ok().flatten())
+                .unwrap_or_default()
+        );
+        if finished.as_ref() == Some(&wanted) {
+            thread::sleep(Duration::from_secs(1));
+            continue;
+        }
+        finished = None;
         let (stream, what) = match open_source(store.as_ref()) {
             Ok(opened) => opened,
             Err(e) => {
@@ -263,6 +293,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
             }
         };
         let mut connected = false;
+        let mut frames: u64 = 0;
         while let Some(event) = stream.recv() {
             let frame = match event {
                 SourceEvent::Frame(frame) => frame,
@@ -275,6 +306,10 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
                         tell(true, "Recording finished".into());
                         return;
                     }
+                    if what == "recording" {
+                        tell(true, "Recording finished".into());
+                        finished = Some(wanted.clone());
+                    }
                     break;
                 }
                 SourceEvent::RestoreToken(token) => {
@@ -284,6 +319,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
                     continue;
                 }
             };
+            frames += 1;
+            // Every few seconds, notice a new choice of source in Settings.
+            if frames.is_multiple_of(40)
+                && source_setting(store.as_ref()) != wanted.split(':').next().unwrap_or("")
+            {
+                tell(true, "Switching source".into());
+                break;
+            }
             if !connected {
                 connected = true;
                 let text = match what {
@@ -355,10 +398,12 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
                 }
             }
         }
-        if !connected {
+        if !connected && finished.is_none() {
             tell(false, format!("Can't reach the {what}"));
         }
-        thread::sleep(RETRY);
+        if finished.is_none() {
+            thread::sleep(RETRY);
+        }
     }
 }
 

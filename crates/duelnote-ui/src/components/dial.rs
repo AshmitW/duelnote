@@ -1,9 +1,9 @@
 use std::f32::consts::PI;
 
-use gpui_kit::*;
+use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::primitives::TextStyleExt;
-use crate::theme::{color, space, text};
+use crate::theme::{color, radius, space, text};
 
 /// The turn timer: a ring that empties as time runs out.
 #[derive(IntoElement)]
@@ -211,4 +211,27 @@ impl RenderOnce for InlineTimer {
             )
             .child("to choose")
     }
+}
+
+/// The ring shown while waiting for a battle, with a dot that is green when
+/// the source is being read.
+pub fn waiting_ring(reading: bool) -> Div {
+    let dot = if reading { color::HP_OK } else { color::MUTE };
+    div()
+        .size(px(150.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(radius::PILL)
+        .border(px(6.))
+        .border_color(color::TRACK)
+        .child(
+            div()
+                .size(px(12.))
+                .rounded(radius::PILL)
+                .bg(dot)
+                .when(reading, |el| {
+                    el.shadow(vec![crate::theme::glow::soft(dot, 14.)])
+                }),
+        )
 }

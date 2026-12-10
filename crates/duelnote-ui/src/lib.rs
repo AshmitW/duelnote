@@ -22,6 +22,7 @@ struct Root {
     review: Entity<screens::review::ReviewView>,
     teams: Entity<screens::teams::TeamsView>,
     settings: Entity<screens::settings::SettingsView>,
+    setup: Entity<screens::setup::SetupView>,
     page: components::Page,
 }
 
@@ -33,6 +34,7 @@ impl Render for Root {
             components::Page::Review => self.review.clone().into(),
             components::Page::Teams => self.teams.clone().into(),
             components::Page::Settings => self.settings.clone().into(),
+            components::Page::Setup => self.setup.clone().into(),
         }
     }
 }
@@ -61,6 +63,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
             // one; =review:<id>[:<turn>] opens a stored battle's review.
             let demo = std::env::var("DUELNOTE_DEMO").unwrap_or_default();
             gpui_kit::open_window(options, cx, move |window, cx| {
+                let mut live_view: Option<Entity<screens::live::LiveView>> = None;
                 let live: AnyView = if demo == "review" {
                     cx.new(|_| screens::review::ReviewView::demo_view()).into()
                 } else {
@@ -69,14 +72,21 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     } else {
                         None
                     };
-                    cx.new(|cx| {
-                        let mut view = screens::live::LiveView::new();
+                    let view = cx.new(|cx| {
+                        // DUELNOTE_DEMO=live shows the sample battle.
+                        let mut view = if demo == "live" {
+                            screens::live::LiveView::demo()
+                        } else {
+                            screens::live::LiveView::new()
+                        }
+                        .backend(backend.clone());
                         if let Some(rx) = updates {
                             view.listen(rx, cx);
                         }
                         view
-                    })
-                    .into()
+                    });
+                    live_view = Some(view.clone());
+                    view.into()
                 };
                 let entries = if demo == "history" {
                     screens::history::demo_entries()
@@ -127,11 +137,25 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 });
                 let settings = cx.new(|_| screens::settings::SettingsView::new(backend.clone()));
                 screens::settings::apply_motion(backend.settings().reduced_motion, cx);
-                // DUELNOTE_PAGE=settings opens Settings.
+                // DUELNOTE_PAGE=settings opens Settings; setup[:step] opens setup.
+                let setup_step: Option<usize> = open_page
+                    .strip_prefix("setup")
+                    .map(|rest| rest.trim_start_matches(':').parse().unwrap_or(0));
+                let setup = cx.new(|cx| {
+                    let mut view = screens::setup::SetupView::new(backend.clone(), window, cx);
+                    if let Some(step) = setup_step {
+                        view.show_step(step, cx);
+                    }
+                    view
+                });
+                let first_run =
+                    demo.is_empty() && open_page.is_empty() && !backend.settings().setup_done;
                 let page = if open_page.starts_with("teams") {
                     components::Page::Teams
                 } else if open_page == "settings" {
                     components::Page::Settings
+                } else if setup_step.is_some() || first_run {
+                    components::Page::Setup
                 } else {
                     page
                 };
@@ -141,6 +165,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     review: review.clone(),
                     teams: teams.clone(),
                     settings: settings.clone(),
+                    setup: setup.clone(),
                     page,
                 });
                 let weak = root.downgrade();
@@ -154,10 +179,33 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 let show = Rc::new(show);
                 {
                     let show = show.clone();
+                    let live = live_view.as_ref().map(|l| l.downgrade());
+                    setup.update(cx, |s, _| {
+                        s.on_done(move |_, cx| {
+                            if let Some(l) = &live {
+                                l.update(cx, |l, cx| l.refresh(cx)).ok();
+                            }
+                            show(components::Page::Live, cx)
+                        })
+                    });
+                }
+                if let Some(live) = &live_view {
+                    let show = show.clone();
+                    let teams = teams.downgrade();
+                    live.update(cx, |l, _| {
+                        l.on_paste_team(move |window, cx| {
+                            teams.update(cx, |t, cx| t.paste_new(window, cx)).ok();
+                            show(components::Page::Teams, cx);
+                        })
+                    });
+                }
+                {
+                    let show = show.clone();
                     let backend = backend.clone();
                     let history = history.downgrade();
                     let teams = teams.downgrade();
                     let settings = settings.downgrade();
+                    let live = live_view.as_ref().map(|l| l.downgrade());
                     cx.set_global(components::Navigate(Rc::new(move |page, _, cx| {
                         // Coming back to History picks up fixes made in review.
                         if page == components::Page::History {
@@ -170,6 +218,11 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         }
                         if page == components::Page::Settings {
                             settings.update(cx, |s, cx| s.refresh(cx)).ok();
+                        }
+                        if page == components::Page::Live
+                            && let Some(l) = &live
+                        {
+                            l.update(cx, |l, cx| l.refresh(cx)).ok();
                         }
                         show(page, cx);
                     })));
