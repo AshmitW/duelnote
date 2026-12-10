@@ -170,10 +170,10 @@ impl IconCache {
     }
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     static PROVIDER: Once = Once::new();
     // ring lacks post-quantum key exchange, hence the deprecation. That is
-    // fine for public images that are hash-checked anyway, and the other
+    // fine for public files that are hash-checked anyway, and the other
     // backend (aws-lc) carries a licence the project does not allow.
     #[allow(deprecated)]
     PROVIDER.call_once(|| {
