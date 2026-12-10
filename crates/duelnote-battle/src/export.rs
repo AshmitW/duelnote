@@ -4,6 +4,7 @@
 use crate::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
     message::{Effectiveness, Message, Mon, Status, Terrain, Weather},
+    names::display,
     state::BattleState,
 };
 
@@ -23,6 +24,13 @@ fn ident(state: &BattleState, side: Side, name: &str) -> String {
         .unwrap_or(0);
     let letter = if slot == 0 { 'a' } else { 'b' };
     format!("{}{letter}: {name}", player(side))
+}
+
+fn target_mon(m: &Message) -> &Option<Mon> {
+    match m {
+        Message::Effective { target, .. } | Message::CriticalHit { target } => target,
+        _ => &None,
+    }
 }
 
 fn hp_text(hp: Hp) -> String {
@@ -47,24 +55,34 @@ fn stat_id(stat: &str) -> &str {
 
 /// The battle as Showdown protocol lines.
 pub fn showdown_log(events: &[Event], you: &str) -> String {
+    let end = BattleState::from_events(events);
+    let opponent = end.opponent.trainer.clone();
+    let format = end.format.unwrap_or(Format::Singles);
+    let mut lines: Vec<String> = vec![
+        format!("|player|p1|{you}|"),
+        format!("|player|p2|{}|", opponent.as_deref().unwrap_or("Opponent")),
+        format!(
+            "|gametype|{}",
+            match format {
+                Format::Singles => "singles",
+                Format::Doubles => "doubles",
+            }
+        ),
+        "|gen|9".into(),
+    ];
     let mut state = BattleState::default();
-    let mut lines: Vec<String> = Vec::new();
-    let mut opponent = None;
+    let mut last_target = None;
+    let mut started = false;
     for e in events {
         // Names resolve against the state before the event (who was where).
         match &e.kind {
-            EventKind::Preview { format, opponents } => {
-                let kind = match format {
-                    Format::Singles => "singles",
-                    Format::Doubles => "doubles",
-                };
-                lines.push(format!("|gametype|{kind}"));
-                lines.push(format!("|player|p1|{you}|"));
+            EventKind::Preview { opponents, .. } => {
                 for name in opponents.iter().flatten() {
-                    lines.push(format!("|poke|p2|{name}, L50|"));
+                    lines.push(format!("|poke|p2|{}, L50|", display(name)));
                 }
                 lines.push("|teampreview".into());
                 lines.push("|start".into());
+                started = true;
             }
             EventKind::TurnStarted => lines.push(format!("|turn|{}", e.turn)),
             EventKind::Hp { mon, hp } => {
@@ -90,18 +108,13 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
                 None => lines.push("|tie".into()),
             },
             EventKind::Message(m) => {
-                if let Message::SentOut {
-                    side: Side::Opponent,
-                    trainer: Some(t),
-                    ..
-                } = m
-                    && opponent.is_none()
-                {
-                    opponent = Some(t.clone());
-                    lines.push(format!("|player|p2|{t}|"));
+                if !started {
+                    // Read from mid-battle: no preview came first.
+                    lines.push("|start".into());
+                    started = true;
                 }
                 state.apply(e);
-                message_lines(&state, m, &mut lines);
+                message_lines(&state, m, &mut last_target, &mut lines);
                 continue;
             }
         }
@@ -112,8 +125,30 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
     out
 }
 
-fn message_lines(state: &BattleState, m: &Message, out: &mut Vec<String>) {
+/// In singles a move can only go at the one foe on the field. Doubles
+/// messages don't say the target, so it stays blank there.
+fn foe(state: &BattleState, side: Side) -> Option<String> {
+    if state.format == Some(Format::Doubles) {
+        return None;
+    }
+    let foes = state.side(side.other());
+    let i = foes.active[0]?;
+    Some(ident(state, side.other(), &foes.team[i].name))
+}
+
+fn message_lines(
+    state: &BattleState,
+    m: &Message,
+    last_target: &mut Option<String>,
+    out: &mut Vec<String>,
+) {
     let id = |mon: &Mon| ident(state, mon.side, &mon.name);
+    let target = |t: &Option<Mon>, last: &Option<String>| {
+        t.as_ref()
+            .map(id)
+            .or_else(|| last.clone())
+            .unwrap_or_default()
+    };
     match m {
         Message::SentOut { side, mons, .. } => {
             for name in mons {
@@ -127,24 +162,25 @@ fn message_lines(state: &BattleState, m: &Message, out: &mut Vec<String>) {
                 ));
             }
         }
-        Message::UsedMove { mon, name } => out.push(format!("|move|{}|{name}|", id(mon))),
+        Message::UsedMove { mon, name } => {
+            *last_target = foe(state, mon.side);
+            out.push(format!(
+                "|move|{}|{name}|{}",
+                id(mon),
+                last_target.clone().unwrap_or_default()
+            ));
+        }
         Message::Fainted { mon } => out.push(format!("|faint|{}", id(mon))),
-        Message::Effective { kind, target } => {
+        Message::Effective { kind, .. } => {
             let tag = match kind {
                 Effectiveness::Super => "-supereffective",
                 Effectiveness::NotVery => "-resisted",
                 Effectiveness::None => "-immune",
             };
-            out.push(format!(
-                "|{tag}|{}",
-                target.as_ref().map(id).unwrap_or_default()
-            ));
+            out.push(format!("|{tag}|{}", target(target_mon(m), last_target)));
         }
-        Message::CriticalHit { target } => {
-            out.push(format!(
-                "|-crit|{}",
-                target.as_ref().map(id).unwrap_or_default()
-            ));
+        Message::CriticalHit { .. } => {
+            out.push(format!("|-crit|{}", target(target_mon(m), last_target)));
         }
         Message::StatChange { mon, stats, stages } => {
             let tag = if *stages >= 0 { "-boost" } else { "-unboost" };
@@ -325,18 +361,51 @@ mod tests {
     fn protocol_lines() {
         let log = showdown_log(&battle(), "Me");
         let lines: Vec<&str> = log.lines().collect();
-        assert_eq!(lines[0], "|gametype|doubles");
-        assert!(lines.contains(&"|player|p2|Rin|"));
+        assert_eq!(
+            lines[..4],
+            [
+                "|player|p1|Me|",
+                "|player|p2|Rin|",
+                "|gametype|doubles",
+                "|gen|9"
+            ]
+        );
         assert!(lines.contains(&"|switch|p2a: Incineroar|Incineroar, L50|100/100"));
         assert!(lines.contains(&"|switch|p2b: Raichu|Raichu, L50|100/100"));
         assert!(lines.contains(&"|switch|p1b: Maushold|Maushold, L50|100/100"));
         assert!(lines.contains(&"|turn|1"));
+        // Doubles messages don't name the target.
+        // Doubles messages don't name the target.
         assert!(lines.contains(&"|move|p2b: Raichu|Fake Out|"));
         assert!(lines.contains(&"|-unboost|p1a: Pawmot|atk|1"));
         assert!(lines.contains(&"|-unboost|p1b: Maushold|atk|1"));
         assert!(lines.contains(&"|-damage|p2a: Incineroar|52/100"));
         assert!(lines.contains(&"|faint|p2a: Incineroar"));
         assert_eq!(*lines.last().unwrap(), "|win|Me");
+    }
+
+    #[test]
+    fn singles_moves_and_effects_name_the_foe() {
+        let events = vec![
+            ev(
+                0,
+                EventKind::Preview {
+                    format: Format::Singles,
+                    opponents: vec![Some("tatsugiri-droopy".into())],
+                },
+                None,
+            ),
+            msg(0, "Teo sent out Tatsugiri!"),
+            msg(0, "Go! Metagross!"),
+            ev(1, EventKind::TurnStarted, None),
+            msg(1, "Metagross used Meteor Mash!"),
+            msg(1, "It's not very effective..."),
+        ];
+        let log = showdown_log(&events, "Me");
+        assert!(log.contains("|poke|p2|Tatsugiri-Droopy, L50|"));
+        assert!(log.contains(
+            "|move|p1a: Metagross|Meteor Mash|p2a: Tatsugiri\n|-resisted|p2a: Tatsugiri\n"
+        ));
     }
 
     #[test]

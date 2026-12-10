@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use duelnote_battle::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
     export::{showdown_log, summary as export_summary},
+    names::display as display_name,
     replay::{checks, steps},
     state::{BattleState, MonState, SideState},
     storage::BattleSummary,
@@ -172,23 +173,6 @@ fn result(outcome: Option<Outcome>) -> BattleResult {
     }
 }
 
-/// Names from team preview icons come lowercase with a form suffix
-/// ("tatsugiri-droopy"): show them as "Tatsugiri-Droopy".
-fn display_name(name: &str) -> String {
-    if name.chars().any(|c| c.is_uppercase()) {
-        return name.to_string();
-    }
-    name.split('-')
-        .map(|part| {
-            let mut c = part.chars();
-            c.next()
-                .map(|f| f.to_uppercase().chain(c).collect())
-                .unwrap_or_default()
-        })
-        .collect::<Vec<String>>()
-        .join("-")
-}
-
 /// The ones sent out, or the whole preview team if none were.
 fn brought(side: &SideState) -> Vec<String> {
     let seen: Vec<String> = side
@@ -343,7 +327,12 @@ mod tests {
 
     #[test]
     fn preview_names_are_capitalised() {
-        assert_eq!(display_name("tatsugiri-droopy"), "Tatsugiri-Droopy");
-        assert_eq!(display_name("Mr. Mime"), "Mr. Mime");
+        let (summary, events) = stored();
+        let data = review_data(&summary, &events, |_| None, false);
+        assert!(data.turns.iter().all(|t| {
+            t.theirs
+                .iter()
+                .all(|r| r.name.starts_with(char::is_uppercase))
+        }));
     }
 }

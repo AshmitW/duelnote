@@ -19,6 +19,24 @@ pub fn normalize(text: &str) -> String {
         .collect()
 }
 
+/// Names from team preview icons come lowercase with a form suffix
+/// ("tatsugiri-droopy"): shown as "Tatsugiri-Droopy". Names already in
+/// mixed case are left as they are.
+pub fn display(name: &str) -> String {
+    if name.chars().any(char::is_uppercase) {
+        return name.to_string();
+    }
+    name.split('-')
+        .map(|part| {
+            let mut c = part.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<String>>()
+        .join("-")
+}
+
 fn levenshtein(a: &[char], b: &[char]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
