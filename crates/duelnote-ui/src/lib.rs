@@ -26,11 +26,21 @@ struct Root {
     stats: Entity<screens::stats::StatsView>,
     practice: Entity<screens::practice::PracticeView>,
     page: components::Page,
+    /// The page last drawn, and how many times the page has changed: a new
+    /// page plays the page transition once.
+    shown: Option<components::Page>,
+    changes: u64,
 }
 
 impl Render for Root {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        match self.page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.shown != Some(self.page) {
+            if self.shown.is_some() {
+                self.changes += 1;
+            }
+            self.shown = Some(self.page);
+        }
+        let view: AnyView = match self.page {
             components::Page::Live => self.live.clone(),
             components::Page::History => self.history.clone().into(),
             components::Page::Review => self.review.clone().into(),
@@ -39,6 +49,25 @@ impl Render for Root {
             components::Page::Setup => self.setup.clone().into(),
             components::Page::Stats => self.stats.clone().into(),
             components::Page::Practice => self.practice.clone().into(),
+        };
+        // The new page fades in while rising 8 px (240 ms); with reduced
+        // motion it only fades (150 ms). The first page shows at once.
+        let level = motion::MotionLevel::Full.with_setting(cx);
+        let length = level.scale(motion::duration::BASE);
+        let rise = level.allows_movement();
+        let page = gpui_kit::div().size_full().child(view);
+        match (length, self.changes) {
+            (Some(length), n) if n > 0 => page
+                .with_animation(("page", n), motion::settle(length), move |el, t| {
+                    let el = el.opacity(t);
+                    if rise {
+                        el.relative().top(gpui_kit::px(8. * (1. - t)))
+                    } else {
+                        el
+                    }
+                })
+                .into_any_element(),
+            _ => page.into_any_element(),
         }
     }
 }
@@ -201,6 +230,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     stats: stats.clone(),
                     practice: practice.clone(),
                     page,
+                    shown: None,
+                    changes: 0,
                 });
                 let weak = root.downgrade();
                 let show = move |page, cx: &mut App| {
