@@ -175,7 +175,7 @@ impl VisionLog {
             print_battle(&battle);
             if let Some(store) = self.store.as_mut() {
                 let saved = store
-                    .save(0, "replay", &battle)
+                    .save(now_ms(), "replay", &battle)
                     .and_then(|id| Ok((id, store.events(id)?)));
                 match saved {
                     Ok((id, back)) if back == battle => {
@@ -349,4 +349,10 @@ fn load_icons(dir: &Path, profile: &Profile) -> Option<IconMatcher> {
         }
     }
     (!icons.is_empty()).then(|| IconMatcher::new(&icons, &[profile.icon_size], 0.5))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
