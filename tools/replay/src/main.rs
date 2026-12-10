@@ -41,7 +41,8 @@ const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [
 [--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle]\n\
 phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
 card[:N]: watches capture card N (default 0) until --end SECONDS, default 5\n\
-window: shares a window through the system picker until --end SECONDS, default 20";
+window: shares a window through the system picker until --end SECONDS, default 20\n\
+export:ID[:summary]: prints a battle saved by --battle as a Showdown log, or a summary";
 
 struct Args {
     target: String,
@@ -285,6 +286,20 @@ fn report_with(
     Ok(())
 }
 
+fn export(what: &str) -> Result<(), String> {
+    use duelnote_battle::{export, storage::Store};
+    let (id, kind) = what.split_once(':').unwrap_or((what, "log"));
+    let id: i64 = id.parse().map_err(|_| USAGE.to_string())?;
+    let store = Store::open(&workspace_root().join("target/replay-frames/battles.db"))
+        .map_err(|e| e.to_string())?;
+    let events = store.events(id).map_err(|e| e.to_string())?;
+    match kind {
+        "summary" => print!("{}", export::summary(&events)),
+        _ => print!("{}", export::showdown_log(&events, "You")),
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let result = parse_args().and_then(|args| {
         if args.target == "phone" {
@@ -292,6 +307,9 @@ fn main() -> ExitCode {
         }
         if args.target == "window" {
             return watch_window(&args);
+        }
+        if let Some(what) = args.target.strip_prefix("export:") {
+            return export(what);
         }
         if let Some(index) = args.target.strip_prefix("card") {
             return watch_card(index, &args);
