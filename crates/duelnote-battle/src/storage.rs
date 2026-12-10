@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -38,6 +38,39 @@ pub struct BattleSummary {
     pub source: String,
     /// Every species seen on either side, for search.
     pub species: Vec<String>,
+}
+
+/// History filters. Empty parts match everything.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Filter {
+    pub format: Option<Format>,
+    pub outcome: Option<Outcome>,
+    /// Unix ms, inclusive.
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+    /// A battler that must have been seen, on either side.
+    pub species: Option<String>,
+    /// Free text, matched against the opponent's name and every species.
+    pub text: Option<String>,
+}
+
+impl Filter {
+    pub fn matches(&self, b: &BattleSummary) -> bool {
+        let has = |name: &str| b.species.iter().any(|s| crate::names::same_mon(name, s));
+        let text = |t: &str| {
+            let t = t.to_lowercase();
+            b.opponent
+                .as_deref()
+                .is_some_and(|o| o.to_lowercase().contains(&t))
+                || b.species.iter().any(|s| s.to_lowercase().contains(&t))
+        };
+        self.format.is_none_or(|f| b.format == Some(f))
+            && self.outcome.is_none_or(|o| b.outcome == Some(o))
+            && self.from.is_none_or(|t| b.started_at >= t)
+            && self.to.is_none_or(|t| b.started_at <= t)
+            && self.species.as_deref().is_none_or(has)
+            && self.text.as_deref().is_none_or(text)
+    }
 }
 
 pub struct Store {
@@ -94,6 +127,24 @@ impl Store {
                     PRIMARY KEY (battle_id, seq)
                 );
                 CREATE INDEX battles_started ON battles(started_at);",
+            )?;
+        }
+        if version < 2 {
+            self.db.execute_batch(
+                "CREATE TABLE edits (
+                    id INTEGER PRIMARY KEY,
+                    battle_id INTEGER NOT NULL REFERENCES battles(id) ON DELETE CASCADE,
+                    edit TEXT NOT NULL,
+                    made_at INTEGER NOT NULL
+                );
+                CREATE TABLE crops (
+                    battle_id INTEGER NOT NULL REFERENCES battles(id) ON DELETE CASCADE,
+                    seq INTEGER NOT NULL,
+                    png BLOB NOT NULL,
+                    saved_at INTEGER NOT NULL,
+                    PRIMARY KEY (battle_id, seq)
+                );
+                CREATE INDEX crops_saved ON crops(saved_at);",
             )?;
         }
         self.db
@@ -153,7 +204,8 @@ impl Store {
     }
 
     /// A battle's events, in order.
-    pub fn events(&self, id: i64) -> Result<Vec<Event>, StoreError> {
+    /// A battle's events as first read, before any edits.
+    pub fn original_events(&self, id: i64) -> Result<Vec<Event>, StoreError> {
         let mut query = self.db.prepare(
             "SELECT turn, time_ms, side, kind, raw, confidence, hp_before, hp_after
              FROM events WHERE battle_id = ?1 ORDER BY seq",
@@ -219,6 +271,15 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Battles matching every part of the filter, newest first.
+    pub fn find(&self, filter: &Filter) -> Result<Vec<BattleSummary>, StoreError> {
+        Ok(self
+            .list()?
+            .into_iter()
+            .filter(|b| filter.matches(b))
+            .collect())
+    }
+
     pub fn summary(&self, id: i64) -> Result<Option<BattleSummary>, StoreError> {
         Ok(self.list()?.into_iter().find(|b| b.id == id))
     }
@@ -232,6 +293,114 @@ impl Store {
             .is_some();
         self.db.execute("DELETE FROM battles WHERE id = ?1", [id])?;
         Ok(found)
+    }
+
+    /// A battle's events with every edit applied: what the user sees.
+    pub fn events(&self, id: i64) -> Result<Vec<Event>, StoreError> {
+        let mut events = self.original_events(id)?;
+        for edit in self.edits(id)? {
+            edit.apply(&mut events);
+        }
+        Ok(events)
+    }
+
+    /// Edits in the order they were made.
+    pub fn edits(&self, id: i64) -> Result<Vec<Edit>, StoreError> {
+        let mut query = self
+            .db
+            .prepare("SELECT edit FROM edits WHERE battle_id = ?1 ORDER BY id")?;
+        let rows = query.query_map([id], |r| r.get::<_, String>(0))?;
+        let mut edits = Vec::new();
+        for row in rows {
+            edits.push(serde_json::from_str(&row?)?);
+        }
+        Ok(edits)
+    }
+
+    /// Records a correction. The original reading is kept.
+    pub fn edit(&mut self, id: i64, edit: &Edit, made_at: i64) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO edits (battle_id, edit, made_at) VALUES (?1, ?2, ?3)",
+            params![id, serde_json::to_string(edit)?, made_at],
+        )?;
+        Ok(())
+    }
+
+    /// Takes back the newest edit. Returns whether there was one.
+    pub fn undo(&mut self, id: i64) -> Result<bool, StoreError> {
+        let removed = self.db.execute(
+            "DELETE FROM edits WHERE id = (SELECT MAX(id) FROM edits WHERE battle_id = ?1)",
+            [id],
+        )?;
+        Ok(removed > 0)
+    }
+
+    /// Keeps the cut-out of the screen behind an unsure reading.
+    pub fn save_crop(
+        &mut self,
+        id: i64,
+        seq: usize,
+        png: &[u8],
+        saved_at: i64,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO crops (battle_id, seq, png, saved_at) VALUES (?1, ?2, ?3, ?4)",
+            params![id, seq as i64, png, saved_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn crop(&self, id: i64, seq: usize) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT png FROM crops WHERE battle_id = ?1 AND seq = ?2",
+                params![id, seq as i64],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Deletes crops saved before `cutoff` (Unix ms). Returns how many went.
+    pub fn prune_crops(&mut self, cutoff: i64) -> Result<usize, StoreError> {
+        Ok(self
+            .db
+            .execute("DELETE FROM crops WHERE saved_at < ?1", [cutoff])?)
+    }
+
+    /// Deletes every crop, when the user turns crops off.
+    pub fn clear_crops(&mut self) -> Result<usize, StoreError> {
+        Ok(self.db.execute("DELETE FROM crops", [])?)
+    }
+}
+
+/// A correction to a battle's log. Positions count in the log as it stood
+/// when the edit was made, so edits replay in order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Edit {
+    /// A reading was wrong: a different move, HP, battler and so on.
+    Replace { at: usize, event: Event },
+    /// The reader missed an event.
+    Insert { at: usize, event: Event },
+    /// The reader saw something that didn't happen.
+    Remove { at: usize },
+}
+
+impl Edit {
+    fn apply(&self, events: &mut Vec<Event>) {
+        match self {
+            Edit::Replace { at, event } => {
+                if let Some(slot) = events.get_mut(*at) {
+                    *slot = event.clone();
+                }
+            }
+            Edit::Insert { at, event } => events.insert((*at).min(events.len()), event.clone()),
+            Edit::Remove { at } => {
+                if *at < events.len() {
+                    events.remove(*at);
+                }
+            }
+        }
     }
 }
 
@@ -326,6 +495,85 @@ mod tests {
         assert!(store.delete(id).unwrap());
         assert!(store.events(id).unwrap().is_empty());
         assert!(!store.delete(id).unwrap());
+    }
+
+    #[test]
+    fn history_filters() {
+        let mut store = Store::in_memory().unwrap();
+        store.save(100, "a", &events()).unwrap();
+        store.save(200, "b", &events()[..2]).unwrap();
+        let all = Filter::default();
+        assert_eq!(store.find(&all).unwrap().len(), 2);
+        let won = Filter {
+            outcome: Some(Outcome::Won),
+            ..all.clone()
+        };
+        assert_eq!(store.find(&won).unwrap().len(), 1);
+        let later = Filter {
+            from: Some(150),
+            ..all.clone()
+        };
+        assert_eq!(store.find(&later).unwrap()[0].source, "b");
+        let latias = Filter {
+            species: Some("Latias".into()),
+            ..all.clone()
+        };
+        assert_eq!(store.find(&latias).unwrap().len(), 2);
+        let marmidas = Filter {
+            text: Some("marmi".into()),
+            ..all.clone()
+        };
+        assert_eq!(store.find(&marmidas).unwrap().len(), 1);
+        let garchomp = Filter {
+            species: Some("Garchomp".into()),
+            ..all
+        };
+        assert!(store.find(&garchomp).unwrap().is_empty());
+    }
+
+    #[test]
+    fn edits_apply_in_order_and_undo() {
+        let mut store = Store::in_memory().unwrap();
+        let id = store.save(1, "phone", &events()).unwrap();
+        let fixed = Event {
+            kind: EventKind::Message(parse("Go! Latios!")),
+            raw: Some("Go! Latios!".into()),
+            ..events()[1].clone()
+        };
+        store
+            .edit(
+                id,
+                &Edit::Replace {
+                    at: 1,
+                    event: fixed.clone(),
+                },
+                10,
+            )
+            .unwrap();
+        store.edit(id, &Edit::Remove { at: 2 }, 11).unwrap();
+        let seen = store.events(id).unwrap();
+        assert_eq!(seen.len(), events().len() - 1);
+        assert_eq!(seen[1], fixed);
+        // The reading as first made is still there.
+        assert_eq!(store.original_events(id).unwrap(), events());
+        assert!(store.undo(id).unwrap());
+        assert_eq!(store.events(id).unwrap().len(), events().len());
+        assert!(store.undo(id).unwrap());
+        assert_eq!(store.events(id).unwrap(), events());
+        assert!(!store.undo(id).unwrap());
+    }
+
+    #[test]
+    fn crops_expire_and_go_with_their_battle() {
+        let mut store = Store::in_memory().unwrap();
+        let id = store.save(1, "phone", &events()).unwrap();
+        store.save_crop(id, 1, b"old", 100).unwrap();
+        store.save_crop(id, 2, b"new", 900).unwrap();
+        assert_eq!(store.crop(id, 1).unwrap().as_deref(), Some(&b"old"[..]));
+        assert_eq!(store.prune_crops(500).unwrap(), 1);
+        assert_eq!(store.crop(id, 1).unwrap(), None);
+        store.delete(id).unwrap();
+        assert_eq!(store.crop(id, 2).unwrap(), None);
     }
 
     #[test]
