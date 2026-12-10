@@ -101,6 +101,10 @@ pub struct Source {
     /// Take the calculator bundle (code) from this source. Always true for
     /// the official source; for others only after the user's explicit OK.
     pub allow_code: bool,
+    /// Shards sit beside the manifest with "/" in their path written as "__",
+    /// as release assets must (they can't have folders).
+    #[serde(default)]
+    pub flat: bool,
 }
 
 impl Source {
@@ -110,6 +114,7 @@ impl Source {
             manifest: OFFICIAL_MANIFEST.into(),
             key: OFFICIAL_KEY.into(),
             allow_code: true,
+            flat: true,
         }
     }
 
@@ -124,9 +129,14 @@ impl Source {
 
     /// The shard's location next to the manifest.
     fn locate(&self, path: &str) -> String {
+        let path = if self.flat {
+            path.replace('/', "__")
+        } else {
+            path.to_string()
+        };
         match self.manifest.rsplit_once('/') {
             Some((base, _)) => format!("{base}/{path}"),
-            None => path.to_string(),
+            None => path,
         }
     }
 
@@ -350,6 +360,7 @@ mod tests {
                 key: base64::engine::general_purpose::STANDARD
                     .encode(key.verifying_key().to_bytes()),
                 allow_code: false,
+                flat: false,
             };
             Self { dir, source, key }
         }
@@ -458,6 +469,22 @@ mod tests {
             update(&f.source, &f.cache(), &|_| false),
             Err(PackError::BadPath(_))
         ));
+    }
+
+    #[test]
+    fn release_sources_ask_for_flat_names() {
+        let mut source = Source::official();
+        assert!(
+            source
+                .locate("calc/calc.js")
+                .ends_with("/packs/calc__calc.js")
+        );
+        source.flat = false;
+        assert!(
+            source
+                .locate("calc/calc.js")
+                .ends_with("/packs/calc/calc.js")
+        );
     }
 
     #[test]

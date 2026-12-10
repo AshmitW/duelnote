@@ -1,5 +1,5 @@
 //! Downloads and checks packs from a source into a cache folder.
-//! Usage: packs <manifest url or path> <public key, base64> <cache dir> [--code]
+//! Usage: packs <manifest url or path> <public key, base64> <cache dir> [--code] [--flat]
 
 use duelnote_data::packs::{Kind, Packs, Source, update};
 
@@ -14,6 +14,7 @@ fn main() {
         manifest: manifest.clone(),
         key: key.clone(),
         allow_code: args.iter().any(|a| a == "--code"),
+        flat: args.iter().any(|a| a == "--flat"),
     };
     let cache = std::path::Path::new(cache);
     match update(&source, cache, &|_| false) {

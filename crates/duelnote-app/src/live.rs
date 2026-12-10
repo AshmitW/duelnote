@@ -155,6 +155,7 @@ pub fn pack_source() -> Source {
         source.name = "local".into();
         source.manifest = manifest;
         source.key = key;
+        source.flat = false;
     }
     source
 }
