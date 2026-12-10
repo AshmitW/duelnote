@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use duelnote_battle::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
-    export::{showdown_log, summary as export_summary},
+    export::{html_replay, showdown_log, summary as export_summary},
     names::display as display_name,
     replay::{checks, steps},
     state::{BattleState, MonState, SideState},
@@ -94,6 +94,11 @@ pub fn history_entry(
         to_check: checks(events).iter().filter(|c| **c).count() as u32,
         showdown_log: showdown_log(events, &you),
         summary: export_summary(events),
+        html_replay: html_replay(events, &you),
+        file_name: file_name(
+            &started.strftime("%Y-%m-%d").to_string(),
+            summary.opponent.as_deref(),
+        ),
     }
 }
 
@@ -162,6 +167,22 @@ pub fn review_data(
         their_curve: curve(Side::Opponent),
         turns,
         can_undo,
+    }
+}
+
+/// "duelnote-2026-12-10-rin.html": the date and the opponent, with anything a
+/// file system might refuse taken out.
+fn file_name(date: &str, opponent: Option<&str>) -> String {
+    let who: String = opponent
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if who.is_empty() {
+        format!("duelnote-{date}.html")
+    } else {
+        format!("duelnote-{date}-{who}.html")
     }
 }
 
@@ -305,6 +326,12 @@ mod tests {
         assert_eq!(entry.theirs, ["Garchomp"]);
         assert_eq!(entry.to_check, 1);
         assert!(entry.summary.starts_with("Won against Rin"));
+        assert!(entry.html_replay.contains("battle-log-data"));
+        assert_eq!(entry.file_name, "duelnote-2026-12-10-rin.html");
+        assert_eq!(
+            file_name("2026-12-10", Some("a/b:c")),
+            "duelnote-2026-12-10-abc.html"
+        );
         let later: Timestamp = "2026-12-12T09:00:00Z".parse().unwrap();
         let entry = history_entry(&summary, &events, later, &TimeZone::UTC);
         assert_eq!((entry.day.as_str(), entry.age_days), ("Thu 10 Dec", 2));

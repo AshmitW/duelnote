@@ -184,6 +184,8 @@ impl HistoryView {
         let open = self.on_open.clone();
         let log = entry.showdown_log.clone();
         let summary = entry.summary.clone();
+        let html = entry.html_replay.clone();
+        let file_name = entry.file_name.clone();
         div()
             .flex()
             .flex_col()
@@ -213,6 +215,11 @@ impl HistoryView {
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(summary.clone()))
                     }),
+            )
+            .child(
+                Button::new("save-html", "Save HTML replay")
+                    .compact()
+                    .on_click(move |_, _, cx| save_html(&html, &file_name, cx)),
             )
     }
 
@@ -297,6 +304,21 @@ impl HistoryView {
     }
 }
 
+/// Asks where to save the replay page, then writes it.
+fn save_html(html: &str, file_name: &str, cx: &mut App) {
+    let dir = std::env::home_dir().unwrap_or_else(|| ".".into());
+    let chosen = cx.prompt_for_new_path(&dir, Some(file_name));
+    let html = html.to_string();
+    cx.spawn(async move |_| {
+        if let Ok(Ok(Some(path))) = chosen.await
+            && let Err(e) = std::fs::write(&path, html)
+        {
+            eprintln!("couldn't save {}: {e}", path.display());
+        }
+    })
+    .detach();
+}
+
 fn count(n: usize) -> Div {
     div()
         .type_style(text::LABEL, text::STRONG, color::TEXT)
@@ -372,6 +394,8 @@ pub fn demo_entries() -> Vec<HistoryEntry> {
         to_check,
         showdown_log: String::new(),
         summary: String::new(),
+        html_replay: String::new(),
+        file_name: format!("duelnote-{id}.html"),
     };
     use BattleResult::*;
     vec![

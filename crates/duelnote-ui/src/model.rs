@@ -71,6 +71,10 @@ pub struct HistoryEntry {
     pub to_check: u32,
     pub showdown_log: String,
     pub summary: String,
+    /// A page that plays the battle in Showdown's replay viewer.
+    pub html_replay: String,
+    /// What to call the saved page, such as "duelnote-2026-12-10-rin.html".
+    pub file_name: String,
 }
 
 /// Who a review line is about: you, them, or neither (the field, the game).
