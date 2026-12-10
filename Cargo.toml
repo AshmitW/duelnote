@@ -6,7 +6,7 @@ exclude = ["tools/calc-bundle"]
 default-members = ["crates/duelnote-app"]
 
 [workspace.package]
-version = "1.11.0"
+version = "1.12.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/AshmitW/duelnote"
