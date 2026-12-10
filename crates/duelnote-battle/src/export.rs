@@ -241,6 +241,34 @@ fn message_lines(
     }
 }
 
+/// A standalone page that plays the battle in Showdown's own replay viewer,
+/// the same layout Showdown uses for downloaded replays. The viewer and its
+/// sprites load from Showdown when the page is opened; nothing is bundled.
+pub fn html_replay(events: &[Event], you: &str) -> String {
+    let state = BattleState::from_events(events);
+    let title = format!(
+        "{you} vs. {}",
+        state.opponent.trainer.as_deref().unwrap_or("Opponent")
+    );
+    // The log sits inside a script tag: a closing tag in a name would end it.
+    let log = showdown_log(events, you).replace("</", "<\\/");
+    format!(
+        "<!DOCTYPE html>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n\
+<div class=\"wrapper replay-wrapper\" style=\"max-width:1180px;margin:0 auto\">\n\
+<div class=\"battle\"></div><div class=\"battle-log\"></div>\
+<div class=\"replay-controls\"></div><div class=\"replay-controls-2\"></div>\n\
+<script type=\"text/plain\" class=\"battle-log-data\">{log}</script>\n</div>\n\
+<script src=\"https://play.pokemonshowdown.com/js/replay-embed.js\"></script>\n",
+        escape_html(&title)
+    )
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 /// A few lines anyone can read: result, teams, and how each turn went.
 pub fn summary(events: &[Event]) -> String {
     let state = BattleState::from_events(events);
@@ -406,6 +434,16 @@ mod tests {
         assert!(log.contains(
             "|move|p1a: Metagross|Meteor Mash|p2a: Tatsugiri\n|-resisted|p2a: Tatsugiri\n"
         ));
+    }
+
+    #[test]
+    fn html_replay_wraps_the_log() {
+        let html = html_replay(&battle(), "Me <3");
+        assert!(html.contains("<title>Me &lt;3 vs. Rin</title>"));
+        assert!(html.contains("class=\"battle-log-data\">|player|p1|Me <3|"));
+        assert!(html.contains("replay-embed.js"));
+        let sneaky = html_replay(&battle(), "</script>");
+        assert_eq!(sneaky.matches("</script>").count(), 2);
     }
 
     #[test]
