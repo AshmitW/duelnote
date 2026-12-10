@@ -7,6 +7,8 @@
 //! out outright: published sets are incomplete and readings can be wrong,
 //! so evidence against a set lowers its weight instead.
 
+pub mod panel;
+
 use std::collections::BTreeMap;
 
 use duelnote_battle::event::Format;
