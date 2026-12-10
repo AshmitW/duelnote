@@ -83,6 +83,8 @@ impl RenderOnce for JourneyPill {
 pub enum Page {
     Live,
     History,
+    /// A stored battle, opened from History.
+    Review,
 }
 
 /// Switches the window to another page. Set once by the app's root.

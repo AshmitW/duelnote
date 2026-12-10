@@ -12,7 +12,10 @@ name = "duelnote"
 path = "src/main.rs"
 
 [dependencies]
+duelnote-battle = { path = "../duelnote-battle" }
 duelnote-infer = { path = "../duelnote-infer" }
+dirs = "6"
+jiff = "1.1"
 duelnote-ui.workspace = true
 
 [lints]

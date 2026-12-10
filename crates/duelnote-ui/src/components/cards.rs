@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
@@ -7,6 +7,9 @@ use crate::{
     motion::{self, MotionLevel},
     theme::{color, glow, radius, space, text},
 };
+
+type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A damage range as fractions of the target's maximum health.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -713,6 +716,11 @@ pub struct CorrectionCard {
     crop: EvidenceCrop,
     choices: Vec<SharedString>,
     chosen: Option<usize>,
+    /// A text field under the choices, for "Something else".
+    field: Option<AnyElement>,
+    on_choose: Option<Choose>,
+    on_save: Option<Act>,
+    on_skip: Option<Act>,
 }
 
 impl CorrectionCard {
@@ -727,6 +735,10 @@ impl CorrectionCard {
             crop,
             choices,
             chosen: Some(0),
+            field: None,
+            on_choose: None,
+            on_save: None,
+            on_skip: None,
         }
     }
 
@@ -734,11 +746,39 @@ impl CorrectionCard {
         self.chosen = chosen;
         self
     }
+
+    pub fn explain(mut self, explain: impl Into<SharedString>) -> Self {
+        self.explain = explain.into();
+        self
+    }
+
+    pub fn field(mut self, field: impl IntoElement) -> Self {
+        self.field = Some(field.into_any_element());
+        self
+    }
+
+    pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_choose = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_save(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_save = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_skip(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_skip = Some(Rc::new(f));
+        self
+    }
 }
 
 impl RenderOnce for CorrectionCard {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let chosen = self.chosen;
+        let choose = self.on_choose;
+        let save = self.on_save;
+        let skip = self.on_skip;
         div()
             .rounded(radius::PANEL)
             .bg(color::CHECK_WASH)
@@ -764,7 +804,13 @@ impl RenderOnce for CorrectionCard {
                     .mt(space::S4)
                     .children(self.choices.into_iter().enumerate().map(move |(i, c)| {
                         let on = chosen == Some(i);
+                        let choose = choose.clone();
                         div()
+                            .id(("choice", i))
+                            .cursor_pointer()
+                            .when_some(choose, |el, f| {
+                                el.on_click(move |_, window, cx| f(i, window, cx))
+                            })
                             .px(space::S5)
                             .py(space::S2)
                             .rounded(radius::PILL)
@@ -777,13 +823,36 @@ impl RenderOnce for CorrectionCard {
                             .child(c)
                     })),
             )
+            .when_some(self.field, |el, field| {
+                el.child(
+                    div()
+                        .mt(space::S4)
+                        .h(px(34.))
+                        .px(space::S5)
+                        .flex()
+                        .items_center()
+                        .rounded(radius::PILL)
+                        .bg(color::VEIL_2)
+                        .text_size(text::SECONDARY)
+                        .child(field),
+                )
+            })
             .child(
                 div()
                     .flex()
                     .gap(space::S3)
                     .mt(space::S5)
-                    .child(Button::new("save-fix", "Save fix").primary().compact())
-                    .child(Button::new("skip-fix", "Skip").compact()),
+                    .child(
+                        Button::new("save-fix", "Save fix")
+                            .primary()
+                            .compact()
+                            .when_some(save, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
+                    )
+                    .child(
+                        Button::new("skip-fix", "Skip")
+                            .compact()
+                            .when_some(skip, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
+                    ),
             )
     }
 }

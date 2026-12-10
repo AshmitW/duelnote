@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[allow(dead_code)] // Used once the live pipeline is wired to the window.
+mod backend;
 mod bridge;
 
+use std::rc::Rc;
+
 fn main() {
-    duelnote_ui::run();
+    duelnote_ui::run(Rc::new(backend::StoreBackend::open_default()));
 }

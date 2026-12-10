@@ -8,6 +8,8 @@ pub mod motion;
 pub mod screens;
 pub mod theme;
 
+use std::rc::Rc;
+
 use gpui_kit::*;
 
 const APP_TITLE: &str = "Duelnote";
@@ -17,6 +19,7 @@ const APP_TITLE: &str = "Duelnote";
 struct Root {
     live: AnyView,
     history: Entity<screens::history::HistoryView>,
+    review: Entity<screens::review::ReviewView>,
     page: components::Page,
 }
 
@@ -25,12 +28,13 @@ impl Render for Root {
         match self.page {
             components::Page::Live => self.live.clone(),
             components::Page::History => self.history.clone().into(),
+            components::Page::Review => self.review.clone().into(),
         }
     }
 }
 
 /// Starts the UI event loop and opens the main window. Returns when the app quits.
-pub fn run() {
+pub fn run(backend: Rc<dyn model::Backend>) {
     gpui_kit::application()
         .with_assets(assets::UiAssets)
         .run(|cx| {
@@ -49,45 +53,97 @@ pub fn run() {
                 ..Default::default()
             };
 
-            // DUELNOTE_DEMO=review or =history opens that demo instead of the live one.
+            // DUELNOTE_DEMO=review or =history opens that demo instead of the live
+            // one; =review:<id> opens a stored battle's review.
             let demo = std::env::var("DUELNOTE_DEMO").unwrap_or_default();
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let live: AnyView = if demo == "review" {
-                    cx.new(|_| screens::review::ReviewView).into()
+                    cx.new(|_| screens::review::ReviewView::demo_view()).into()
                 } else {
                     cx.new(|_| screens::live::LiveView::new()).into()
                 };
+                let entries = if demo == "history" {
+                    screens::history::demo_entries()
+                } else {
+                    backend.history()
+                };
                 let history = cx.new(|cx| {
-                    let mut view = screens::history::HistoryView::new(
-                        screens::history::demo_entries(),
-                        window,
-                        cx,
-                    );
+                    let mut view = screens::history::HistoryView::new(entries, window, cx);
                     if demo == "history" {
                         view.select(Some(5), cx);
                     }
                     view
                 });
-                let page = if demo == "history" {
+                let stored = demo
+                    .strip_prefix("review:")
+                    .and_then(|id| id.parse().ok())
+                    .and_then(|id| backend.review(id));
+                // DUELNOTE_PAGE=history opens History on stored battles.
+                let open_history = std::env::var("DUELNOTE_PAGE").is_ok_and(|p| p == "history");
+                let page = if demo == "history" || open_history {
                     components::Page::History
+                } else if stored.is_some() {
+                    components::Page::Review
                 } else {
                     components::Page::Live
                 };
+                let review = cx.new(|cx| {
+                    let mut view = screens::review::ReviewView::demo_view();
+                    if let Some(data) = stored {
+                        view.set_data(data, cx);
+                    }
+                    view
+                });
                 let root = cx.new(|_| Root {
                     live,
-                    history,
+                    history: history.clone(),
+                    review: review.clone(),
                     page,
                 });
                 let weak = root.downgrade();
-                cx.set_global(components::Navigate(std::rc::Rc::new(
-                    move |page, _, cx: &mut App| {
-                        weak.update(cx, |root, cx| {
-                            root.page = page;
-                            cx.notify();
+                let show = move |page, cx: &mut App| {
+                    weak.update(cx, |root, cx| {
+                        root.page = page;
+                        cx.notify();
+                    })
+                    .ok();
+                };
+                let show = Rc::new(show);
+                {
+                    let show = show.clone();
+                    let backend = backend.clone();
+                    let history = history.downgrade();
+                    cx.set_global(components::Navigate(Rc::new(move |page, _, cx| {
+                        // Coming back to History picks up fixes made in review.
+                        if page == components::Page::History {
+                            let entries = backend.history();
+                            history.update(cx, |h, cx| h.set_entries(entries, cx)).ok();
+                        }
+                        show(page, cx);
+                    })));
+                }
+                {
+                    let backend = backend.clone();
+                    let weak_review = review.downgrade();
+                    history.update(cx, |h, _| {
+                        h.on_open(move |id, _, cx| {
+                            if let Some(data) = backend.review(id) {
+                                weak_review.update(cx, |r, cx| r.set_data(data, cx)).ok();
+                                show(components::Page::Review, cx);
+                            }
                         })
-                        .ok();
-                    },
-                )));
+                    });
+                }
+                {
+                    let weak_review = review.downgrade();
+                    review.update(cx, |r, _| {
+                        r.on_action(move |id, action, _, cx| {
+                            if let Some(data) = backend.apply(id, action) {
+                                weak_review.update(cx, |r, cx| r.set_data(data, cx)).ok();
+                            }
+                        })
+                    });
+                }
                 root
             })
             .detach_and_log_err(cx);

@@ -1655,8 +1655,11 @@ dependencies = [
 name = "duelnote-app"
 version = "0.5.0"
 dependencies = [
+ "dirs 6.0.0",
+ "duelnote-battle",
  "duelnote-infer",
  "duelnote-ui",
+ "jiff 1.1.1",
 ]
 
 [[package]]

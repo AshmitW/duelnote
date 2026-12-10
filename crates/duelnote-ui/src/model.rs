@@ -72,3 +72,85 @@ pub struct HistoryEntry {
     pub showdown_log: String,
     pub summary: String,
 }
+
+/// Who a review line is about: you, them, or neither (the field, the game).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineSide {
+    You,
+    Them,
+    Neither,
+}
+
+/// One line of a review's log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReviewLine {
+    /// Where the event sits in the battle's log, for edits.
+    pub index: usize,
+    pub side: LineSide,
+    pub text: String,
+    /// Read with low confidence: shown in the check colour, with a correction.
+    pub check: bool,
+    /// The crop of the screen it was read from, when one was kept.
+    pub crop: Option<std::path::PathBuf>,
+}
+
+/// One battler's health in a snapshot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapshotRow {
+    pub name: String,
+    pub fraction: f32,
+    /// What to print: "171" for exact health, "64%" for theirs.
+    pub label: String,
+    pub fainted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReviewTurn {
+    pub turn: u16,
+    pub lines: Vec<ReviewLine>,
+    pub yours: Vec<SnapshotRow>,
+    pub theirs: Vec<SnapshotRow>,
+}
+
+/// A stored battle, ready to step through.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReviewData {
+    pub id: i64,
+    pub result: BattleResult,
+    pub doubles: bool,
+    pub opponent: String,
+    /// Each team's total health after each turn, 0 to 1.
+    pub your_curve: Vec<f32>,
+    pub their_curve: Vec<f32>,
+    pub turns: Vec<ReviewTurn>,
+    /// Edits can be undone.
+    pub can_undo: bool,
+}
+
+/// A fix from the review screen, for the owner of the store to apply.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReviewAction {
+    /// The reading was right.
+    Keep {
+        index: usize,
+    },
+    /// The line wasn't really there.
+    Remove {
+        index: usize,
+    },
+    /// The game said this instead.
+    Replace {
+        index: usize,
+        text: String,
+    },
+    Undo,
+}
+
+/// What the window asks of the rest of the app. Lives on the UI thread.
+pub trait Backend {
+    /// Stored battles, newest first.
+    fn history(&self) -> Vec<HistoryEntry>;
+    fn review(&self, id: i64) -> Option<ReviewData>;
+    /// Applies a fix and returns the battle as it now reads.
+    fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData>;
+}
