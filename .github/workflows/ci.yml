@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    # A version tag builds every OS and attaches the packages to a draft
-    # release, which is only published by hand.
+    # A version tag builds Linux and Windows and attaches the packages to a
+    # draft pre-release, which is only published by hand.
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         os: >-
-          ${{ fromJSON((inputs.macos || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-24.04","windows-latest","macos-latest"]' || '["ubuntu-24.04","windows-latest"]') }}
+          ${{ fromJSON(inputs.macos && '["ubuntu-24.04","windows-latest","macos-latest"]' || '["ubuntu-24.04","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     if: "github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.head_commit.message, 'chore: bump version')"
     steps:
@@ -109,8 +109,8 @@ jobs:
             dist/*-setup.exe
           if-no-files-found: error
 
-  # On a version tag: a draft release with every package. Publishing it is
-  # left to a person.
+  # On a version tag: a draft pre-release with the Linux and Windows
+  # packages. macOS packages start with 2.0. Publishing is left to a person.
   release:
     name: Draft release
     needs: [licences, build]
@@ -128,4 +128,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --title "Duelnote ${GITHUB_REF_NAME#v}" --generate-notes
+            --draft --prerelease --verify-tag --title "Duelnote ${GITHUB_REF_NAME#v}" --generate-notes
