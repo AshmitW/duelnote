@@ -95,6 +95,9 @@ pub struct CalcResult {
     /// Each side's Speed stat before stages, items and field effects.
     #[serde(default)]
     pub attacker_speed: u16,
+    /// The attacker's six stats, HP to Speed, before stages.
+    #[serde(default)]
+    pub attacker_stats: Vec<u16>,
     #[serde(default)]
     pub defender_speed: u16,
 }

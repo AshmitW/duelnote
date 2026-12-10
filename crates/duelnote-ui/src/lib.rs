@@ -135,6 +135,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     match open_page.as_str() {
                         "teams:recent" => view.show_recent(cx),
                         "teams:paste" => view.paste_new(window, cx),
+                        "teams:scan" => view.start_scan(cx),
                         _ => {}
                     }
                     view

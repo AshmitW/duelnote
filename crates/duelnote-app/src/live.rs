@@ -41,6 +41,7 @@ use jiff::Timestamp;
 use crate::{
     bridge::{apply_advice, live_data, live_panel, preview_data, speed_rows},
     history::last_time,
+    scan::Scan,
     teams::best_team,
 };
 
@@ -236,11 +237,16 @@ fn playing(teams: &[StoredTeam], state: &BattleState) -> Option<(i64, Vec<TeamMe
 
 /// Starts watching. Updates arrive on the returned channel until the window
 /// drops it.
-pub fn start(paths: Paths, status: Status, picks: Receiver<Pick>) -> Receiver<LiveUpdate> {
+pub fn start(
+    paths: Paths,
+    status: Status,
+    picks: Receiver<Pick>,
+    scan: Scan,
+) -> Receiver<LiveUpdate> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("duelnote-watch".into())
-        .spawn(move || run(paths, tx, status, picks))
+        .spawn(move || run(paths, tx, status, picks, scan))
         .expect("watcher thread");
     rx
 }
@@ -333,7 +339,7 @@ fn open_source(
     }
 }
 
-fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pick>) {
+fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pick>, scan: Scan) {
     let tell = |ok: bool, text: String| {
         eprintln!("watch: {text}");
         if let Ok(mut s) = status.lock() {
@@ -463,6 +469,9 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                 }
             }
             let image = Image::new(frame.width, frame.height, frame.rgb.to_vec());
+            if frames.is_multiple_of(SCAN_EVERY) && scan.lock().is_ok_and(|s| s.active) {
+                scan_frame(&mut pipeline, &image, calc.as_ref(), &scan);
+            }
             let outputs = match pipeline.frame(frame.time, &image) {
                 Ok(o) => o,
                 Err(e) => {
@@ -622,6 +631,33 @@ fn met_before(store: &Store, trainer: &str) -> Option<LastTimeData> {
         Timestamp::now(),
         &jiff::tz::TimeZone::system(),
     )
+}
+
+/// While scanning, a summary page is read about this often (in frames).
+const SCAN_EVERY: u64 = 8;
+
+/// Reads a team member's summary page into the scan.
+fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan: &Scan) {
+    let Some(c) = calc else { return };
+    let Ok(Some((Some(species), page))) = pipeline.scan_frame(image, &c.book.species()) else {
+        return;
+    };
+    let stats = match &page {
+        duelnote_battle::scan::Page::Stats(p) => Some(p.clone()),
+        _ => None,
+    };
+    let at = match scan.lock() {
+        Ok(mut s) => s.add(&species, page),
+        Err(_) => return,
+    };
+    if let Some(p) = stats
+        && let Ok(sps) =
+            duelnote_infer::spread::stat_points(&species, p.nature.as_deref(), &p.stats, &c.calc)
+        && let Ok(mut s) = scan.lock()
+        && let Some(m) = s.members.get_mut(at)
+    {
+        m.sps = Some(sps);
+    }
 }
 
 /// A panel for each of your battlers on the field, by slot.

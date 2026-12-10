@@ -201,6 +201,15 @@ pub trait Backend {
         let _ = action;
         self.settings()
     }
+    /// Starts or stops reading your team from the game's summary screens.
+    fn scan(&self, on: bool) -> ScanData {
+        let _ = on;
+        ScanData::default()
+    }
+    /// Scan from game as it stands.
+    fn scan_state(&self) -> ScanData {
+        ScanData::default()
+    }
     /// A stored battle as turns to practise, when its team is known.
     fn practice(&self, id: i64) -> Option<PracticeData> {
         let _ = id;
@@ -640,4 +649,23 @@ pub struct PracticeData {
     pub opponent: String,
     pub doubles: bool,
     pub turns: Vec<PracticeTurn>,
+}
+
+/// A member read by Scan from game so far.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScanMember {
+    pub species: String,
+    pub stats: bool,
+    pub moves: bool,
+}
+
+/// Scan from game, as it stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScanData {
+    pub active: bool,
+    pub members: Vec<ScanMember>,
+    /// "3 of 6. Jolly, 32 Atk / 32 Spe read for Basculegion".
+    pub note: String,
+    /// The team as a paste, once anything has been read.
+    pub paste: String,
 }

@@ -24,14 +24,15 @@ use duelnote_data::{
 use duelnote_infer::SetBook;
 use duelnote_ui::model::{
     Backend, HistoryEntry, LiveUpdate, PasteCheck, PracticeData, ReviewAction, ReviewData,
-    SettingAction, SettingsData, SourceKind, StatsData, StatsFilter, TeamAction, TeamsData,
-    WaitingData, WindowChoice,
+    ScanData, SettingAction, SettingsData, SourceKind, StatsData, StatsFilter, TeamAction,
+    TeamsData, WaitingData, WindowChoice,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::{
     bridge::{better_moves, calc_moments, history_entry, review_data},
     live::{Paths, Pick, Status, flag, keys, pack_source, skip},
+    scan::Scan,
     teams::{Played, default_name, members, teams_data},
 };
 
@@ -57,6 +58,8 @@ pub struct StoreBackend {
     /// The calculator and sets for replay steps, loaded on first use.
     calc: RefCell<Option<Option<Engine>>>,
     status: Status,
+    /// Scan from game, shared with the watcher.
+    scan: Scan,
     /// Hands preview picks to the watcher.
     picks: RefCell<Option<mpsc::Sender<Pick>>>,
     jobs: Arc<Mutex<Jobs>>,
@@ -73,6 +76,7 @@ impl StoreBackend {
             calc: RefCell::new(None),
             status: Status::default(),
             picks: RefCell::new(None),
+            scan: Scan::default(),
             jobs: Arc::default(),
             path: None,
             crops,
@@ -225,6 +229,7 @@ impl Backend for StoreBackend {
             Paths::find(self.path.clone()),
             self.status.clone(),
             received,
+            self.scan.clone(),
         ))
     }
 
@@ -527,6 +532,21 @@ impl Backend for StoreBackend {
             _ => {}
         }
         self.settings()
+    }
+
+    fn scan(&self, on: bool) -> ScanData {
+        let Ok(mut s) = self.scan.lock() else {
+            return ScanData::default();
+        };
+        if on && !s.active {
+            *s = crate::scan::ScanState::default();
+        }
+        s.active = on;
+        s.data()
+    }
+
+    fn scan_state(&self) -> ScanData {
+        self.scan.lock().map(|s| s.data()).unwrap_or_default()
     }
 
     fn practice(&self, id: i64) -> Option<PracticeData> {

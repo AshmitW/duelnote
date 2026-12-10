@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::{
     components::*,
-    model::{Backend, PasteCheck, TeamAction, TeamCardData, TeamRef, TeamsData},
+    model::{Backend, PasteCheck, ScanData, TeamAction, TeamCardData, TeamRef, TeamsData},
     theme::{color, layout, layout::Breakpoint, radius, space, text},
 };
 
@@ -39,6 +39,9 @@ pub struct TeamsView {
     search: Entity<InputState>,
     selected: Option<TeamRef>,
     editor: Option<Editor>,
+    /// Scan from game, while it runs.
+    scan: Option<ScanData>,
+    scan_poll: Option<Task<()>>,
     confirm_delete: Option<i64>,
     error: Option<String>,
     _subscription: Subscription,
@@ -61,6 +64,8 @@ impl TeamsView {
             search,
             selected: None,
             editor: None,
+            scan: None,
+            scan_poll: None,
             confirm_delete: None,
             error: None,
             _subscription,
@@ -104,13 +109,25 @@ impl TeamsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (id, name, paste, doubles) = match team {
+        self.open_editor_with(team, None, window, cx);
+    }
+
+    /// Opens the editor, with `paste` in place of the team's own when given.
+    fn open_editor_with(
+        &mut self,
+        team: Option<&TeamCardData>,
+        paste: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, name, own_paste, doubles) = match team {
             Some(t) => match t.team {
                 TeamRef::Saved(id) => (Some(id), t.name.clone(), t.paste.clone(), t.doubles),
                 TeamRef::Unsaved(_) => (None, String::new(), t.paste.clone(), t.doubles),
             },
             None => (None, String::new(), String::new(), false),
         };
+        let paste = paste.unwrap_or(own_paste);
         let name_state = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder("Name (optional)");
             s.set_value(name, window, cx);
@@ -246,6 +263,13 @@ impl TeamsView {
                     self.filter,
                 )
                 .on_select(move |i, w, cx| filter(&i, w, cx)),
+            )
+            .child(
+                Button::new("scan-team", "Scan from game")
+                    .compact()
+                    .on_click(
+                        cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.start_scan(cx)),
+                    ),
             )
             .child(
                 Button::new("paste-team", "Paste a team")
@@ -581,7 +605,122 @@ impl TeamsView {
             .into_any_element()
     }
 
+    pub fn start_scan(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.editor = None;
+        self.scan = Some(self.backend.scan(true));
+        self.scan_poll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(700))
+                    .await;
+                let going = this
+                    .update(cx, |this, cx| {
+                        if this.scan.is_none() {
+                            return false;
+                        }
+                        this.scan = Some(this.backend.scan_state());
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !going {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    fn stop_scan(&mut self, cx: &mut Context<Self>) {
+        self.backend.scan(false);
+        self.scan = None;
+        self.scan_poll = None;
+        cx.notify();
+    }
+
+    fn scan_panel(&self, d: &ScanData, cx: &mut Context<Self>) -> AnyElement {
+        let cancel = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.stop_scan(cx));
+        let paste = d.paste.clone();
+        let save = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+            this.stop_scan(cx);
+            this.open_editor_with(None, Some(paste.clone()), window, cx);
+        });
+        let tick = |done: bool, label: &str| {
+            div()
+                .type_style(
+                    text::PILL,
+                    text::REGULAR,
+                    if done { color::HP_OK } else { color::SOFT },
+                )
+                .child(if done {
+                    format!("{label} ✓")
+                } else {
+                    format!("{label}…")
+                })
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
+            .p(space::S9)
+            .rounded(radius::SIDE_CARD)
+            .bg(color::VEIL)
+            .child(
+                div()
+                    .type_style(px(22.), text::STRONG, color::TEXT)
+                    .child("Scan from game"),
+            )
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child("Open your team in the game and show each member's Stats, then its Moves & More. Duelnote reads them as you go."),
+            )
+            .children(d.members.iter().map(|m| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space::S5)
+                    .px(space::S4)
+                    .py(space::S3)
+                    .child(MemberChip::new(Some(m.species.clone())))
+                    .child(
+                        div()
+                            .flex_1()
+                            .type_style(text::SECONDARY, text::STRONG, color::TEXT)
+                            .child(m.species.clone()),
+                    )
+                    .child(tick(m.stats, "Stats"))
+                    .child(tick(m.moves, "Moves"))
+            }))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child(d.note.clone()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(space::S3)
+                    .child(Button::new("scan-cancel", "Cancel").compact().on_click(cancel))
+                    .when(!d.members.is_empty(), |el| {
+                        el.child(
+                            Button::new("scan-save", "Save team")
+                                .primary()
+                                .compact()
+                                .on_click(save),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
     fn side_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some(d) = &self.scan {
+            return Some(self.scan_panel(d, cx));
+        }
         if let Some(e) = &self.editor {
             return Some(self.editor_panel(e, cx));
         }

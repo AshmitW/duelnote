@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use duelnote_battle::scan::{Line, Page, read_page};
 use duelnote_battle::{
     event::{Event, Format, Side},
     fixes::WordFixes,
@@ -348,6 +349,58 @@ impl Pipeline {
                 }
             })
             .collect()
+    }
+
+    /// Reads a team member's summary page: which page it is, and the member
+    /// it's for. `species` are the names to look for; when several show (the
+    /// member list), the one on the brightest, greenest box is the one chosen.
+    pub fn scan_frame(
+        &mut self,
+        image: &Image,
+        species: &[String],
+    ) -> Result<Option<(Option<String>, Page)>, String> {
+        let read = self.reader.read_all(image).map_err(|e| e.to_string())?;
+        let lines: Vec<Line> = read
+            .iter()
+            .map(|(r, reading)| Line {
+                x: r.x,
+                y: r.y,
+                width: r.width,
+                height: r.height,
+                text: reading.text.clone(),
+            })
+            .collect();
+        let Some(page) = read_page(&lines) else {
+            return Ok(None);
+        };
+        let named: Vec<(&Line, &String)> = lines
+            .iter()
+            .filter_map(|l| {
+                species
+                    .iter()
+                    .find(|s| duelnote_battle::names::similarity(&l.text, s) >= 0.9)
+                    .map(|s| (l, s))
+            })
+            .collect();
+        // Behind a chosen member's name the box is lit: green well above blue.
+        let lit = |l: &Line| {
+            let (mut sum, mut n) = (0i64, 0i64);
+            for y in (l.y..l.y + l.height).step_by(4) {
+                for x in (l.x..l.x + l.width).step_by(4) {
+                    if x < image.width && y < image.height {
+                        let [r, g, b] = image.pixel(x, y);
+                        sum += i64::from(g) + i64::from(r) / 2 - i64::from(b);
+                        n += 1;
+                    }
+                }
+            }
+            sum / n.max(1)
+        };
+        let member = named
+            .iter()
+            .max_by_key(|(l, _)| lit(l))
+            .map(|(_, s)| (*s).clone());
+        Ok(Some((member, page)))
     }
 
     /// The user named a preview slot. Returns the slot's picture as a PNG, to

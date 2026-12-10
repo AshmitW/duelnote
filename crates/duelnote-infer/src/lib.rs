@@ -10,6 +10,7 @@
 pub mod advisor;
 pub mod panel;
 pub mod speed;
+pub mod spread;
 pub mod usage;
 
 use std::collections::BTreeMap;
@@ -116,6 +117,14 @@ impl SetBook {
 
     pub fn species_count(&self) -> usize {
         self.sets.len()
+    }
+
+    /// Every species with sets, by its display name.
+    pub fn species(&self) -> Vec<String> {
+        self.sets
+            .values()
+            .filter_map(|l| l.first().map(|s| s.species.clone()))
+            .collect()
     }
 
     /// Candidate sets for a species, by its shown or icon name.

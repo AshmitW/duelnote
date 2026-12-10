@@ -4,6 +4,7 @@ mod backend;
 mod bridge;
 mod history;
 mod live;
+mod scan;
 mod stats;
 mod teams;
 

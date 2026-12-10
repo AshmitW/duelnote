@@ -217,6 +217,24 @@ impl ScreenReader {
     }
 
     /// Reads a region, reusing the last reading when its pixels look the same.
+    /// Every line of text on the frame, with where it is, for screens read
+    /// without a layout (such as a team member's summary).
+    pub fn read_all(
+        &mut self,
+        image: &Image,
+    ) -> Result<Vec<(crate::image::PixelRect, Reading)>, ScreenError> {
+        let mut boxes = self.detector.detect(image, 0.5)?;
+        boxes.sort_by_key(|b| (b.rect.y, b.rect.x));
+        let mut lines = Vec::new();
+        for b in boxes {
+            let reading = self.engine.read_line(&image.crop(b.rect))?;
+            if reading.confidence >= MIN_CONFIDENCE && !reading.text.trim().is_empty() {
+                lines.push((b.rect, reading));
+            }
+        }
+        Ok(lines)
+    }
+
     /// Reads one named region of the profile as a line of text.
     pub fn read_named(&mut self, image: &Image, name: &str) -> Result<Reading, ScreenError> {
         self.read_region(image, name)

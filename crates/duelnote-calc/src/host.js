@@ -64,6 +64,7 @@
       ko: ko,
       desc: desc,
       attackerSpeed: attacker.rawStats.spe,
+      attackerStats: ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map((k) => attacker.rawStats[k]),
       defenderSpeed: defender.rawStats.spe,
     });
   };
