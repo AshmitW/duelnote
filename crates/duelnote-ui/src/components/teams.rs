@@ -471,6 +471,10 @@ pub struct NoticeCard {
     title: SharedString,
     line: SharedString,
     action: Option<AnyElement>,
+    detail: Vec<(SharedString, SharedString)>,
+    note: Option<SharedString>,
+    /// Outlined in the knock-out colour instead of the check colour.
+    ko: bool,
 }
 
 impl NoticeCard {
@@ -479,7 +483,27 @@ impl NoticeCard {
             title: title.into(),
             line: line.into(),
             action: None,
+            detail: Vec::new(),
+            note: None,
+            ko: false,
         }
+    }
+
+    /// Label and value rows under the line.
+    pub fn detail(mut self, rows: Vec<(SharedString, SharedString)>) -> Self {
+        self.detail = rows;
+        self
+    }
+
+    /// A small note beside the title.
+    pub fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    pub fn ko(mut self) -> Self {
+        self.ko = true;
+        self
     }
 
     pub fn action(mut self, button: impl IntoElement) -> Self {
@@ -490,6 +514,12 @@ impl NoticeCard {
 
 impl RenderOnce for NoticeCard {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let (wash, edge) = if self.ko {
+            (color::KO_WASH, color::KO_EDGE)
+        } else {
+            (color::CHECK_WASH, color::CHECK_EDGE)
+        };
+        let ko = self.ko;
         div()
             .flex()
             .items_center()
@@ -497,9 +527,9 @@ impl RenderOnce for NoticeCard {
             .px(space::S9)
             .py(space::S7)
             .rounded(radius::OPTION)
-            .bg(color::CHECK_WASH)
+            .bg(wash)
             .border_1()
-            .border_color(color::CHECK_EDGE)
+            .border_color(edge)
             .child(
                 div()
                     .flex_1()
@@ -509,14 +539,46 @@ impl RenderOnce for NoticeCard {
                     .gap(space::S1)
                     .child(
                         div()
-                            .type_style(text::LABEL, text::STRONG, color::TEXT)
-                            .child(self.title),
+                            .flex()
+                            .items_baseline()
+                            .justify_between()
+                            .gap(space::S5)
+                            .child(
+                                div()
+                                    .type_style(text::LABEL, text::STRONG, color::TEXT)
+                                    .child(self.title),
+                            )
+                            .children(self.note.map(|n| {
+                                div()
+                                    .type_style(text::PILL, text::REGULAR, color::SOFT)
+                                    .child(n)
+                            })),
                     )
                     .child(
                         div()
                             .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                             .child(self.line),
-                    ),
+                    )
+                    .children(self.detail.into_iter().enumerate().map(move |(i, (k, v))| {
+                        div()
+                            .flex()
+                            .gap(space::S5)
+                            .child(
+                                div()
+                                    .w(px(64.))
+                                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                                    .child(k),
+                            )
+                            .child(
+                                div()
+                                    .type_style(
+                                        text::CAPTION,
+                                        text::STRONG,
+                                        if ko && i > 0 { color::KO } else { color::TEXT },
+                                    )
+                                    .child(v),
+                            )
+                    })),
             )
             .children(self.action)
     }

@@ -118,6 +118,8 @@ pub struct ReviewTurn {
     pub theirs: Vec<SnapshotRow>,
     /// The calc for the move you used this turn, when your team is known.
     pub calc: Option<CalcMoment>,
+    /// A move that would have done better, when there was one.
+    pub better: Option<BetterMove>,
 }
 
 /// What the calc said about a move you used, next to what happened.
@@ -602,4 +604,13 @@ pub struct StatsData {
     pub most_damaging: Vec<DamageRow>,
     /// The current regulation's name, for the filter: "Reg M-C".
     pub regulation: Option<String>,
+}
+
+/// A move that would have done better on a turn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BetterMove {
+    pub used: String,
+    pub better: String,
+    /// "Kowtow Cleave would have knocked out Armarouge 94% of the time."
+    pub why: String,
 }

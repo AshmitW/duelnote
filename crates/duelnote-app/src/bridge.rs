@@ -20,10 +20,10 @@ use duelnote_infer::{
 };
 use duelnote_pipeline::PreviewSlot;
 use duelnote_ui::model::{
-    BattleResult, BattlerData, BenchData, CalcMoment, HealthData, HistoryEntry, KnownData,
-    LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PreviewData, PreviewSlotData,
-    ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow, SpeedRow, TagTone, TargetData,
-    ThreatData,
+    BattleResult, BattlerData, BenchData, BetterMove, CalcMoment, HealthData, HistoryEntry,
+    KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PreviewData,
+    PreviewSlotData, ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow, SpeedRow, TagTone,
+    TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -120,6 +120,7 @@ pub fn review_data(
     crop: impl Fn(usize) -> Option<PathBuf>,
     can_undo: bool,
     moments: &[Option<CalcMoment>],
+    better: &[Option<BetterMove>],
 ) -> ReviewData {
     let steps = steps(events);
     let checks = checks(events);
@@ -141,6 +142,7 @@ pub fn review_data(
         .enumerate()
         .map(|(n, s)| ReviewTurn {
             calc: moments.get(n).cloned().flatten(),
+            better: better.get(n).cloned().flatten(),
             turn: s.turn,
             lines: s
                 .events
@@ -387,6 +389,90 @@ fn known(state: &BattleState, book: Option<&SetBook>) -> Option<KnownData> {
         name: display_name(&m.name),
         lines,
     })
+}
+
+/// A knock-out at least this likely counts as one a move "would have" made.
+const LIKELY_KO: f32 = 0.5;
+/// The move used counts as missing it below this chance.
+const UNLIKELY_KO: f32 = 0.25;
+
+/// For each replay step, a move of yours that would have done better than
+/// the one used: one likely to knock out a target the used move wouldn't, or
+/// Protect on a turn your battler fainted.
+pub fn better_moves(
+    events: &[Event],
+    team: &[TeamMember],
+    book: &SetBook,
+    calc: &Calculator,
+) -> Vec<Option<BetterMove>> {
+    steps(events)
+        .iter()
+        .map(|step| {
+            let used = step.events.clone().find_map(|i| match &events[i].kind {
+                EventKind::Message(Message::UsedMove { mon, name }) if mon.side == Side::Own => {
+                    Some((mon.name.clone(), name.clone()))
+                }
+                _ => None,
+            })?;
+            let own = &step.before.own;
+            let slot = own
+                .active
+                .iter()
+                .position(|a| a.is_some_and(|i| names::same_mon(&used.0, &own.team[i].name)))?;
+            let p = panel(&step.before, team, book, calc, slot).ok()?;
+            let chosen = p
+                .options
+                .iter()
+                .find(|o| names::similarity(&o.name, &used.1) >= 0.85)?;
+            let best_ko = |o: &duelnote_infer::panel::MoveOption| {
+                o.targets
+                    .iter()
+                    .max_by(|a, b| a.ko_chance.total_cmp(&b.ko_chance))
+                    .cloned()
+            };
+            let chosen_ko = best_ko(chosen).map_or(0., |t| t.ko_chance);
+            let alternative = p
+                .options
+                .iter()
+                .filter(|o| o.name != chosen.name)
+                .filter_map(|o| best_ko(o).map(|t| (o, t)))
+                .max_by(|a, b| a.1.ko_chance.total_cmp(&b.1.ko_chance));
+            if let Some((o, t)) = alternative
+                && t.ko_chance >= LIKELY_KO
+                && chosen_ko < UNLIKELY_KO
+            {
+                return Some(BetterMove {
+                    used: chosen.name.clone(),
+                    better: o.name.clone(),
+                    why: format!(
+                        "{} would have knocked out {} {:.0}% of the time.",
+                        o.name,
+                        display_name(&t.target),
+                        t.ko_chance * 100.
+                    ),
+                });
+            }
+            // Fainted on a turn it could have protected itself.
+            let fainted = step.events.clone().any(|i| {
+                matches!(&events[i].kind, EventKind::Message(Message::Fainted { mon })
+                    if mon.side == Side::Own && names::same_mon(&mon.name, &used.0))
+            });
+            let protect = p.options.iter().find(|o| {
+                ["Protect", "Detect"]
+                    .iter()
+                    .any(|m| names::similarity(&o.name, m) >= 0.85)
+            })?;
+            (fainted && protect.name != chosen.name).then(|| BetterMove {
+                used: chosen.name.clone(),
+                better: protect.name.clone(),
+                why: format!(
+                    "{} fainted this turn; {} would have kept it in.",
+                    display_name(&used.0),
+                    protect.name
+                ),
+            })
+        })
+        .collect()
 }
 
 /// For each replay step, the calc for the first move you used in it,
@@ -784,6 +870,37 @@ mod tests {
     }
 
     #[test]
+    fn a_better_move_is_found_when_one_knocks_out() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let book = SetBook::from_published("var SETDEX_CHAMPIONS = {};").unwrap();
+        let team = duelnote_battle::team::parse_team(
+            "Garchomp @ Life Orb\nLevel: 50\nSPs: 32 Atk / 32 Spe\nJolly Nature\n- Earthquake\n- Iron Head",
+        )
+        .unwrap();
+        let events = vec![
+            ev(0, "Rin sent out Raichu!", 1.),
+            ev(0, "Go! Garchomp!", 1.),
+            ev(1, "turn", 1.),
+            ev(1, "Garchomp used Iron Head!", 1.),
+            ev(2, "turn", 1.),
+            ev(2, "Garchomp used Earthquake!", 1.),
+        ];
+        let better = better_moves(&events, &team, &book, &calc);
+        let b = better[1].as_ref().expect("Earthquake was the better move");
+        assert_eq!(
+            (b.used.as_str(), b.better.as_str()),
+            ("Iron Head", "Earthquake")
+        );
+        assert!(b.why.contains("Raichu"), "{}", b.why);
+        assert!(better[2].is_none(), "Earthquake was the right call");
+    }
+
+    #[test]
     fn preview_slots_are_named_or_asked_about() {
         use duelnote_vision::IconMatch;
         let m = |name: &str, score| IconMatch {
@@ -882,7 +999,7 @@ mod tests {
     #[test]
     fn review_steps_carry_lines_curves_and_checks() {
         let (summary, events) = stored();
-        let data = review_data(&summary, &events, |_| None, false, &[]);
+        let data = review_data(&summary, &events, |_| None, false, &[], &[]);
         assert_eq!(
             data.turns.iter().map(|t| t.turn).collect::<Vec<_>>(),
             [0, 1]
@@ -897,7 +1014,7 @@ mod tests {
     #[test]
     fn preview_names_are_capitalised() {
         let (summary, events) = stored();
-        let data = review_data(&summary, &events, |_| None, false, &[]);
+        let data = review_data(&summary, &events, |_| None, false, &[], &[]);
         assert!(data.turns.iter().all(|t| {
             t.theirs
                 .iter()

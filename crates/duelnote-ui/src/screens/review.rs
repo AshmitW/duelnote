@@ -327,6 +327,47 @@ fn snapshot(side: Side, title: String, rows: &[SnapshotRow]) -> SideSnapshot {
     })
 }
 
+/// "A better move?": what would have done better on this turn, with a way to
+/// the next turn that had one.
+fn better_card(
+    b: &crate::model::BetterMove,
+    data: &ReviewData,
+    at: usize,
+    cx: &mut Context<ReviewView>,
+) -> AnyElement {
+    let flagged: Vec<usize> = data
+        .turns
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.better.is_some())
+        .map(|(i, _)| i)
+        .collect();
+    let next = flagged
+        .iter()
+        .copied()
+        .find(|&i| i > at)
+        .or_else(|| flagged.first().copied().filter(|&i| i != at));
+    let note = format!(
+        "{} {} in this battle",
+        flagged.len(),
+        if flagged.len() == 1 { "turn" } else { "turns" }
+    );
+    let jump = cx.listener(move |this: &mut ReviewView, _: &ClickEvent, _, cx| {
+        if let Some(i) = next {
+            this.go(i, cx);
+        }
+    });
+    NoticeCard::new("A better move?", b.why.clone())
+        .detail(vec![
+            ("You used".into(), b.used.clone().into()),
+            ("Better".into(), b.better.clone().into()),
+        ])
+        .note(note)
+        .ko()
+        .action(Button::new("better-next", "Next").compact().on_click(jump))
+        .into_any_element()
+}
+
 fn spine_item(line: &ReviewLine, selected: bool) -> SpineItem {
     let side = match line.side {
         LineSide::You => Some(Side::You),
@@ -376,14 +417,20 @@ impl ReviewView {
                     .verdict(c.verdict.clone())
                     .best(c.knocked_out)
                     .summary(true)
-            }));
+            }))
+            .children(turn.better.as_ref().map(|b| better_card(b, data, at, cx)));
 
         let mut items = Vec::new();
         for (i, t) in data.turns.iter().enumerate().skip(at).take(2) {
+            let flag = if t.better.is_some() {
+                " · better move"
+            } else {
+                ""
+            };
             items.push(SpineItem::Turn(if t.turn == 0 {
                 "Start".into()
             } else {
-                format!("Turn {}", t.turn).into()
+                format!("Turn {}{flag}", t.turn).into()
             }));
             for line in &t.lines {
                 let selected = i == at && current.is_some_and(|c| c.index == line.index);

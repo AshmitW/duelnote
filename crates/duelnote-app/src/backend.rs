@@ -30,7 +30,7 @@ use duelnote_ui::model::{
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::{
-    bridge::{calc_moments, history_entry, review_data},
+    bridge::{better_moves, calc_moments, history_entry, review_data},
     live::{Paths, Pick, Status, flag, keys, pack_source, skip},
     teams::{Played, default_name, members, teams_data},
 };
@@ -262,9 +262,12 @@ impl Backend for StoreBackend {
                 team,
             )
         };
-        let moments = match (team, self.calculator()) {
-            (Some(team), Some(c)) => calc_moments(&events, &team, &c.1, &c.0),
-            _ => Vec::new(),
+        let (moments, better) = match (team, self.calculator()) {
+            (Some(team), Some(c)) => (
+                calc_moments(&events, &team, &c.1, &c.0),
+                better_moves(&events, &team, &c.1, &c.0),
+            ),
+            _ => (Vec::new(), Vec::new()),
         };
         Some(review_data(
             &summary,
@@ -272,6 +275,7 @@ impl Backend for StoreBackend {
             |seq| self.crop_file(id, seq),
             can_undo,
             &moments,
+            &better,
         ))
     }
 
