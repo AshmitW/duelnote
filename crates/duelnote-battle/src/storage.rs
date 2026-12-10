@@ -519,11 +519,11 @@ mod tests {
             ..all.clone()
         };
         assert_eq!(store.find(&latias).unwrap().len(), 2);
-        let marmidas = Filter {
-            text: Some("marmi".into()),
+        let teo = Filter {
+            text: Some("teo".into()),
             ..all.clone()
         };
-        assert_eq!(store.find(&marmidas).unwrap().len(), 1);
+        assert_eq!(store.find(&teo).unwrap().len(), 1);
         let garchomp = Filter {
             species: Some("Garchomp".into()),
             ..all

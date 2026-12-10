@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn majority_wins_and_ends_when_the_message_goes() {
         let mut v = MessageVoter::new();
-        assert_eq!(v.push(ms(0), Some(&r("みなと sent out Tatsugiri!"))), None);
+        assert_eq!(v.push(ms(0), Some(&r("みな sent out Tatsugiri!"))), None);
         assert_eq!(
             v.push(ms(125), Some(&r("みなと sent out Tatsugiri!"))),
             None
