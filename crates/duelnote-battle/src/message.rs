@@ -20,6 +20,16 @@ pub struct Mon {
 }
 
 impl Message {
+    /// The trainer the message names, if any.
+    pub fn trainer(&self) -> Option<&str> {
+        match self {
+            Message::SentOut { trainer, .. } => trainer.as_deref(),
+            Message::MegaReacting { trainer, .. } => Some(trainer),
+            Message::Won { opponent } | Message::Lost { opponent } => Some(opponent),
+            _ => None,
+        }
+    }
+
     /// Whose side the message is about, when it names one.
     pub fn side(&self) -> Option<Side> {
         use Message::*;

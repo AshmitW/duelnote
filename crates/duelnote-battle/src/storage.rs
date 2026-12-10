@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -145,6 +145,15 @@ impl Store {
                     PRIMARY KEY (battle_id, seq)
                 );
                 CREATE INDEX crops_saved ON crops(saved_at);",
+            )?;
+        }
+        if version < 3 {
+            self.db.execute_batch(
+                "CREATE TABLE word_fixes (
+                    read TEXT PRIMARY KEY,
+                    fixed TEXT NOT NULL,
+                    made_at INTEGER NOT NULL
+                );",
             )?;
         }
         self.db
@@ -371,6 +380,31 @@ impl Store {
     /// Deletes every crop, when the user turns crops off.
     pub fn clear_crops(&mut self) -> Result<usize, StoreError> {
         Ok(self.db.execute("DELETE FROM crops", [])?)
+    }
+
+    /// Remembers a misread trainer name in a reading the user fixed.
+    pub fn learn_fix(
+        &mut self,
+        read: &str,
+        fixed: &str,
+        made_at: i64,
+    ) -> Result<usize, StoreError> {
+        let pairs = crate::fixes::name_pairs(read, fixed);
+        for (from, to) in &pairs {
+            self.db.execute(
+                "INSERT OR REPLACE INTO word_fixes (read, fixed, made_at) VALUES (?1, ?2, ?3)",
+                params![from, to, made_at],
+            )?;
+        }
+        Ok(pairs.len())
+    }
+
+    pub fn word_fixes(&self) -> Result<crate::fixes::WordFixes, StoreError> {
+        let mut query = self.db.prepare("SELECT read, fixed FROM word_fixes")?;
+        let pairs = query
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        Ok(crate::fixes::WordFixes::new(pairs))
     }
 }
 

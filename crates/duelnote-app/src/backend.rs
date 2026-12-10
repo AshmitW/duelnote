@@ -124,6 +124,11 @@ impl Backend for StoreBackend {
                 ReviewAction::Remove { index } => Some(Edit::Remove { at: index }),
                 ReviewAction::Replace { index, text } => {
                     let mut event = events.get(index)?.clone();
+                    if let Some(read) = &event.raw
+                        && let Err(e) = store.learn_fix(read, &text, now_ms())
+                    {
+                        eprintln!("couldn't remember the fix: {e}");
+                    }
                     event.kind = EventKind::Message(parse(&text));
                     event.raw = Some(text);
                     event.confidence = 1.;
@@ -213,5 +218,7 @@ mod tests {
         assert_eq!(checks(&data), 2);
         assert!(!data.can_undo);
         assert_eq!(backend.history()[0].to_check, 2);
+        // A changed move is not a misread name: nothing is learned from it.
+        assert!(backend.store.borrow().word_fixes().unwrap().is_empty());
     }
 }

@@ -2,6 +2,7 @@
 
 pub mod event;
 pub mod export;
+pub mod fixes;
 pub mod message;
 pub mod names;
 pub mod replay;
