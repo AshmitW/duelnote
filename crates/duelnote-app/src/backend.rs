@@ -500,12 +500,16 @@ impl Backend for StoreBackend {
     fn probe(&self, kind: SourceKind) -> (bool, String) {
         match kind {
             SourceKind::Phone => {
-                let out = std::process::Command::new("adb").arg("devices").output();
-                let Ok(out) = out else {
+                let Some(adb) = duelnote_capture::find_adb() else {
                     return (
                         false,
-                        "adb isn't installed: get Google's platform-tools".into(),
+                        "adb wasn't found: install Google's platform-tools".into(),
                     );
+                };
+                let mut cmd = std::process::Command::new(adb);
+                duelnote_capture::quiet(&mut cmd);
+                let Ok(out) = cmd.arg("devices").output() else {
+                    return (false, "adb wouldn't start".into());
                 };
                 let found = String::from_utf8_lossy(&out.stdout)
                     .lines()
