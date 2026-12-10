@@ -19,6 +19,33 @@ pub struct Mon {
     pub name: String,
 }
 
+impl Message {
+    /// Whose side the message is about, when it names one.
+    pub fn side(&self) -> Option<Side> {
+        use Message::*;
+        match self {
+            SentOut { side, .. } | Withdrew { side, .. } | Tailwind { side, .. } => Some(*side),
+            UsedMove { mon, .. }
+            | Fainted { mon, .. }
+            | StatChange { mon, .. }
+            | MegaReacting { mon, .. }
+            | MegaEvolved { mon, .. }
+            | Recoil { mon, .. }
+            | Flinched { mon, .. }
+            | Protected { mon, .. }
+            | LostHp { mon, .. }
+            | EnergyDrained { mon, .. }
+            | StatusInflicted { mon, .. }
+            | TrickRoom { mon, .. }
+            | ItemUsed { mon, .. } => Some(mon.side),
+            Effective { target, .. } | CriticalHit { target, .. } => {
+                target.as_ref().map(|m| m.side)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Effectiveness {
     Super,
