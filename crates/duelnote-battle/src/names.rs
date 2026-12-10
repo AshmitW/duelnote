@@ -62,13 +62,30 @@ fn mon_similarity(read: &str, known: &str) -> f32 {
 /// The known name a read one most likely means, if any is close enough.
 /// Picking the closest keeps Latios and Latias apart.
 pub fn closest<'a>(read: &str, known: impl IntoIterator<Item = &'a str>) -> Option<usize> {
-    known
-        .into_iter()
+    let known: Vec<&str> = known.into_iter().collect();
+    let best = known
+        .iter()
         .enumerate()
         .map(|(i, k)| (i, mon_similarity(read, k)))
         .filter(|&(_, s)| s >= 0.75)
         .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+        .map(|(i, _)| i);
+    // A name clipped as its box slid in ("hold" for "Maushold"): accept it
+    // when exactly one known name contains it.
+    best.or_else(|| {
+        let read = normalize(read);
+        if read.chars().count() < 4 {
+            return None;
+        }
+        let mut hits = known
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| normalize(k).contains(&read));
+        match (hits.next(), hits.next()) {
+            (Some((i, _)), None) => Some(i),
+            _ => None,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -83,6 +100,8 @@ mod tests {
         assert_eq!(closest("Latios", ["Latias", "Latios"]), Some(1));
         assert_eq!(closest("Latlas", ["Latias", "Latios"]), Some(0));
         assert_eq!(closest("Garchomp", ["Latias", "Latios"]), None);
+        assert_eq!(closest("hold", ["Pawmot", "Maushold"]), Some(1));
+        assert_eq!(closest("ti", ["Latias", "Latios"]), None);
         assert!(!same_mon("Raichu", "Rillaboom"));
     }
 }

@@ -129,6 +129,10 @@ impl Tracker {
             }
             Observation::Message { text, confidence } => {
                 let parsed = message::parse(&text);
+                // Unrecognised one-word readings are scenery, not messages.
+                if matches!(parsed, Message::Unknown(_)) && text.split_whitespace().count() < 2 {
+                    return out;
+                }
                 if !self.active {
                     // Footage that starts mid-battle: begin on the first message.
                     if matches!(parsed, Message::Unknown(_)) {

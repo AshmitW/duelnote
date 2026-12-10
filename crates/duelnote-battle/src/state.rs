@@ -59,14 +59,22 @@ impl SideState {
             .or_else(|| names::closest(name, self.team.iter().map(|m| m.name.as_str())))
     }
 
-    fn send_out(&mut self, name: &str, slots: u8) {
-        let i = self.find_or_add(name);
+    /// A battler seen in battle: its shown name replaces a preview icon name.
+    fn reveal(&mut self, name: &str) -> usize {
+        let i = self.find(name).unwrap_or_else(|| self.find_or_add(name));
         let mon = &mut self.team[i];
         mon.seen = true;
-        // A battler sent out replaces its preview icon name.
-        if mon.name.contains('-') || mon.name.chars().all(|c| !c.is_uppercase()) {
+        let icon_name = mon.name.contains('-') || mon.name.chars().all(|c| !c.is_uppercase());
+        let species = mon.name.split('-').next().unwrap_or("");
+        // A clipped reading ("hold") never replaces a full name.
+        if icon_name && names::normalize(name).len() >= species.len() {
             mon.name = name.to_string();
         }
+        i
+    }
+
+    fn send_out(&mut self, name: &str, slots: u8) {
+        let i = self.reveal(name);
         if self.active.contains(&Some(i)) {
             return;
         }
@@ -165,7 +173,7 @@ impl BattleState {
             EventKind::Hp { mon, hp } => {
                 if let Some(side) = event.side {
                     let s = self.side_mut(side);
-                    let i = s.find(mon).unwrap_or_else(|| s.find_or_add(mon));
+                    let i = s.reveal(mon);
                     s.team[i].hp = Some(*hp);
                 }
             }
@@ -214,10 +222,15 @@ impl BattleState {
                 m.stages.clear();
             }
             Message::StatChange { mon, stats, stages } => {
-                let m = self.mon_mut(mon);
-                for stat in stats {
-                    let stage = m.stages.entry(stat.clone()).or_default();
-                    *stage = (*stage + stages).clamp(-6, 6);
+                for name in crate::message::split_names(&mon.name) {
+                    let m = self.mon_mut(&Mon {
+                        side: mon.side,
+                        name,
+                    });
+                    for stat in stats {
+                        let stage = m.stages.entry(stat.clone()).or_default();
+                        *stage = (*stage + stages).clamp(-6, 6);
+                    }
                 }
             }
             Message::MegaEvolved { mon, form } => self.mon_mut(mon).mega = Some(form.clone()),

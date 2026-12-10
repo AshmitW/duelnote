@@ -38,7 +38,7 @@ struct Recordings {
 }
 
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
-[--start SECONDS] [--end SECONDS] [--save-every N] [--vision]\n\
+[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle]\n\
 phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
 card[:N]: watches capture card N (default 0) until --end SECONDS, default 5\n\
 window: shares a window through the system picker until --end SECONDS, default 20";
@@ -51,6 +51,7 @@ struct Args {
     end: Option<Duration>,
     save_every: Option<u64>,
     vision: bool,
+    battle: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -62,6 +63,7 @@ fn parse_args() -> Result<Args, String> {
         end: None,
         save_every: None,
         vision: false,
+        battle: false,
     };
     let mut it = std::env::args().skip(1);
     let secs = |v: Option<String>| -> Result<Duration, String> {
@@ -74,6 +76,10 @@ fn parse_args() -> Result<Args, String> {
             "--fps" => args.fps = it.next().and_then(|v| v.parse().ok()).ok_or(USAGE)?,
             "--realtime" => args.pace = Pace::RealTime,
             "--vision" => args.vision = true,
+            "--battle" => {
+                args.vision = true;
+                args.battle = true;
+            }
             "--start" => args.start = secs(it.next())?,
             "--end" => args.end = Some(secs(it.next())?),
             "--save-every" => {
@@ -216,6 +222,7 @@ fn report_with(
     let mut vision = match args.vision {
         true => Some(vision::VisionLog::new(
             &workspace_root().join("target/models"),
+            args.battle,
         )?),
         false => None,
     };

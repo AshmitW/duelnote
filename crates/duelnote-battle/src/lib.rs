@@ -5,4 +5,5 @@ pub mod message;
 pub mod names;
 pub mod state;
 pub mod stats;
+pub mod storage;
 pub mod tracker;

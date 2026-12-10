@@ -198,10 +198,17 @@ fn clean(text: &str) -> String {
 fn names(list: &str) -> Vec<String> {
     static AND: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\s*\band\b\s*|\s*,\s*").unwrap());
+    // Opponents' battlers can carry a title: "Basculegion the Sociable".
+    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s+the\s+\S+$").unwrap());
     AND.split(list)
-        .map(clean)
+        .map(|name| clean(&TITLE.replace(name, "")))
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+/// Splits "Pawmot and Maushold", as named by a move that hits both.
+pub fn split_names(list: &str) -> Vec<String> {
+    names(list)
 }
 
 /// How each stat change is worded, with its stages. 0: no further change.
@@ -641,6 +648,18 @@ mod tests {
         assert_eq!(
             parse("The battler was hit 3 times!"),
             Message::HitTimes { count: 3 }
+        );
+    }
+
+    #[test]
+    fn titles_are_dropped() {
+        assert_eq!(
+            parse("Rin sent out Venusaur the Lively!"),
+            Message::SentOut {
+                side: Side::Opponent,
+                trainer: Some("Rin".into()),
+                mons: vec!["Venusaur".into()]
+            }
         );
     }
 
