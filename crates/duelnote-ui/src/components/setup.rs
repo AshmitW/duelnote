@@ -140,3 +140,118 @@ pub fn step_dots(count: usize, current: usize) -> Div {
             })
     }))
 }
+
+/// Offers to download adb when Phone is the source and none was found.
+#[derive(IntoElement)]
+pub struct AdbCard {
+    size: SharedString,
+    terms: SharedString,
+    busy: bool,
+    error: Option<SharedString>,
+    on_get: Option<Click>,
+}
+
+impl AdbCard {
+    pub fn new(size: impl Into<SharedString>, terms: impl Into<SharedString>) -> Self {
+        Self {
+            size: size.into(),
+            terms: terms.into(),
+            busy: false,
+            error: None,
+            on_get: None,
+        }
+    }
+
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
+    pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
+        self.error = error.map(Into::into);
+        self
+    }
+
+    pub fn on_get(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_get = Some(Rc::new(f));
+        self
+    }
+}
+
+impl RenderOnce for AdbCard {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let get = self.on_get.clone();
+        let terms = self.terms.clone();
+        let button: AnyElement = if self.busy {
+            div()
+                .type_style(text::SECONDARY, text::STRONG, color::SOFT)
+                .child("Downloading…")
+                .into_any_element()
+        } else {
+            super::primitives::Button::new(
+                "get-adb",
+                format!("Get adb from Google ({})", self.size),
+            )
+            .primary()
+            .compact()
+            .when_some(get, |b, f| b.on_click(move |_, w, cx| f(w, cx)))
+            .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::S2)
+            .px(space::S9)
+            .py(space::S7)
+            .rounded(radius::OPTION)
+            .bg(color::CHECK_WASH)
+            .border_1()
+            .border_color(color::CHECK_EDGE)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space::S9)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(space::S1)
+                            .child(
+                                div()
+                                    .type_style(text::LABEL, text::STRONG, color::TEXT)
+                                    .child("adb isn't on this computer yet"),
+                            )
+                            .child(
+                                div()
+                                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                                    .child("Duelnote reads your phone through adb, from Google's platform-tools. It's downloaded from Google, checked, and kept in Duelnote's own folder."),
+                            )
+                            .child(
+                                div()
+                                    .id("adb-terms")
+                                    .cursor_pointer()
+                                    .underline()
+                                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                                    .on_click(move |_, _, cx| cx.open_url(&terms))
+                                    .child("Google's terms apply"),
+                            ),
+                    )
+                    .child(button),
+            )
+            .when_some(self.error, |el, e| {
+                el.child(
+                    div()
+                        .type_style(text::CAPTION, text::REGULAR, color::HP_LOW)
+                        .child(e),
+                )
+            })
+            .child(
+                div()
+                    .type_style(text::PILL, text::REGULAR, color::MUTE)
+                    .child("Already have it somewhere else? Duelnote also looks on your PATH and in the usual install folders."),
+            )
+    }
+}

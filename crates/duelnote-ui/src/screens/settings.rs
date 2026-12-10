@@ -82,7 +82,9 @@ impl SettingsView {
     }
 
     fn poll_while_busy(&mut self, cx: &mut Context<Self>) {
-        if !(self.data.data_busy || self.data.pictures_busy) || self.polling.is_some() {
+        if !(self.data.data_busy || self.data.pictures_busy || self.data.adb_busy)
+            || self.polling.is_some()
+        {
             return;
         }
         self.polling = Some(cx.spawn(async move |this, cx| {
@@ -92,7 +94,7 @@ impl SettingsView {
                     .update(cx, |this, cx| {
                         this.data = this.backend.settings();
                         cx.notify();
-                        this.data.data_busy || this.data.pictures_busy
+                        this.data.data_busy || this.data.pictures_busy || this.data.adb_busy
                     })
                     .unwrap_or(false);
                 if !busy {
@@ -170,6 +172,19 @@ impl Render for SettingsView {
                     .on_select(move |i, w, cx| source(&i, w, cx)),
             ),
         );
+        if d.source == SourceKind::Phone
+            && let Some(adb) = d.adb.clone()
+        {
+            watching = watching.row(SettingRow::new("adb").line(adb));
+        }
+        let adb_card = (d.source == SourceKind::Phone && d.adb.is_none()).then(|| {
+            let get =
+                cx.listener(|this: &mut Self, _: &(), _, cx| this.act(SettingAction::GetAdb, cx));
+            AdbCard::new(d.adb_size.clone(), d.adb_terms.clone())
+                .busy(d.adb_busy)
+                .error(d.adb_error.clone())
+                .on_get(move |w, cx| get(&(), w, cx))
+        });
         let window_list = (d.source == SourceKind::Window && d.chooses_window).then(|| {
             let choose = cx.listener(|this: &mut Self, w: &WindowChoice, _, cx| {
                 this.act(SettingAction::Window(w.clone()), cx)
@@ -284,6 +299,7 @@ impl Render for SettingsView {
                                     .flex_col()
                                     .gap(space::S10)
                                     .child(watching)
+                                    .children(adb_card)
                                     .children(window_list)
                                     .child(data)
                                     .child(battles)

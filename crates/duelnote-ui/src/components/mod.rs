@@ -29,7 +29,7 @@ pub use primitives::{
     TypeChip, icon, picture, veil_panel,
 };
 pub use settings::{SettingGroup, SettingRow, status_tag};
-pub use setup::{ChoiceCard, step_dots};
+pub use setup::{AdbCard, ChoiceCard, step_dots};
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use spine::{Spine, SpineEvent, SpineItem};
 pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};

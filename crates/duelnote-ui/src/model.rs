@@ -421,6 +421,16 @@ pub struct SettingsData {
     pub window: Option<WindowChoice>,
     /// This system needs the app to ask which window (not Linux).
     pub chooses_window: bool,
+    /// Which adb is in use ("Duelnote's copy, r37.0.4" or its path); `None`
+    /// when there is none.
+    pub adb: Option<String>,
+    pub adb_busy: bool,
+    /// What went wrong with the last adb download.
+    pub adb_error: Option<String>,
+    /// The download's size, for the button: "8 MB".
+    pub adb_size: String,
+    /// Google's terms for the download.
+    pub adb_terms: String,
     /// The latest status from the watcher, such as "Phone connected".
     pub status: Option<(bool, String)>,
     /// "Updated today, 3.4 MB", or what is wrong.
@@ -454,6 +464,8 @@ pub enum SettingAction {
     CheckData,
     /// Downloads the species pictures. Only on the user's click.
     DownloadPictures,
+    /// Downloads adb from Google. Only on the user's click.
+    GetAdb,
 }
 
 /// What the live page shows before a battle.
@@ -466,6 +478,8 @@ pub struct WaitingData {
     /// "Data: ready" or "Data: not downloaded".
     pub data_line: String,
     pub data_ok: bool,
+    /// Phone is the source and no adb was found.
+    pub adb_missing: bool,
 }
 
 /// One of their preview slots.

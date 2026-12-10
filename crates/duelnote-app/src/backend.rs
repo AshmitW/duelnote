@@ -47,6 +47,8 @@ struct Jobs {
     data_error: Option<String>,
     pictures: Option<(usize, usize)>,
     pictures_error: Option<String>,
+    adb_busy: bool,
+    adb_error: Option<String>,
 }
 
 pub struct StoreBackend {
@@ -156,6 +158,25 @@ impl StoreBackend {
             if let Ok(mut j) = jobs.lock() {
                 j.data_busy = false;
                 j.data_error = result.err().map(|e| format!("Couldn't update: {e}"));
+            }
+        });
+    }
+
+    fn get_adb(&self) {
+        let dir = Paths::find(self.path.clone()).adb_dir;
+        let jobs = self.jobs.clone();
+        if let Ok(mut j) = jobs.lock() {
+            if j.adb_busy {
+                return;
+            }
+            j.adb_busy = true;
+            j.adb_error = None;
+        }
+        thread::spawn(move || {
+            let result = duelnote_data::adb::download(&dir);
+            if let Ok(mut j) = jobs.lock() {
+                j.adb_busy = false;
+                j.adb_error = result.err().map(|e| e.to_string());
             }
         });
     }
@@ -414,7 +435,30 @@ impl Backend for StoreBackend {
                     .unwrap_or_default(),
                 title,
             });
+        let (adb_busy, adb_error) = self
+            .jobs
+            .lock()
+            .map(|j| (j.adb_busy, j.adb_error.clone()))
+            .unwrap_or((false, None));
+        let adb = paths.adb().map(|p| {
+            if p.starts_with(&paths.adb_dir) {
+                format!(
+                    "Duelnote's copy, platform-tools {}",
+                    duelnote_data::adb::VERSION
+                )
+            } else {
+                p.display().to_string()
+            }
+        });
+        let adb_size = duelnote_data::adb::archive()
+            .map(|a| format!("{} MB", (a.size as f64 / 1e6).round()))
+            .unwrap_or_default();
         SettingsData {
+            adb,
+            adb_busy,
+            adb_error,
+            adb_size,
+            adb_terms: duelnote_data::adb::TERMS.into(),
             setup_done: flag(&store, keys::SETUP_DONE, false),
             source,
             recording,
@@ -463,7 +507,9 @@ impl Backend for StoreBackend {
                 SettingAction::Smogon(b) => store.set_setting(keys::SMOGON, on(*b)),
                 SettingAction::KeepCrops(b) => store.set_setting(keys::KEEP_CROPS, on(*b)),
                 SettingAction::ReducedMotion(b) => store.set_setting(keys::REDUCED_MOTION, on(*b)),
-                SettingAction::CheckData | SettingAction::DownloadPictures => Ok(()),
+                SettingAction::CheckData
+                | SettingAction::DownloadPictures
+                | SettingAction::GetAdb => Ok(()),
             }
         };
         if let Err(e) = saved {
@@ -472,6 +518,7 @@ impl Backend for StoreBackend {
         match action {
             SettingAction::CheckData => self.check_data(),
             SettingAction::DownloadPictures => self.download_pictures(),
+            SettingAction::GetAdb => self.get_adb(),
             _ => {}
         }
         self.settings()
@@ -516,6 +563,7 @@ impl Backend for StoreBackend {
         let paths = Paths::find(self.path.clone());
         let data_ok = Packs::open(&pack_source(), &paths.packs).is_ok();
         WaitingData {
+            adb_missing: settings.source == SourceKind::Phone && settings.adb.is_none(),
             source: settings.source,
             last,
             has_team: store.teams().is_ok_and(|t| !t.is_empty()),
@@ -531,11 +579,8 @@ impl Backend for StoreBackend {
     fn probe(&self, kind: SourceKind) -> (bool, String) {
         match kind {
             SourceKind::Phone => {
-                let Some(adb) = duelnote_capture::find_adb() else {
-                    return (
-                        false,
-                        "adb wasn't found: install Google's platform-tools".into(),
-                    );
+                let Some(adb) = Paths::find(self.path.clone()).adb() else {
+                    return (false, "adb isn't on this computer yet".into());
                 };
                 let mut cmd = std::process::Command::new(adb);
                 duelnote_capture::quiet(&mut cmd);

@@ -1,5 +1,6 @@
 //! Data packs: sources, download, signature check and the local cache.
 
+pub mod adb;
 pub mod icons;
 pub mod packs;
 

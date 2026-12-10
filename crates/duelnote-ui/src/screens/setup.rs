@@ -32,6 +32,8 @@ pub struct SetupView {
     /// Choosing which window to read (Windows and macOS).
     windows: Option<Vec<WindowChoice>>,
     window: Option<WindowChoice>,
+    settings: crate::model::SettingsData,
+    polling: Option<Task<()>>,
     paste: Entity<TextareaState>,
     check: Option<PasteCheck>,
     error: Option<String>,
@@ -52,7 +54,8 @@ impl SetupView {
                 cx.notify();
             }
         });
-        let source = backend.settings().source;
+        let settings = backend.settings();
+        let source = settings.source;
         let found = backend.probe(source);
         Self {
             backend,
@@ -61,6 +64,8 @@ impl SetupView {
             found,
             windows: None,
             window: None,
+            settings,
+            polling: None,
             paste,
             check: None,
             error: None,
@@ -91,6 +96,7 @@ impl SetupView {
             return;
         }
         let settings = self.backend.setting_action(SettingAction::Source(kind));
+        self.settings = settings.clone();
         self.source = kind;
         self.found = self.backend.probe(kind);
         if kind == SourceKind::Window && settings.chooses_window {
@@ -163,6 +169,32 @@ impl SetupView {
                         )
                     }),
             )
+    }
+
+    /// Starts the adb download and follows it until it's done.
+    fn get_adb(&mut self, cx: &mut Context<Self>) {
+        self.settings = self.backend.setting_action(SettingAction::GetAdb);
+        cx.notify();
+        self.polling = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(800))
+                    .await;
+                let busy = this
+                    .update(cx, |this, cx| {
+                        this.settings = this.backend.settings();
+                        if !this.settings.adb_busy {
+                            this.found = this.backend.probe(this.source);
+                        }
+                        cx.notify();
+                        this.settings.adb_busy
+                    })
+                    .unwrap_or(false);
+                if !busy {
+                    break;
+                }
+            }
+        }));
     }
 
     fn next(&mut self, cx: &mut Context<Self>) {
@@ -275,11 +307,24 @@ impl SetupView {
                         "Go over a battle you already played.",
                     )),
             )
+            .when(self.source == SourceKind::Phone && self.settings.adb.is_none(), |el| {
+                let get = cx.listener(|this: &mut Self, _: &(), _, cx| this.get_adb(cx));
+                el.child(
+                    div().w(px(680.)).child(
+                        AdbCard::new(self.settings.adb_size.clone(), self.settings.adb_terms.clone())
+                            .busy(self.settings.adb_busy)
+                            .error(self.settings.adb_error.clone())
+                            .on_get(move |w, cx| get(&(), w, cx)),
+                    ),
+                )
+            })
             .child(
                 div()
                     .flex()
                     .gap(space::S4)
-                    .child(status_tag(self.found.0, self.found.1.clone()))
+                    .when(!(self.source == SourceKind::Phone && self.settings.adb.is_none()), |el| {
+                        el.child(status_tag(self.found.0, self.found.1.clone()))
+                    })
                     .when(self.source == SourceKind::Phone, |el| {
                         el.child(
                             div()

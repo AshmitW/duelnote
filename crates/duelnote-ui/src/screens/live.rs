@@ -298,8 +298,25 @@ impl LiveView {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap(space::S3)
-                    .child(status_tag(status.0, status.1))
+                    .map(|el| {
+                        if w.adb_missing {
+                            el.child(status_tag(false, "adb isn't on this computer yet"))
+                                .child(
+                                    Button::new("waiting-get-adb", "Get adb")
+                                        .compact()
+                                        .on_click(|_, window, cx| {
+                                            if let Some(nav) = cx.try_global::<Navigate>().cloned()
+                                            {
+                                                (nav.0)(Page::Settings, window, cx);
+                                            }
+                                        }),
+                                )
+                        } else {
+                            el.child(status_tag(status.0, status.1))
+                        }
+                    })
                     .child(status_tag(w.data_ok, w.data_line.clone())),
             );
         if !w.has_team {

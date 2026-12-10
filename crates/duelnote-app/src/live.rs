@@ -105,6 +105,8 @@ pub struct Paths {
     pub packs: PathBuf,
     /// The folder holding the bundled scrcpy server.
     pub server: Option<PathBuf>,
+    /// Where Duelnote keeps the adb it downloads.
+    pub adb_dir: PathBuf,
 }
 
 impl Paths {
@@ -146,7 +148,15 @@ impl Paths {
                 .unwrap_or_else(|| data.join("icons")),
             packs: data.join("packs"),
             server,
+            adb_dir: data.join("platform-tools"),
         }
+    }
+
+    /// The adb to use: one the user installed, else Duelnote's own copy. An
+    /// installed one comes first, since two adb versions fight over the same
+    /// background server.
+    pub fn adb(&self) -> Option<PathBuf> {
+        duelnote_capture::find_adb().or_else(|| duelnote_data::adb::installed(&self.adb_dir))
     }
 
     /// The pictures folder, when there is one.
@@ -230,7 +240,7 @@ fn source_setting(store: Option<&Store>) -> String {
 
 fn open_source(
     store: Option<&Store>,
-    server_dir: Option<&Path>,
+    paths: &Paths,
 ) -> Result<(FrameStream, &'static str), String> {
     if let Some(path) = env::var_os("DUELNOTE_FILE") {
         // Plays a recording as if it were live, for development.
@@ -288,11 +298,14 @@ fn open_source(
             ))
         }
         _ => {
-            let server = server_dir
+            let server = paths
+                .server
+                .as_deref()
                 .and_then(ServerFile::bundled)
                 .or_else(ServerFile::system)
                 .ok_or("Duelnote's phone helper is missing: reinstall Duelnote")?;
             let mut options = PhoneOptions::new(server);
+            options.adb = Some(paths.adb().ok_or("adb wasn't found: get it in Settings")?);
             options.serial = env::var("DUELNOTE_PHONE").ok();
             options.display_id = env::var("DUELNOTE_PHONE_DISPLAY")
                 .ok()
@@ -365,7 +378,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             continue;
         }
         finished = None;
-        let (stream, what) = match open_source(store.as_ref(), paths.server.as_deref()) {
+        let (stream, what) = match open_source(store.as_ref(), &paths) {
             Ok(opened) => opened,
             Err(e) => {
                 tell(false, e);
