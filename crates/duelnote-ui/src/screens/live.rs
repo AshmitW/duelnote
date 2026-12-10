@@ -43,6 +43,9 @@ pub struct LiveView {
     status: Option<(bool, String)>,
     /// The finished battle on screen is in history.
     saved: bool,
+    /// The saved battle's id, for its review.
+    saved_id: Option<i64>,
+    on_review: Option<OpenBattle>,
     listening: Option<Task<()>>,
     /// Show the sample battle instead of waiting (`DUELNOTE_DEMO=live`).
     demo: bool,
@@ -68,6 +71,8 @@ impl LiveView {
             data: None,
             status: None,
             saved: false,
+            saved_id: None,
+            on_review: None,
             listening: None,
             demo: false,
             waiting: WaitingData::default(),
@@ -94,6 +99,25 @@ impl LiveView {
         self.waiting = backend.waiting();
         self.backend = Some(backend);
         self
+    }
+
+    /// "Review this battle", once a finished battle is saved.
+    fn review_button(&self) -> Option<Div> {
+        let id = self.saved_id.filter(|_| self.saved)?;
+        let open = self.on_review.clone()?;
+        Some(
+            div().child(
+                Button::new("review-this", "Review this battle")
+                    .primary()
+                    .compact()
+                    .on_click(move |_, w, cx| open(id, w, cx)),
+            ),
+        )
+    }
+
+    /// Opens a saved battle's review.
+    pub fn on_review(&mut self, f: impl Fn(i64, &mut Window, &mut App) + 'static) {
+        self.on_review = Some(Rc::new(f));
     }
 
     /// Called from the waiting page's "Paste a team".
@@ -182,8 +206,9 @@ impl LiveView {
                 }
                 self.data = Some(*data);
             }
-            LiveUpdate::Saved(_) => {
+            LiveUpdate::Saved(id) => {
                 self.saved = true;
+                self.saved_id = Some(id);
                 if let Some(b) = &self.backend {
                     self.waiting = b.waiting();
                 }
@@ -451,6 +476,9 @@ impl Default for LiveView {
 }
 
 /// How often the watcher's updates are picked up.
+/// Opens a stored battle by its id.
+type OpenBattle = Rc<dyn Fn(i64, &mut Window, &mut App)>;
+
 /// A plain callback from the root.
 type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -854,7 +882,7 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>) -> Vec<SpineItem> {
         .collect()
 }
 
-fn dial_block(data: &LiveData, demo: bool, saved: bool) -> Div {
+fn dial_block(data: &LiveData, demo: bool, saved: bool, review: Option<Div>) -> Div {
     let dial = match (demo, data.result) {
         (true, _) => TurnDial::turn(data.turn as u32, DEMO_SECONDS_LEFT, DEMO_TURN_LENGTH),
         (false, Some(result)) => {
@@ -876,6 +904,7 @@ fn dial_block(data: &LiveData, demo: bool, saved: bool) -> Div {
         .gap(space::S3)
         .flex_none()
         .child(dial)
+        .children(review)
         .when(demo, |el| el.child(Clocks::new("4:12", "3:58")))
         .when(!data.field.is_empty(), |el| {
             el.child(
@@ -961,7 +990,7 @@ impl LiveView {
                     .flex_col()
                     .items_center()
                     .gap(space::S3)
-                    .child(dial_block(data, demo, self.saved))
+                    .child(dial_block(data, demo, self.saved, self.review_button()))
                     .child(Spine::new(("spine", e), log_items(data, None))),
             )
             .child(side(
@@ -992,7 +1021,7 @@ impl LiveView {
                     .items_center()
                     .gap(space::S6)
                     .child(column().child(side_cards(e, bp, data, Side::You, Some(&self.chooser))))
-                    .child(dial_block(data, demo, self.saved))
+                    .child(dial_block(data, demo, self.saved, self.review_button()))
                     .child(column().child(side_cards(e, bp, data, Side::Them, None))),
             )
             .child(

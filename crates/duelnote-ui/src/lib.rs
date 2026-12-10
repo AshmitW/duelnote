@@ -257,6 +257,19 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 }
                 if let Some(live) = &live_view {
                     let show = show.clone();
+                    let backend = backend.clone();
+                    let weak_review = review.downgrade();
+                    live.update(cx, |l, _| {
+                        l.on_review(move |id, _, cx| {
+                            if let Some(data) = backend.review(id) {
+                                weak_review.update(cx, |r, cx| r.set_data(data, cx)).ok();
+                                show(components::Page::Review, cx);
+                            }
+                        })
+                    });
+                }
+                if let Some(live) = &live_view {
+                    let show = show.clone();
                     let teams = teams.downgrade();
                     live.update(cx, |l, _| {
                         l.on_paste_team(move |window, cx| {
