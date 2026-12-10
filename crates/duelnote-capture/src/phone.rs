@@ -32,9 +32,21 @@ pub struct ServerFile {
     pub version: String,
 }
 
+/// The scrcpy server version Duelnote bundles and is tested against.
+pub const BUNDLED_SCRCPY: &str = "5.0.1";
+
 impl ServerFile {
+    /// The server shipped with Duelnote, in `dir` (see tools/fetch-bundled.py).
+    pub fn bundled(dir: &Path) -> Option<Self> {
+        let path = dir.join("scrcpy-server");
+        path.is_file().then(|| Self {
+            path,
+            version: BUNDLED_SCRCPY.into(),
+        })
+    }
+
     /// The server that comes with an installed scrcpy, with its version
-    /// taken from `scrcpy --version`. Used for development.
+    /// taken from `scrcpy --version`. A fallback for development.
     pub fn system() -> Option<Self> {
         let path = [
             "/usr/share/scrcpy/scrcpy-server",
@@ -43,10 +55,58 @@ impl ServerFile {
         .into_iter()
         .map(PathBuf::from)
         .find(|p| p.is_file())?;
-        let out = Command::new("scrcpy").arg("--version").output().ok()?;
+        let mut cmd = Command::new("scrcpy");
+        quiet(&mut cmd);
+        let out = cmd.arg("--version").output().ok()?;
         let version = parse_scrcpy_version(&String::from_utf8_lossy(&out.stdout))?;
         Some(Self { path, version })
     }
+}
+
+/// Keeps a program started from the windowed app from opening a console
+/// window of its own on Windows.
+pub fn quiet(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// Finds adb: on the PATH, then where Android's tools usually get installed.
+/// Duelnote doesn't ship adb; the user installs Google's platform-tools.
+pub fn find_adb() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+    let on_path = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let home =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let mut usual: Vec<PathBuf> = Vec::new();
+    if let Some(home) = &home {
+        usual.push(home.join("platform-tools"));
+        usual.push(home.join("Android/Sdk/platform-tools"));
+        usual.push(home.join("Library/Android/sdk/platform-tools"));
+        usual.push(home.join("Downloads/platform-tools"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        usual.push(PathBuf::from(local).join("Android/Sdk/platform-tools"));
+    }
+    if cfg!(windows) {
+        usual.push(PathBuf::from("C:/platform-tools"));
+        usual.push(PathBuf::from("C:/adb"));
+    } else {
+        usual.push(PathBuf::from("/opt/homebrew/bin"));
+        usual.push(PathBuf::from("/usr/local/bin"));
+    }
+    on_path
+        .into_iter()
+        .chain(usual)
+        .map(|dir| dir.join(exe))
+        .find(|p| p.is_file())
 }
 
 fn parse_scrcpy_version(text: &str) -> Option<String> {
@@ -57,7 +117,7 @@ fn parse_scrcpy_version(text: &str) -> Option<String> {
 
 #[derive(Clone, Debug)]
 pub struct PhoneOptions {
-    /// `adb` to use; found on PATH when `None`.
+    /// `adb` to use; looked for with [`find_adb`] when `None`.
     pub adb: Option<PathBuf>,
     /// Device serial or `host:port`; the only connected device when `None`.
     pub serial: Option<String>,
@@ -85,7 +145,9 @@ impl PhoneOptions {
     }
 
     fn adb(&self) -> Command {
-        let mut cmd = Command::new(self.adb.as_deref().unwrap_or(Path::new("adb")));
+        let adb = self.adb.clone().or_else(find_adb);
+        let mut cmd = Command::new(adb.as_deref().unwrap_or(Path::new("adb")));
+        quiet(&mut cmd);
         if let Some(serial) = &self.serial {
             cmd.args(["-s", serial]);
         }

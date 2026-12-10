@@ -99,6 +99,8 @@ pub struct Paths {
     /// The species pictures, where they are or will be downloaded.
     pub icon_dir: PathBuf,
     pub packs: PathBuf,
+    /// The folder holding the bundled scrcpy server.
+    pub server: Option<PathBuf>,
 }
 
 impl Paths {
@@ -107,23 +109,30 @@ impl Paths {
         let exe_dir = env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(Path::to_path_buf));
-        // Packages put the models next to the program (Windows), in
+        // Packages put bundled files next to the program (Windows), in
         // ../lib/duelnote (Linux) or ../Resources (macOS); a source build
-        // finds them in target/models.
-        let bundled = exe_dir.into_iter().flat_map(|d| {
-            [
-                d.join("models"),
-                d.join("../lib/duelnote/models"),
-                d.join("../Resources/models"),
-                d.join("../models"),
-            ]
-        });
+        // finds them in target.
+        let bases: Vec<PathBuf> = exe_dir
+            .into_iter()
+            .flat_map(|d| {
+                [
+                    d.clone(),
+                    d.join("../lib/duelnote"),
+                    d.join("../Resources"),
+                    d.join(".."),
+                ]
+            })
+            .collect();
         let models = env::var_os("DUELNOTE_MODELS")
             .map(PathBuf::from)
             .into_iter()
-            .chain(bundled)
+            .chain(bases.iter().map(|b| b.join("models")))
             .chain(data.as_ref().map(|d| d.join("models")))
             .find(|d| d.join("pp-ocrv6-small-rec").exists());
+        let server = bases
+            .iter()
+            .map(|b| b.join("scrcpy-server"))
+            .find(|d| d.join("scrcpy-server").is_file());
         let data = data.unwrap_or_else(env::temp_dir);
         Self {
             store,
@@ -132,6 +141,7 @@ impl Paths {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| data.join("icons")),
             packs: data.join("packs"),
+            server,
         }
     }
 
@@ -216,7 +226,10 @@ fn source_setting(store: Option<&Store>) -> String {
         .unwrap_or_else(|| "phone".into())
 }
 
-fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), String> {
+fn open_source(
+    store: Option<&Store>,
+    server_dir: Option<&Path>,
+) -> Result<(FrameStream, &'static str), String> {
     if let Some(path) = env::var_os("DUELNOTE_FILE") {
         // Plays a recording as if it were live, for development.
         let mut options = FileOptions::new(path);
@@ -259,7 +272,10 @@ fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), Str
             "window",
         )),
         _ => {
-            let server = ServerFile::system().ok_or("scrcpy isn't installed")?;
+            let server = server_dir
+                .and_then(ServerFile::bundled)
+                .or_else(ServerFile::system)
+                .ok_or("Duelnote's phone helper is missing: reinstall Duelnote")?;
             let mut options = PhoneOptions::new(server);
             options.serial = env::var("DUELNOTE_PHONE").ok();
             options.display_id = env::var("DUELNOTE_PHONE_DISPLAY")
@@ -334,7 +350,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             continue;
         }
         finished = None;
-        let (stream, what) = match open_source(store.as_ref()) {
+        let (stream, what) = match open_source(store.as_ref(), paths.server.as_deref()) {
             Ok(opened) => opened,
             Err(e) => {
                 tell(false, e);

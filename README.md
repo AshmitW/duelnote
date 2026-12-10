@@ -19,6 +19,12 @@ Works with Champions on Android and Nintendo Switch. iPhone and iPad should work
 | Any window | Captures a window you pick, such as a capture-card viewer or a cast window. |
 | Video file | Reads a recording after the fact. |
 
+## Before you install
+
+- **Android phone:** install `adb` from Google's [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and turn on USB or wireless debugging on the phone. Duelnote doesn't include adb; it finds it on your `PATH` or in the usual install folders. Everything else it needs comes in the package.
+- **Windows:** wireless debugging is the easiest way in; over USB, some phones also need their maker's USB driver. If Duelnote won't open at all, install the Microsoft Visual C++ Redistributable (x64).
+- **Window capture** works on Linux only for now; on Windows and macOS, use a phone, a capture card or a recording.
+
 ## Install
 
 There are no packaged releases yet. Once there are, they will be:
@@ -82,10 +88,10 @@ Linux packages (Ubuntu/Debian):
 sudo apt install gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libvulkan1
 ```
 
-Then fetch the reading models (PaddleOCR, Apache-2.0; pinned and checksum-checked) and run:
+Then fetch what the packages bundle (the reading models and scrcpy's server, both Apache-2.0; pinned and checksum-checked) and run:
 
 ```sh
-python3 tools/fetch-models.py target/models
+python3 tools/fetch-bundled.py target
 cargo run --release
 cargo test --workspace
 ```

@@ -39,8 +39,12 @@ out-dir = "../../dist"
 binaries = [{ path = "duelnote", main = true }]
 icons = ["../../assets/icons/duelnote-32.png", "../../assets/icons/duelnote-128.png", "../../assets/icons/duelnote-256.png", "../../assets/icons/duelnote-512.png"]
 license-file = "../../LICENSE"
-# The reading models, fetched by tools/fetch-models.py before packaging.
-resources = [{ src = "../../target/models", target = "models" }]
+# The reading models and scrcpy's server, fetched by tools/fetch-bundled.py
+# before packaging.
+resources = [
+    { src = "../../target/models", target = "models" },
+    { src = "../../target/scrcpy-server", target = "scrcpy-server" },
+]
 formats = ["appimage", "deb", "dmg", "nsis"]
 
 [package.metadata.packager.macos]
@@ -56,4 +60,5 @@ assets = [
     { source = "assets/icons/duelnote-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/duelnote.png", mode = "644" },
     { source = "target/models/pp-ocrv6-small-rec/*", dest = "/usr/lib/duelnote/models/pp-ocrv6-small-rec/", mode = "644" },
     { source = "target/models/pp-ocrv6-small-det/*", dest = "/usr/lib/duelnote/models/pp-ocrv6-small-det/", mode = "644" },
+    { source = "target/scrcpy-server/scrcpy-server", dest = "/usr/lib/duelnote/scrcpy-server/scrcpy-server", mode = "644" },
 ]

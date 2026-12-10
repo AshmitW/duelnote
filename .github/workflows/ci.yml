@@ -81,8 +81,8 @@ jobs:
           mkdir -p ~/.cache/.cargo-packager/AppImage
           curl -fsSL -o ~/.cache/.cargo-packager/AppImage/AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
           chmod 755 ~/.cache/.cargo-packager/AppImage/AppRun-x86_64
-      - name: Fetch reading models
-        run: python3 tools/fetch-models.py target/models
+      - name: Fetch the bundled models and scrcpy server
+        run: python3 tools/fetch-bundled.py target
       - name: Build packages
         shell: bash
         run: cargo packager --release -p duelnote-app --formats ${{ runner.os == 'Linux' && 'appimage,deb' || runner.os == 'macOS' && 'dmg' || 'nsis' }}

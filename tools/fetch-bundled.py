@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Downloads the reading models Duelnote bundles, pinned and checked.
+"""Downloads what Duelnote bundles in its packages, pinned and checked.
 
-Usage: fetch-models.py <output folder>
+Usage: fetch-bundled.py <output folder, normally target>
 
-Each file comes from PaddlePaddle's Hugging Face repositories (Apache-2.0) at a
-fixed revision and must match its SHA-256. keys.txt, the recogniser's
+Writes <out>/models: the reading models, from PaddlePaddle's Hugging Face
+repositories (Apache-2.0) at fixed revisions. keys.txt, the recogniser's
 dictionary, is rebuilt from inference.yml and checked the same way.
+
+Writes <out>/scrcpy-server/scrcpy-server: scrcpy's server (Apache-2.0), which
+Duelnote pushes to the phone to read its screen. The app starts it with this
+exact version (BUNDLED_SCRCPY in duelnote-capture), so the two must agree.
+
+Every file must match its SHA-256.
 """
 
 import hashlib
@@ -33,6 +39,8 @@ MODELS = {
     ),
 }
 KEYS_SHA256 = "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+SCRCPY_VERSION = "5.0.1"
+SCRCPY_SHA256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
 
 
 def sha256(data: bytes) -> str:
@@ -40,7 +48,10 @@ def sha256(data: bytes) -> str:
 
 
 def fetch(repo: str, rev: str, name: str) -> bytes:
-    url = f"https://huggingface.co/{repo}/resolve/{rev}/{name}"
+    return download(f"https://huggingface.co/{repo}/resolve/{rev}/{name}")
+
+
+def download(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
     with urllib.request.urlopen(request, timeout=120) as response:
         return response.read()
@@ -72,7 +83,7 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
-    out = sys.argv[1]
+    out = os.path.join(sys.argv[1], "models")
     for folder, (repo, rev, files) in MODELS.items():
         os.makedirs(os.path.join(out, folder), exist_ok=True)
         for name, want in files.items():
@@ -93,7 +104,20 @@ def main() -> int:
                 return 1
             with open(os.path.join(out, folder, "keys.txt"), "wb") as f:
                 f.write(keys)
-    print(f"models ready in {out}")
+    server_dir = os.path.join(sys.argv[1], "scrcpy-server")
+    os.makedirs(server_dir, exist_ok=True)
+    server = os.path.join(server_dir, "scrcpy-server")
+    if not (os.path.exists(server) and sha256(open(server, "rb").read()) == SCRCPY_SHA256):
+        data = download(
+            "https://github.com/Genymobile/scrcpy/releases/download/"
+            f"v{SCRCPY_VERSION}/scrcpy-server-v{SCRCPY_VERSION}"
+        )
+        if sha256(data) != SCRCPY_SHA256:
+            print("scrcpy-server doesn't match its checksum", file=sys.stderr)
+            return 1
+        with open(server, "wb") as f:
+            f.write(data)
+    print(f"models and scrcpy's server ready in {sys.argv[1]}")
     return 0
 
 

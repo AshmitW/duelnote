@@ -14,6 +14,6 @@ pub use card::{CardInfo, CardOptions, list_cards, start_card};
 pub use error::{CaptureError, Result};
 pub use file::{FileOptions, Pace, VideoFile, play_file};
 pub use frame::Frame;
-pub use phone::{PhoneOptions, ServerFile, start_phone};
+pub use phone::{BUNDLED_SCRCPY, PhoneOptions, ServerFile, find_adb, quiet, start_phone};
 pub use pipeline::{DEFAULT_FPS, FrameStream, Sampler, SourceEvent};
 pub use window::{WindowOptions, start_window};
