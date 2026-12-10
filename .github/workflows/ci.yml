@@ -20,6 +20,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_DEBUG: 0
+  # The bundled onnxruntime is built for macOS 13.4; everything else is
+  # compiled for the same floor so it links (ignored on other systems).
+  MACOSX_DEPLOYMENT_TARGET: "13.4"
 
 jobs:
   licences:

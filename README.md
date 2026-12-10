@@ -25,7 +25,7 @@ There are no packaged releases yet. Once there are, they will be:
 
 - **Linux:** AppImage (recommended), `.deb` and `.rpm`. Tested on Fedora with Wayland.
 - **Windows:** installer. Untested.
-- **macOS:** `.dmg`. Untested.
+- **macOS:** `.dmg`, macOS 13.4 or later. Untested.
 
 The builds are not code-signed, so the system warns you the first time:
 

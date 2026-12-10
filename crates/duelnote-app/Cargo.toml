@@ -43,6 +43,10 @@ license-file = "../../LICENSE"
 resources = [{ src = "../../target/models", target = "models" }]
 formats = ["appimage", "deb", "dmg", "nsis"]
 
+[package.metadata.packager.macos]
+# onnxruntime, which reads the screen, needs macOS 13.4 or later.
+minimum-system-version = "13.4"
+
 [package.metadata.generate-rpm]
 name = "duelnote"
 assets = [
