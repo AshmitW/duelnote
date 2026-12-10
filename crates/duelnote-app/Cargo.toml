@@ -39,6 +39,8 @@ out-dir = "../../dist"
 binaries = [{ path = "duelnote", main = true }]
 icons = ["../../assets/icons/duelnote-32.png", "../../assets/icons/duelnote-128.png", "../../assets/icons/duelnote-256.png", "../../assets/icons/duelnote-512.png"]
 license-file = "../../LICENSE"
+# The reading models, fetched by tools/fetch-models.py before packaging.
+resources = [{ src = "../../target/models", target = "models" }]
 formats = ["appimage", "deb", "dmg", "nsis"]
 
 [package.metadata.generate-rpm]
@@ -48,4 +50,6 @@ assets = [
     { source = "LICENSE", dest = "/usr/share/licenses/duelnote/LICENSE", mode = "644" },
     { source = "assets/duelnote.desktop", dest = "/usr/share/applications/duelnote.desktop", mode = "644" },
     { source = "assets/icons/duelnote-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/duelnote.png", mode = "644" },
+    { source = "target/models/pp-ocrv6-small-rec/*", dest = "/usr/lib/duelnote/models/pp-ocrv6-small-rec/", mode = "644" },
+    { source = "target/models/pp-ocrv6-small-det/*", dest = "/usr/lib/duelnote/models/pp-ocrv6-small-det/", mode = "644" },
 ]

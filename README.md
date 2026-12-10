@@ -73,9 +73,10 @@ Linux packages (Ubuntu/Debian):
 sudo apt install gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libvulkan1
 ```
 
-Then:
+Then fetch the reading models (PaddleOCR, Apache-2.0; pinned and checksum-checked) and run:
 
 ```sh
+python3 tools/fetch-models.py target/models
 cargo run --release
 cargo test --workspace
 ```

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Downloads the reading models Duelnote bundles, pinned and checked.
+
+Usage: fetch-models.py <output folder>
+
+Each file comes from PaddlePaddle's Hugging Face repositories (Apache-2.0) at a
+fixed revision and must match its SHA-256. keys.txt, the recogniser's
+dictionary, is rebuilt from inference.yml and checked the same way.
+"""
+
+import hashlib
+import os
+import sys
+import urllib.request
+
+AGENT = "duelnote-build"
+MODELS = {
+    "pp-ocrv6-small-rec": (
+        "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+        "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+        {
+            "inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+            "inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+        },
+    ),
+    "pp-ocrv6-small-det": (
+        "PaddlePaddle/PP-OCRv6_small_det_onnx",
+        "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+        {
+            "inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+            "inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516",
+        },
+    ),
+}
+KEYS_SHA256 = "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def fetch(repo: str, rev: str, name: str) -> bytes:
+    url = f"https://huggingface.co/{repo}/resolve/{rev}/{name}"
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        return response.read()
+
+
+def unquote(item: str) -> str:
+    """One YAML scalar from the dictionary list: quoted or plain."""
+    if len(item) >= 2 and item[0] == item[-1] == "'":
+        return item[1:-1].replace("''", "'")
+    if len(item) >= 2 and item[0] == item[-1] == '"':
+        return bytes(item[1:-1], "utf-8").decode("unicode_escape")
+    return item
+
+
+def keys_from_yml(yml: str) -> str:
+    lines = yml.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "character_dict:")
+    indent = lines[start].index("character_dict:")
+    keys = []
+    for line in lines[start + 1 :]:
+        stripped = line[indent:]
+        if not stripped.startswith("- "):
+            break
+        keys.append(unquote(stripped[2:]))
+    return "\n".join(keys) + "\n"
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        return 2
+    out = sys.argv[1]
+    for folder, (repo, rev, files) in MODELS.items():
+        os.makedirs(os.path.join(out, folder), exist_ok=True)
+        for name, want in files.items():
+            path = os.path.join(out, folder, name)
+            if os.path.exists(path) and sha256(open(path, "rb").read()) == want:
+                continue
+            data = fetch(repo, rev, name)
+            if sha256(data) != want:
+                print(f"{folder}/{name} doesn't match its checksum", file=sys.stderr)
+                return 1
+            with open(path, "wb") as f:
+                f.write(data)
+        if folder.endswith("-rec"):
+            yml = open(os.path.join(out, folder, "inference.yml"), encoding="utf-8").read()
+            keys = keys_from_yml(yml).encode("utf-8")
+            if sha256(keys) != KEYS_SHA256:
+                print(f"{folder}/keys.txt came out different from the pinned one", file=sys.stderr)
+                return 1
+            with open(os.path.join(out, folder, "keys.txt"), "wb") as f:
+                f.write(keys)
+    print(f"models ready in {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

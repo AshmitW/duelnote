@@ -107,10 +107,21 @@ impl Paths {
         let exe_dir = env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(Path::to_path_buf));
+        // Packages put the models next to the program (Windows), in
+        // ../lib/duelnote (Linux) or ../Resources (macOS); a source build
+        // finds them in target/models.
+        let bundled = exe_dir.into_iter().flat_map(|d| {
+            [
+                d.join("models"),
+                d.join("../lib/duelnote/models"),
+                d.join("../Resources/models"),
+                d.join("../models"),
+            ]
+        });
         let models = env::var_os("DUELNOTE_MODELS")
             .map(PathBuf::from)
             .into_iter()
-            .chain(exe_dir.map(|d| d.join("models")))
+            .chain(bundled)
             .chain(data.as_ref().map(|d| d.join("models")))
             .find(|d| d.join("pp-ocrv6-small-rec").exists());
         let data = data.unwrap_or_else(env::temp_dir);
