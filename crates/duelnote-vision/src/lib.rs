@@ -1,6 +1,7 @@
 //! Screen reading: layout profiles, screen-type detection, text reading and icon matching.
 
 pub mod detect;
+pub mod evidence;
 pub mod hp;
 pub mod icons;
 pub mod image;
@@ -13,6 +14,7 @@ pub mod text;
 pub mod vote;
 
 pub use detect::{TextBox, TextDetector};
+pub use evidence::EvidenceKeeper;
 pub use icons::{IconMatch, IconMatcher, IconRgba, SlotVotes, base_species, is_sure};
 pub use image::{Image, PixelRect};
 pub use ocr::PaddleOcr;

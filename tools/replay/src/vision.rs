@@ -16,8 +16,8 @@ use duelnote_battle::{
 };
 use duelnote_capture::Frame;
 use duelnote_vision::{
-    HudBox, IconMatcher, IconRgba, Image, MessageVoter, PaddleOcr, Profile, ScreenReader,
-    ScreenReading, SlotVotes, TextDetector, Voted,
+    EvidenceKeeper, HudBox, IconMatcher, IconRgba, Image, MessageVoter, PaddleOcr, Profile,
+    ScreenReader, ScreenReading, SlotVotes, TextDetector, Voted,
 };
 
 pub struct VisionLog {
@@ -37,6 +37,9 @@ pub struct VisionLog {
     store: Option<Store>,
     /// Print only the battle log, not every reading.
     battle_only: bool,
+    evidence: EvidenceKeeper,
+    /// Crops of messages voted in, by the time they were first read (ms).
+    crops: Vec<(u64, Vec<u8>)>,
 }
 
 /// Prints a line unless only the battle log was asked for.
@@ -84,6 +87,8 @@ impl VisionLog {
                 false => None,
             },
             battle_only,
+            evidence: EvidenceKeeper::new(),
+            crops: Vec::new(),
         })
     }
 
@@ -117,6 +122,15 @@ impl VisionLog {
             let phase = phase(now.screen);
             let format = now.format.map(format_of);
             self.observe(frame.time, Observation::Screen { phase, format });
+        }
+        if self.battle_only {
+            self.evidence.frame(
+                frame.time,
+                &image,
+                self.reader.profile(),
+                now.message.as_ref().map(|r| r.text.as_str()),
+                now.flipped,
+            );
         }
         if let Some(voted) = self.voter.push(frame.time, now.message.as_ref()) {
             self.message(&voted);
@@ -177,6 +191,21 @@ impl VisionLog {
                 let saved = store
                     .save(now_ms(), "replay", &battle)
                     .and_then(|id| Ok((id, store.events(id)?)));
+                let checks = duelnote_battle::replay::checks(&battle);
+                let mut kept = 0;
+                if let Ok((id, _)) = &saved {
+                    for (i, e) in battle.iter().enumerate().filter(|(i, _)| checks[*i]) {
+                        let crop = self.crops.iter().find(|(t, _)| *t == e.time_ms);
+                        if let Some((_, png)) = crop
+                            && store.save_crop(*id, i, png, now_ms()).is_ok()
+                        {
+                            kept += 1;
+                        }
+                    }
+                }
+                self.crops.clear();
+                let flagged = checks.iter().filter(|c| **c).count();
+                println!("    {flagged} readings to check, {kept} with a crop kept");
                 match saved {
                     Ok((id, back)) if back == battle => {
                         println!("    saved as battle {id}, read back intact")
@@ -191,6 +220,9 @@ impl VisionLog {
     fn message(&mut self, voted: &Voted) {
         if !self.battle_only {
             print_message(voted);
+        }
+        if let Some(png) = self.evidence.take(voted.time) {
+            self.crops.push((voted.time.as_millis() as u64, png));
         }
         let confidence = voted.votes as f32 / voted.frames.max(1) as f32;
         let text = voted.text.clone();
