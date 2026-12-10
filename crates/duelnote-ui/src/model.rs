@@ -483,6 +483,9 @@ pub struct SettingsData {
     pub crop_days: u32,
     pub store_path: String,
     pub reduced_motion: bool,
+    /// The diagnostic log is on, and the folder it writes to.
+    pub diagnostic_log: bool,
+    pub log_folder: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -502,6 +505,7 @@ pub enum SettingAction {
     DownloadPictures,
     /// Downloads adb from Google. Only on the user's click.
     GetAdb,
+    DiagnosticLog(bool),
 }
 
 /// What the live page shows before a battle.

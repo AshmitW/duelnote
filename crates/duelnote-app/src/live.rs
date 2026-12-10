@@ -60,6 +60,7 @@ pub mod keys {
     /// The recorded video read when the source is "recording".
     pub const RECORDING: &str = "recording";
     pub const SETUP_DONE: &str = "setup_done";
+    pub const DIAGNOSTIC_LOG: &str = "diagnostic_log";
     /// Windows and macOS: the window to read, by its app and title.
     pub const WINDOW_APP: &str = "window_app";
     pub const WINDOW_TITLE: &str = "window_title";
@@ -342,6 +343,7 @@ fn open_source(
 fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pick>, scan: Scan) {
     let tell = |ok: bool, text: String| {
         eprintln!("watch: {text}");
+        crate::diag::line(&format!("status: {text}"));
         if let Ok(mut s) = status.lock() {
             *s = Some((ok, text.clone()));
         }
@@ -389,6 +391,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     let mut history_cache: Option<(String, Option<LastTimeData>)> = None;
     // Casual or Ranked, from the preview, kept until the battle is saved.
     let mut battle_mode: Option<String> = None;
+    let mut tally = Tally::default();
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -469,6 +472,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                 }
             }
             let image = Image::new(frame.width, frame.height, frame.rgb.to_vec());
+            let read_started = std::time::Instant::now();
             if frames.is_multiple_of(SCAN_EVERY) && scan.lock().is_ok_and(|s| s.active) {
                 scan_frame(&mut pipeline, &image, calc.as_ref(), &scan);
             }
@@ -479,6 +483,40 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     continue;
                 }
             };
+            tally.frames += 1;
+            tally.ms += read_started.elapsed().as_millis();
+            tally.size = (frame.width, frame.height);
+            for out in &outputs {
+                match out {
+                    Output::Message(_) => tally.messages += 1,
+                    Output::Event(e)
+                        if matches!(e.kind, duelnote_battle::event::EventKind::Hp { .. }) =>
+                    {
+                        tally.health += 1
+                    }
+                    Output::Event(_) => tally.events += 1,
+                    Output::Preview { slots, .. } => {
+                        tally.previews += 1;
+                        tally.recognised = slots
+                            .iter()
+                            .filter(|s| s.sure || s.picked.is_some())
+                            .count();
+                    }
+                    _ => {}
+                }
+            }
+            if tally.since.elapsed() >= DIAG_EVERY {
+                if store
+                    .as_ref()
+                    .is_some_and(|s| flag(s, keys::DIAGNOSTIC_LOG, false))
+                {
+                    crate::diag::set(true);
+                    crate::diag::line(&tally.summary(what));
+                } else {
+                    crate::diag::set(false);
+                }
+                tally = Tally::default();
+            }
             let mut changed = false;
             for out in outputs {
                 match out {
@@ -635,6 +673,55 @@ fn met_before(store: &Store, trainer: &str) -> Option<LastTimeData> {
         Timestamp::now(),
         &jiff::tz::TimeZone::system(),
     )
+}
+
+/// How often the diagnostic log gets a summary.
+const DIAG_EVERY: Duration = Duration::from_secs(10);
+
+/// What the reader did since the last summary: counts only, no text.
+struct Tally {
+    since: std::time::Instant,
+    frames: u64,
+    ms: u128,
+    size: (u32, u32),
+    messages: u64,
+    health: u64,
+    events: u64,
+    previews: u64,
+    recognised: usize,
+}
+
+impl Default for Tally {
+    fn default() -> Self {
+        Self {
+            since: std::time::Instant::now(),
+            frames: 0,
+            ms: 0,
+            size: (0, 0),
+            messages: 0,
+            health: 0,
+            events: 0,
+            previews: 0,
+            recognised: 0,
+        }
+    }
+}
+
+impl Tally {
+    fn summary(&self, source: &str) -> String {
+        let per_frame = self.ms / u128::from(self.frames.max(1));
+        format!(
+            "{source} {}x{}: {} frames, {per_frame} ms each; {} messages, {} health readings, {} other events; team preview seen {} times ({} of 6 recognised)",
+            self.size.0,
+            self.size.1,
+            self.frames,
+            self.messages,
+            self.health,
+            self.events,
+            self.previews,
+            self.recognised
+        )
+    }
 }
 
 /// While scanning, a summary page is read about this often (in frames).

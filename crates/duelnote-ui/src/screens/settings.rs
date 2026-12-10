@@ -261,6 +261,25 @@ impl Render for SettingsView {
                     .control(self.switch("crops", d.keep_crops, SettingAction::KeepCrops, cx)),
             )
             .row(SettingRow::new("Where battles are stored").line(d.store_path.clone()));
+        let folder = d.log_folder.clone();
+        let open_folder =
+            Button::new("open-logs", "Open folder")
+                .compact()
+                .on_click(move |_, _, cx| {
+                    let _ = std::fs::create_dir_all(&folder);
+                    cx.open_url(&format!("file://{folder}"));
+                });
+        let help = SettingGroup::new("Help")
+            .row(
+                SettingRow::new("Diagnostic log")
+                    .line("Records what the reader does, without names or teams, so you can send it with a bug report")
+                    .control(self.switch("diag", d.diagnostic_log, SettingAction::DiagnosticLog, cx)),
+            )
+            .row(
+                SettingRow::new("Log files")
+                    .line(d.log_folder.clone())
+                    .control(open_folder),
+            );
         let look = SettingGroup::new("Look").row(
             SettingRow::new("Reduced motion")
                 .line("No sliding or lifting; short fades only")
@@ -312,7 +331,8 @@ impl Render for SettingsView {
                                     .children(window_list)
                                     .child(data)
                                     .child(battles)
-                                    .child(look),
+                                    .child(look)
+                                    .child(help),
                             ),
                     ),
             )

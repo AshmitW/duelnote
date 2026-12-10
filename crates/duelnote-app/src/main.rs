@@ -2,6 +2,7 @@
 
 mod backend;
 mod bridge;
+mod diag;
 mod history;
 mod live;
 mod scan;

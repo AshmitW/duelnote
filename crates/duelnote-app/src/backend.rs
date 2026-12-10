@@ -221,6 +221,7 @@ impl Backend for StoreBackend {
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
             return None;
         }
+        crate::diag::set(flag(&self.store.borrow(), keys::DIAGNOSTIC_LOG, false));
         // New data comes in the background; the watcher starts with what's cached.
         self.check_data();
         let (picks, received) = mpsc::channel();
@@ -495,6 +496,8 @@ impl Backend for StoreBackend {
                 .as_ref()
                 .map_or("In memory only".into(), |p| p.display().to_string()),
             reduced_motion: flag(&store, keys::REDUCED_MOTION, false),
+            diagnostic_log: flag(&store, keys::DIAGNOSTIC_LOG, false),
+            log_folder: crate::diag::folder().display().to_string(),
         }
     }
 
@@ -523,6 +526,10 @@ impl Backend for StoreBackend {
                 SettingAction::Smogon(b) => store.set_setting(keys::SMOGON, on(*b)),
                 SettingAction::KeepCrops(b) => store.set_setting(keys::KEEP_CROPS, on(*b)),
                 SettingAction::ReducedMotion(b) => store.set_setting(keys::REDUCED_MOTION, on(*b)),
+                SettingAction::DiagnosticLog(b) => {
+                    crate::diag::set(*b);
+                    store.set_setting(keys::DIAGNOSTIC_LOG, on(*b))
+                }
                 SettingAction::CheckData
                 | SettingAction::DownloadPictures
                 | SettingAction::GetAdb => Ok(()),
