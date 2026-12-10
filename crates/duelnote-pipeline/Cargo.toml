@@ -1,0 +1,14 @@
+[package]
+name = "duelnote-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+duelnote-battle = { path = "../duelnote-battle" }
+duelnote-vision = { path = "../duelnote-vision" }
+
+[lints]
+workspace = true

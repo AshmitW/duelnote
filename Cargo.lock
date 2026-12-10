@@ -1724,11 +1724,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "duelnote-pipeline"
+version = "0.5.0"
+dependencies = [
+ "duelnote-battle",
+ "duelnote-vision",
+]
+
+[[package]]
 name = "duelnote-replay"
 version = "0.5.0"
 dependencies = [
  "duelnote-battle",
  "duelnote-capture",
+ "duelnote-pipeline",
  "duelnote-vision",
  "serde",
  "toml 0.9.12+spec-1.1.0",
