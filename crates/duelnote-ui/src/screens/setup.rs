@@ -34,6 +34,8 @@ pub struct SetupView {
     window: Option<WindowChoice>,
     settings: crate::model::SettingsData,
     polling: Option<Task<()>>,
+    /// The downloads asked for at the last step: whether pictures were too.
+    downloading: Option<bool>,
     paste: Entity<TextareaState>,
     check: Option<PasteCheck>,
     error: Option<String>,
@@ -66,6 +68,7 @@ impl SetupView {
             window: None,
             settings,
             polling: None,
+            downloading: None,
             paste,
             check: None,
             error: None,
@@ -103,6 +106,12 @@ impl SetupView {
             self.windows = Some(self.backend.windows());
         }
         cx.notify();
+    }
+
+    /// Starts the last step's downloads, for screenshots.
+    pub fn demo_downloads(&mut self, cx: &mut Context<Self>) {
+        self.step = STEPS - 1;
+        self.start_downloads(true, cx);
     }
 
     /// Opens the window list, for screenshots.
@@ -202,15 +211,124 @@ impl SetupView {
         cx.notify();
     }
 
-    fn finish(&mut self, pictures: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Starts the downloads and stays on the step to show them.
+    fn start_downloads(&mut self, pictures: bool, cx: &mut Context<Self>) {
         self.backend.setting_action(SettingAction::CheckData);
         if pictures {
             self.backend.setting_action(SettingAction::DownloadPictures);
         }
         self.backend.setting_action(SettingAction::FinishSetup);
+        self.settings = self.backend.settings();
+        self.downloading = Some(pictures);
+        self.polling = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(500))
+                    .await;
+                let busy = this
+                    .update(cx, |this, cx| {
+                        this.settings = this.backend.settings();
+                        cx.notify();
+                        this.settings.data_busy || this.settings.pictures_busy
+                    })
+                    .unwrap_or(false);
+                if !busy {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    fn finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = self.on_done.clone() {
             f(window, cx);
         }
+    }
+
+    /// One download's row: name, what's happening, and its bar.
+    fn download_row(title: &str, line: String, fraction: Option<f32>, ok: bool) -> Div {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(space::S3)
+            .px(space::S9)
+            .py(space::S7)
+            .rounded(radius::PANEL)
+            .bg(color::VEIL)
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .type_style(text::TITLE, text::STRONG, color::TEXT)
+                            .child(title.to_string()),
+                    )
+                    .child(
+                        div()
+                            .type_style(
+                                text::CAPTION,
+                                text::REGULAR,
+                                if ok { color::SOFT } else { color::HP_LOW },
+                            )
+                            .child(line),
+                    ),
+            )
+            .child(progress_bar(fraction, color::YOU))
+    }
+
+    fn downloads(&self, pictures: bool, cx: &mut Context<Self>) -> Div {
+        let d = &self.settings;
+        let data = match (&d.data_error, d.data_busy, d.data_ready) {
+            (Some(e), false, _) => (e.clone(), Some(0.), false),
+            (_, true, _) => ("Downloading and checking".to_string(), None, true),
+            (_, false, true) => ("Ready".to_string(), Some(1.), true),
+            (_, false, false) => ("Waiting".to_string(), Some(0.), true),
+        };
+        let pics = match (&d.pictures_error, d.pictures_progress, d.pictures_complete) {
+            (Some(e), None, _) => (e.clone(), Some(0.), false),
+            (_, Some((done, total)), _) if total > 0 => (
+                format!("{done} of {total}"),
+                Some(done as f32 / total as f32),
+                true,
+            ),
+            (_, Some(_), _) => ("Starting".to_string(), None, true),
+            (_, None, true) => ("Ready".to_string(), Some(1.), true),
+            (_, None, false) => ("Waiting".to_string(), Some(0.), true),
+        };
+        let done = !d.data_busy && !(pictures && d.pictures_busy);
+        let go = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| this.finish(window, cx));
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(space::S10)
+            .child(Self::heading(
+                if done { "All set" } else { "Downloading" },
+                if done {
+                    "Everything Duelnote needs is on this computer."
+                } else {
+                    "You can wait here, or carry on: readings and the calc are best once this finishes."
+                },
+            ))
+            .child(
+                div()
+                    .w(px(640.))
+                    .flex()
+                    .flex_col()
+                    .gap(space::S5)
+                    .child(Self::download_row("Sets and game data", data.0, data.1, data.2))
+                    .when(pictures, |el| {
+                        el.child(Self::download_row("Species pictures", pics.0, pics.1, pics.2))
+                    }),
+            )
+            .child(if done {
+                Button::new("setup-start", "Start").primary().on_click(go)
+            } else {
+                Button::new("setup-continue-downloading", "Continue while it downloads").on_click(go)
+            })
     }
 
     fn save_team(&mut self, cx: &mut Context<Self>) {
@@ -449,10 +567,13 @@ impl SetupView {
     }
 
     fn get_data(&self, cx: &mut Context<Self>) -> Div {
-        let both = cx
-            .listener(|this: &mut Self, _: &ClickEvent, window, cx| this.finish(true, window, cx));
-        let data_only = cx
-            .listener(|this: &mut Self, _: &ClickEvent, window, cx| this.finish(false, window, cx));
+        if let Some(pictures) = self.downloading {
+            return self.downloads(pictures, cx);
+        }
+        let both =
+            cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.start_downloads(true, cx));
+        let data_only =
+            cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.start_downloads(false, cx));
         div()
             .flex()
             .flex_col()

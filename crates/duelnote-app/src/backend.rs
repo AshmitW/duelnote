@@ -412,6 +412,8 @@ impl Backend for StoreBackend {
                 .file_name()
                 .map_or(p.clone(), |n| n.to_string_lossy().into_owned())
         });
+        let data_ready = Packs::open(&pack_source(), &paths.packs).is_ok();
+        let (data_error_out, pictures_error_out) = (data_error.clone(), pictures_error.clone());
         let data_line = match (data_error, Packs::open(&pack_source(), &paths.packs)) {
             (Some(e), _) => e,
             (None, Ok(packs)) => {
@@ -482,6 +484,10 @@ impl Backend for StoreBackend {
             pictures_line,
             pictures_complete: cache.complete(),
             pictures_busy: pictures.is_some(),
+            pictures_progress: pictures,
+            data_ready,
+            data_error: data_error_out,
+            pictures_error: pictures_error_out,
             keep_crops: flag(&store, keys::KEEP_CROPS, true),
             crop_days: CROP_DAYS as u32,
             store_path: self
@@ -640,7 +646,14 @@ impl Backend for StoreBackend {
             });
         let paths = Paths::find(self.path.clone());
         let data_ok = Packs::open(&pack_source(), &paths.packs).is_ok();
+        let downloading = match (settings.data_busy, settings.pictures_busy) {
+            (true, true) => Some("data and species pictures".to_string()),
+            (true, false) => Some("data".to_string()),
+            (false, true) => Some("species pictures".to_string()),
+            (false, false) => None,
+        };
         WaitingData {
+            downloading,
             adb_missing: settings.source == SourceKind::Phone && settings.adb.is_none(),
             source: settings.source,
             last,

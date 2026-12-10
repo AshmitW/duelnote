@@ -454,3 +454,21 @@ impl RenderOnce for Switch {
             }))
     }
 }
+
+/// A thin progress bar. `None` shows a busy bar with no known end.
+pub fn progress_bar(fraction: Option<f32>, tint: Rgba) -> Div {
+    let fill = fraction.unwrap_or(0.35).clamp(0., 1.);
+    div()
+        .w_full()
+        .h(px(6.))
+        .rounded(radius::PILL)
+        .bg(color::TRACK)
+        .child(
+            div()
+                .h_full()
+                .w(relative(fill))
+                .rounded(radius::PILL)
+                .bg(tint)
+                .when(fraction.is_none(), |el| el.opacity(0.6)),
+        )
+}

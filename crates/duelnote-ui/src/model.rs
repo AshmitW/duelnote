@@ -472,6 +472,13 @@ pub struct SettingsData {
     pub pictures_line: String,
     pub pictures_complete: bool,
     pub pictures_busy: bool,
+    /// While pictures download: (done, total).
+    pub pictures_progress: Option<(usize, usize)>,
+    /// The data packs are on this computer and readable.
+    pub data_ready: bool,
+    /// What went wrong with the last download, if anything.
+    pub data_error: Option<String>,
+    pub pictures_error: Option<String>,
     pub keep_crops: bool,
     pub crop_days: u32,
     pub store_path: String,
@@ -509,6 +516,8 @@ pub struct WaitingData {
     pub data_ok: bool,
     /// Phone is the source and no adb was found.
     pub adb_missing: bool,
+    /// What is still downloading, such as "data and species pictures".
+    pub downloading: Option<String>,
 }
 
 /// One of their preview slots.

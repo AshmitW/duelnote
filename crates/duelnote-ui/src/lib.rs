@@ -157,9 +157,12 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 screens::settings::apply_motion(backend.settings().reduced_motion, cx);
                 // DUELNOTE_PAGE=settings opens Settings; setup[:step] opens setup,
                 // and setup:window its window list.
-                let setup_step: Option<usize> = open_page
-                    .strip_prefix("setup")
-                    .map(|rest| rest.trim_start_matches(':').parse().unwrap_or(0));
+                let setup_step: Option<usize> = open_page.strip_prefix("setup").map(|rest| {
+                    match rest.trim_start_matches(':') {
+                        "download" => 2,
+                        step => step.parse().unwrap_or(0),
+                    }
+                });
                 let setup = cx.new(|cx| {
                     let mut view = screens::setup::SetupView::new(backend.clone(), window, cx);
                     if let Some(step) = setup_step {
@@ -167,6 +170,9 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     }
                     if open_page == "setup:window" {
                         view.show_windows(cx);
+                    }
+                    if open_page == "setup:download" {
+                        view.demo_downloads(cx);
                     }
                     view
                 });

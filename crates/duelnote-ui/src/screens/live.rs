@@ -54,6 +54,8 @@ pub struct LiveView {
     chooser: Choose,
     backend: Option<Rc<dyn Backend>>,
     on_paste_team: Option<Callback>,
+    /// Re-reads the waiting page while downloads run.
+    download_poll: Option<Task<()>>,
 }
 
 impl LiveView {
@@ -73,6 +75,7 @@ impl LiveView {
             chooser: Rc::new(|_, _, _| {}),
             backend: None,
             on_paste_team: None,
+            download_poll: None,
         }
     }
 
@@ -102,6 +105,32 @@ impl LiveView {
             self.waiting = b.waiting();
             cx.notify();
         }
+        self.follow_downloads(cx);
+    }
+
+    /// While downloads run, re-reads the waiting page every second.
+    fn follow_downloads(&mut self, cx: &mut Context<Self>) {
+        if self.waiting.downloading.is_none() || self.download_poll.is_some() {
+            return;
+        }
+        self.download_poll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let going = this
+                    .update(cx, |this, cx| {
+                        if let Some(b) = &this.backend {
+                            this.waiting = b.waiting();
+                        }
+                        cx.notify();
+                        this.waiting.downloading.is_some()
+                    })
+                    .unwrap_or(false);
+                if !going {
+                    break;
+                }
+            }
+            this.update(cx, |this, _| this.download_poll = None).ok();
+        }));
     }
 
     /// Takes updates from the watcher. Only the newest battle reading in each
@@ -380,6 +409,14 @@ impl LiveView {
                     })
                     .child(status_tag(w.data_ok, w.data_line.clone())),
             );
+        if let Some(what) = &w.downloading {
+            col = col.child(
+                div().mt(space::S7).w_full().child(NoticeCard::new(
+                    format!("Still downloading {what}"),
+                    "You can start a battle now, but readings and the calc are best once this finishes.",
+                )),
+            );
+        }
         if !w.has_team {
             col = col.child(
                 div().mt(space::S7).w_full().child(
