@@ -4,6 +4,8 @@ use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     components::*,
     model::{Backend, SettingAction, SettingsData, SourceKind, WindowChoice},
@@ -168,8 +170,12 @@ impl Render for SettingsView {
         };
         let mut watching = SettingGroup::new("Watching").row(
             SettingRow::new("Where you play").line(source_line).control(
-                Segmented::new("source", &["Phone", "Capture card", "Window"], source_index)
-                    .on_select(move |i, w, cx| source(&i, w, cx)),
+                Segmented::new(
+                    "source",
+                    &["Phone", "Capture card", "Window", "Recording"],
+                    source_index,
+                )
+                .on_select(move |i, w, cx| source(&i, w, cx)),
             ),
         );
         if d.source == SourceKind::Phone
@@ -285,12 +291,15 @@ impl Render for SettingsView {
                             .id("settings-list")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .px(edge)
                             .pt(space::S9)
                             .pb(space::S12)
+                            // A column, so the content keeps its own height
+                            // and the area can scroll.
                             .flex()
-                            .justify_center()
+                            .flex_col()
+                            .items_center()
                             .child(
                                 div()
                                     .w_full()
