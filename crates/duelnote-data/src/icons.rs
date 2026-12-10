@@ -226,8 +226,10 @@ pub(crate) fn agent() -> ureq::Agent {
             let _ = rustls::crypto::ring::default_provider().install_default();
             ureq::Agent::config_builder()
                 .https_only(true)
-                .timeout_global(Some(std::time::Duration::from_secs(30)))
-                .timeout_connect(Some(std::time::Duration::from_secs(10)))
+                // Generous on purpose: a slow connection is fine, only a
+                // stuck one gives up (about 1 KB/s still fits every file).
+                .timeout_global(Some(std::time::Duration::from_secs(10 * 60)))
+                .timeout_connect(Some(std::time::Duration::from_secs(60)))
                 .build()
                 .into()
         })
