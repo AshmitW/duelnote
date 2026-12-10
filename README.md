@@ -34,13 +34,22 @@ The builds are not code-signed, so the system warns you the first time:
 
 ## First run
 
-The setup asks for:
+Setup takes three steps:
 
-1. **Input source.** Pick your phone, capture card, a window or a file.
-2. **Data sources.** Turn each source on or off (see Privacy).
-3. **Icon download (optional).** Duelnote can download menu icons from a third-party community source into a local cache, to recognise the opponent's team at team preview. It works without them, with a short manual pick instead.
+1. **Where you play.** Your phone, a capture card, a window, or a recording you made.
+2. **A team (optional).** Paste one from Showdown or a team builder. You can save more, and pick between them, on the Teams page. Skip it and Duelnote builds your team from what it sees as you play.
+3. **Data.** Duelnote downloads its signed data (sets, usage, the damage calculator) and, if you agree, species pictures from a third-party community source into a local cache. The pictures let it recognise the opponent's team at team preview; without them you name each one when asked.
+
+Everything here can be changed later in Settings.
 
 On a phone, turn on **Do Not Disturb** before playing. Notifications cover the screen and Duelnote marks those moments as unreadable.
+
+## Pages
+
+- **Live:** the battle as it happens: both sides, the log between them, your options with damage ranges, and what to watch for.
+- **History:** every battle, with filters, a Showdown log, a summary or an HTML replay to save.
+- **Review:** step through a battle turn by turn, with the calc at each step and a quick way to fix any reading Duelnote wasn't sure of.
+- **Teams:** your saved teams, favourites first, and the teams you played lately.
 
 ## Privacy
 
