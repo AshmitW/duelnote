@@ -86,6 +86,7 @@ pub enum Page {
     /// A stored battle, opened from History.
     Review,
     Teams,
+    Settings,
 }
 
 /// Switches the window to another page. Set once by the app's root.
@@ -234,9 +235,22 @@ impl RenderOnce for AppBar {
                             .items_center()
                             .justify_center()
                             .rounded(radius::PILL)
-                            .bg(color::VEIL_2)
+                            .bg(if self.page == Some(Page::Settings) {
+                                color::TEXT
+                            } else {
+                                color::VEIL_2
+                            })
                             .cursor_pointer()
-                            .child(icon(Icon::Settings, px(16.), color::SOFT)),
+                            .on_click(|_, window, cx| go(Page::Settings, window, cx))
+                            .child(icon(
+                                Icon::Settings,
+                                px(16.),
+                                if self.page == Some(Page::Settings) {
+                                    color::NIGHT
+                                } else {
+                                    color::SOFT
+                                },
+                            )),
                     ),
             )
             .into_any_element()

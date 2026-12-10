@@ -2,7 +2,13 @@
 
 use std::time::Duration;
 
-use gpui_kit::Animation;
+use gpui_kit::{Animation, App, Global};
+
+/// The user's motion setting, for the whole window.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MotionSetting(pub MotionLevel);
+
+impl Global for MotionSetting {}
 
 /// Durations, in milliseconds.
 pub mod duration {
@@ -17,7 +23,7 @@ pub mod duration {
 }
 
 /// How much the UI animates. Set from Appearance and motion.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MotionLevel {
     #[default]
     Full,
@@ -28,6 +34,11 @@ pub enum MotionLevel {
 }
 
 impl MotionLevel {
+    /// The calmer of this level and the user's setting.
+    pub fn with_setting(self, cx: &App) -> Self {
+        self.max(cx.try_global::<MotionSetting>().map_or(Self::Full, |m| m.0))
+    }
+
     /// The duration to use for an animation of `full` length at this level,
     /// or `None` when the change should be instant.
     pub fn scale(self, full: Duration) -> Option<Duration> {

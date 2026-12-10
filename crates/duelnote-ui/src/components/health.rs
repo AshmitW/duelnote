@@ -62,7 +62,8 @@ fn segment(side: Side, width: f32, fill: Rgba) -> Div {
 }
 
 impl RenderOnce for HealthBar {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.motion = self.motion.with_setting(cx);
         let target = self.fraction;
         let fill = color::health(target);
         let bar_glow = glow::soft(Rgba { a: 0.45, ..fill }, 16.);

@@ -237,7 +237,8 @@ fn bubble(
 }
 
 impl RenderOnce for Spine {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.motion = self.motion.with_setting(cx);
         let id = self.id.clone();
         let motion_level = self.motion;
         let rows: Vec<AnyElement> = self

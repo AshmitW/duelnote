@@ -1,0 +1,233 @@
+//! Settings: where you play, data, battles and look, one column.
+
+use std::{rc::Rc, time::Duration};
+
+use gpui_kit::*;
+
+use crate::{
+    components::*,
+    model::{Backend, SettingAction, SettingsData, SourceKind},
+    motion::{MotionLevel, MotionSetting},
+    theme::{color, layout, layout::Breakpoint, space, text},
+};
+
+/// How often progress is read while a download runs.
+const POLL: Duration = Duration::from_millis(800);
+const COLUMN_W: Pixels = px(720.);
+
+pub struct SettingsView {
+    backend: Rc<dyn Backend>,
+    data: SettingsData,
+    polling: Option<Task<()>>,
+}
+
+/// Applies the motion setting to the whole window.
+pub fn apply_motion(reduced: bool, cx: &mut App) {
+    cx.set_global(MotionSetting(if reduced {
+        MotionLevel::Reduced
+    } else {
+        MotionLevel::Full
+    }));
+}
+
+impl SettingsView {
+    pub fn new(backend: Rc<dyn Backend>) -> Self {
+        let data = backend.settings();
+        Self {
+            backend,
+            data,
+            polling: None,
+        }
+    }
+
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.data = self.backend.settings();
+        self.poll_while_busy(cx);
+        cx.notify();
+    }
+
+    fn act(&mut self, action: SettingAction, cx: &mut Context<Self>) {
+        if let SettingAction::ReducedMotion(on) = action {
+            apply_motion(on, cx);
+        }
+        self.data = self.backend.setting_action(action);
+        self.poll_while_busy(cx);
+        cx.notify();
+    }
+
+    fn poll_while_busy(&mut self, cx: &mut Context<Self>) {
+        if !(self.data.data_busy || self.data.pictures_busy) || self.polling.is_some() {
+            return;
+        }
+        self.polling = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let busy = this
+                    .update(cx, |this, cx| {
+                        this.data = this.backend.settings();
+                        cx.notify();
+                        this.data.data_busy || this.data.pictures_busy
+                    })
+                    .unwrap_or(false);
+                if !busy {
+                    break;
+                }
+            }
+            this.update(cx, |this, _| this.polling = None).ok();
+        }));
+    }
+
+    fn switch(
+        &self,
+        id: &'static str,
+        on: bool,
+        make: fn(bool) -> SettingAction,
+        cx: &mut Context<Self>,
+    ) -> Switch {
+        let act = cx.listener(move |this: &mut Self, on: &bool, _, cx| this.act(make(*on), cx));
+        Switch::new(id, on).on_toggle(move |on, w, cx| act(&on, w, cx))
+    }
+
+    fn button(
+        &self,
+        id: &'static str,
+        label: &str,
+        action: SettingAction,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let act =
+            cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.act(action.clone(), cx));
+        Button::new(id, label.to_string()).compact().on_click(act)
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bp = Breakpoint::for_width(window.viewport_size().width);
+        let narrow = bp == Breakpoint::Narrow;
+        let d = self.data.clone();
+        let source = cx.listener(|this: &mut Self, i: &usize, _, cx| {
+            let kind = match i {
+                1 => SourceKind::Card,
+                2 => SourceKind::Window,
+                _ => SourceKind::Phone,
+            };
+            this.act(SettingAction::Source(kind), cx);
+        });
+        let source_index = match d.source {
+            SourceKind::Phone => 0,
+            SourceKind::Card => 1,
+            SourceKind::Window => 2,
+        };
+        let source_line = match d.source {
+            SourceKind::Phone => "Android phone, over adb (USB or wireless)",
+            SourceKind::Card => "A capture card, opened as a camera",
+            SourceKind::Window => "A window you pick, such as a cast or card viewer",
+        };
+        let mut watching = SettingGroup::new("Watching").row(
+            SettingRow::new("Where you play").line(source_line).control(
+                Segmented::new("source", &["Phone", "Capture card", "Window"], source_index)
+                    .on_select(move |i, w, cx| source(&i, w, cx)),
+            ),
+        );
+        if let Some((ok, status)) = d.status.clone() {
+            watching = watching.row(SettingRow::new("Status").control(status_tag(ok, status)));
+        }
+        let check = if d.data_busy {
+            status_tag(true, "Checking").into_any_element()
+        } else {
+            self.button("check-data", "Check now", SettingAction::CheckData, cx)
+                .into_any_element()
+        };
+        let pictures = if d.pictures_busy {
+            status_tag(true, "Downloading").into_any_element()
+        } else if d.pictures_complete {
+            status_tag(true, "Downloaded").into_any_element()
+        } else {
+            self.button(
+                "download-pictures",
+                "Download",
+                SettingAction::DownloadPictures,
+                cx,
+            )
+            .into_any_element()
+        };
+        let data = SettingGroup::new("Data")
+            .row(
+                SettingRow::new("Sets and game data")
+                    .line(d.data_line.clone())
+                    .control(check),
+            )
+            .row(
+                SettingRow::new("Smogon usage stats")
+                    .line("Monthly: the moves, items and spreads people use")
+                    .control(self.switch("smogon", d.smogon, SettingAction::Smogon, cx)),
+            )
+            .row(SettingRow::new("Data sources").line(d.sources_line.clone()))
+            .row(
+                SettingRow::new("Pictures of each species")
+                    .line(d.pictures_line.clone())
+                    .control(pictures),
+            );
+        let battles = SettingGroup::new("Battles")
+            .row(
+                SettingRow::new("Keep evidence crops")
+                    .line(format!(
+                        "A small picture behind each unsure reading, deleted after {} days",
+                        d.crop_days
+                    ))
+                    .control(self.switch("crops", d.keep_crops, SettingAction::KeepCrops, cx)),
+            )
+            .row(SettingRow::new("Where battles are stored").line(d.store_path.clone()));
+        let look = SettingGroup::new("Look").row(
+            SettingRow::new("Reduced motion")
+                .line("No sliding or lifting; short fades only")
+                .control(self.switch("motion", d.reduced_motion, SettingAction::ReducedMotion, cx)),
+        );
+        let edge = if narrow {
+            layout::EDGE_NARROW
+        } else {
+            layout::EDGE
+        };
+        backdrop()
+            .font_family(crate::theme::FONT_FAMILY)
+            .text_color(color::TEXT)
+            .text_size(text::BODY)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        AppBar::new(Step::Review, div())
+                            .page(Page::Settings)
+                            .narrow(narrow),
+                    )
+                    .child(
+                        div()
+                            .id("settings-list")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(edge)
+                            .pt(space::S9)
+                            .pb(space::S12)
+                            .flex()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(COLUMN_W)
+                                    .flex()
+                                    .flex_col()
+                                    .gap(space::S10)
+                                    .child(watching)
+                                    .child(data)
+                                    .child(battles)
+                                    .child(look),
+                            ),
+                    ),
+            )
+    }
+}

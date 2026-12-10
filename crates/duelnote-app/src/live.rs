@@ -5,7 +5,10 @@
 use std::{
     env,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, Sender},
+    },
     thread,
     time::Duration,
 };
@@ -18,9 +21,10 @@ use duelnote_battle::{
 };
 use duelnote_calc::Calculator;
 use duelnote_capture::{
-    FileOptions, Pace, PhoneOptions, ServerFile, SourceEvent, play_file, start_phone,
+    CardOptions, DEFAULT_FPS, FileOptions, FrameStream, Pace, PhoneOptions, ServerFile,
+    SourceEvent, WindowOptions, play_file, start_card, start_phone, start_window,
 };
-use duelnote_data::packs::{Kind, Packs, Source};
+use duelnote_data::packs::{Kind, Packs, Shard, Source};
 use duelnote_infer::{SetBook, panel::panel};
 use duelnote_pipeline::{Config, Output, Pipeline, save};
 use duelnote_ui::model::{LivePanel, LiveUpdate};
@@ -35,11 +39,35 @@ use crate::{
 /// How long to wait before trying the phone again.
 const RETRY: Duration = Duration::from_secs(5);
 
+/// Setting keys in the store, with their defaults.
+pub mod keys {
+    /// "phone", "card" or "window".
+    pub const SOURCE: &str = "source";
+    pub const SMOGON: &str = "smogon";
+    pub const KEEP_CROPS: &str = "keep_crops";
+    pub const REDUCED_MOTION: &str = "reduced_motion";
+    /// Linux window capture: the portal's token for the window picked last.
+    pub const WINDOW_TOKEN: &str = "window_token";
+}
+
+/// A yes/no setting, "on" or "off" in the store.
+pub fn flag(store: &Store, key: &str, default: bool) -> bool {
+    match store.setting(key).ok().flatten().as_deref() {
+        Some("on") => true,
+        Some("off") => false,
+        _ => default,
+    }
+}
+
+/// The watcher's latest status, shared with the Settings page.
+pub type Status = Arc<Mutex<Option<(bool, String)>>>;
+
 /// Where the watcher finds its files. Each can be overridden for development.
 pub struct Paths {
     pub store: Option<PathBuf>,
     pub models: Option<PathBuf>,
-    pub icons: Option<PathBuf>,
+    /// The species pictures, where they are or will be downloaded.
+    pub icon_dir: PathBuf,
     pub packs: PathBuf,
 }
 
@@ -55,16 +83,20 @@ impl Paths {
             .chain(exe_dir.map(|d| d.join("models")))
             .chain(data.as_ref().map(|d| d.join("models")))
             .find(|d| d.join("pp-ocrv6-small-rec").exists());
-        let icons = env::var_os("DUELNOTE_ICONS")
-            .map(PathBuf::from)
-            .or_else(|| data.as_ref().map(|d| d.join("icons")))
-            .filter(|d| d.is_dir());
+        let data = data.unwrap_or_else(env::temp_dir);
         Self {
             store,
             models,
-            icons,
-            packs: data.clone().unwrap_or_else(env::temp_dir).join("packs"),
+            icon_dir: env::var_os("DUELNOTE_ICONS")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| data.join("icons")),
+            packs: data.join("packs"),
         }
+    }
+
+    /// The pictures folder, when there is one.
+    fn icons(&self) -> Option<PathBuf> {
+        self.icon_dir.is_dir().then(|| self.icon_dir.clone())
     }
 }
 
@@ -76,7 +108,7 @@ struct Calc {
 
 /// The pack source: the official one, or a local one for development
 /// (`DUELNOTE_PACKS` names a manifest, `DUELNOTE_PACKS_KEY` its key).
-fn pack_source() -> Source {
+pub fn pack_source() -> Source {
     let mut source = Source::official();
     if let (Ok(manifest), Ok(key)) = (env::var("DUELNOTE_PACKS"), env::var("DUELNOTE_PACKS_KEY")) {
         source.name = "local".into();
@@ -86,9 +118,14 @@ fn pack_source() -> Source {
     source
 }
 
-fn load_book(paths: &Paths, tell: &dyn Fn(bool, String)) -> Option<(Packs, SetBook)> {
+/// Which shards to leave out: usage statistics when the user turned them off.
+pub fn skip(smogon: bool) -> impl Fn(&Shard) -> bool {
+    move |s: &Shard| !smogon && s.kind == Kind::Usage
+}
+
+fn load_book(paths: &Paths, smogon: bool, tell: &dyn Fn(bool, String)) -> Option<(Packs, SetBook)> {
     let source = pack_source();
-    if let Err(e) = duelnote_data::packs::update(&source, &paths.packs, &|_| false) {
+    if let Err(e) = duelnote_data::packs::update(&source, &paths.packs, &skip(smogon)) {
         tell(false, format!("Couldn't update data: {e}"));
     }
     let packs = Packs::open(&source, &paths.packs).ok()?;
@@ -117,11 +154,11 @@ fn playing(teams: &[StoredTeam], state: &BattleState) -> Option<(i64, Vec<TeamMe
 
 /// Starts watching. Updates arrive on the returned channel until the window
 /// drops it.
-pub fn start(paths: Paths) -> Receiver<LiveUpdate> {
+pub fn start(paths: Paths, status: Status) -> Receiver<LiveUpdate> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("duelnote-watch".into())
-        .spawn(move || run(paths, tx))
+        .spawn(move || run(paths, tx, status))
         .expect("watcher thread");
     rx
 }
@@ -130,9 +167,54 @@ fn now_ms() -> i64 {
     Timestamp::now().as_millisecond()
 }
 
-fn run(paths: Paths, tx: Sender<LiveUpdate>) {
+/// Starts the source the user picked. Phone needs scrcpy's server.
+fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), String> {
+    if let Some(path) = env::var_os("DUELNOTE_FILE") {
+        // Plays a recording as if it were live, for development.
+        let mut options = FileOptions::new(path);
+        options.pace = match env::var("DUELNOTE_FILE_PACE").as_deref() {
+            Ok("fast") => Pace::Fastest,
+            _ => Pace::RealTime,
+        };
+        return Ok((play_file(options), "recording"));
+    }
+    let kind = store
+        .and_then(|s| s.setting(keys::SOURCE).ok().flatten())
+        .unwrap_or_else(|| "phone".into());
+    match kind.as_str() {
+        "card" => Ok((
+            start_card(CardOptions {
+                index: 0,
+                sample_fps: DEFAULT_FPS,
+            }),
+            "capture card",
+        )),
+        "window" => Ok((
+            start_window(WindowOptions {
+                restore_token: store.and_then(|s| s.setting(keys::WINDOW_TOKEN).ok().flatten()),
+                window_id: None,
+                sample_fps: DEFAULT_FPS,
+            }),
+            "window",
+        )),
+        _ => {
+            let server = ServerFile::system().ok_or("scrcpy isn't installed")?;
+            let mut options = PhoneOptions::new(server);
+            options.serial = env::var("DUELNOTE_PHONE").ok();
+            options.display_id = env::var("DUELNOTE_PHONE_DISPLAY")
+                .ok()
+                .and_then(|d| d.parse().ok());
+            Ok((start_phone(options), "phone"))
+        }
+    }
+}
+
+fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
     let tell = |ok: bool, text: String| {
         eprintln!("watch: {text}");
+        if let Ok(mut s) = status.lock() {
+            *s = Some((ok, text.clone()));
+        }
         let _ = tx.send(LiveUpdate::Status { ok, text });
     };
     let Some(models) = paths.models.clone() else {
@@ -144,10 +226,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
         .as_ref()
         .and_then(|s| s.word_fixes().ok())
         .unwrap_or_default();
+    let keep_crops = store
+        .as_ref()
+        .is_none_or(|s| flag(s, keys::KEEP_CROPS, true));
+    let smogon = store.as_ref().is_none_or(|s| flag(s, keys::SMOGON, true));
     let mut pipeline = match Pipeline::new(Config {
         models,
-        icons: paths.icons.clone(),
-        keep_crops: true,
+        icons: paths.icons(),
+        keep_crops,
         fixes,
     }) {
         Ok(p) => p,
@@ -156,7 +242,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
             return;
         }
     };
-    let (packs, book) = match load_book(&paths, &tell) {
+    let (packs, book) = match load_book(&paths, smogon, &tell) {
         Some((packs, book)) => (Some(packs), Some(book)),
         None => (None, None),
     };
@@ -165,30 +251,15 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
         .zip(book.clone())
         .and_then(|(p, b)| load_calc(p, b));
     let mut teams = saved_teams(store.as_ref());
-    let Some(server) = ServerFile::system() else {
-        tell(false, "scrcpy isn't installed".into());
-        return;
-    };
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     loop {
-        let stream = match env::var_os("DUELNOTE_FILE") {
-            // Plays a recording as if it were the phone, for development.
-            Some(path) => {
-                let mut options = FileOptions::new(path);
-                options.pace = match env::var("DUELNOTE_FILE_PACE").as_deref() {
-                    Ok("fast") => Pace::Fastest,
-                    _ => Pace::RealTime,
-                };
-                play_file(options)
-            }
-            None => {
-                let mut options = PhoneOptions::new(server.clone());
-                options.serial = env::var("DUELNOTE_PHONE").ok();
-                options.display_id = env::var("DUELNOTE_PHONE_DISPLAY")
-                    .ok()
-                    .and_then(|d| d.parse().ok());
-                start_phone(options)
+        let (stream, what) = match open_source(store.as_ref()) {
+            Ok(opened) => opened,
+            Err(e) => {
+                tell(false, e);
+                thread::sleep(RETRY);
+                continue;
             }
         };
         let mut connected = false;
@@ -196,7 +267,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
             let frame = match event {
                 SourceEvent::Frame(frame) => frame,
                 SourceEvent::Failed(e) => {
-                    tell(false, format!("Can't reach the phone: {e}"));
+                    tell(false, format!("Can't read the {what}: {e}"));
                     break;
                 }
                 SourceEvent::Ended => {
@@ -206,16 +277,21 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
                     }
                     break;
                 }
-                SourceEvent::RestoreToken(_) => continue,
+                SourceEvent::RestoreToken(token) => {
+                    if let Some(store) = store.as_mut() {
+                        let _ = store.set_setting(keys::WINDOW_TOKEN, &token);
+                    }
+                    continue;
+                }
             };
             if !connected {
                 connected = true;
-                let what = if env::var_os("DUELNOTE_FILE").is_some() {
-                    "Playing a recording"
-                } else {
-                    "Phone connected"
+                let text = match what {
+                    "recording" => "Playing a recording".to_string(),
+                    "phone" => "Phone connected".to_string(),
+                    other => format!("Reading the {other}"),
                 };
-                tell(true, what.into());
+                tell(true, text);
             }
             let image = Image::new(frame.width, frame.height, frame.rgb.to_vec());
             let outputs = match pipeline.frame(frame.time, &image) {
@@ -247,7 +323,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
                         ))));
                         let team = playing(&teams, &BattleState::from_events(&done)).map(|t| t.0);
                         if let Some(store) = store.as_mut() {
-                            match save(store, started_at, "phone", &done, &crops) {
+                            match save(store, started_at, what, &done, &crops) {
                                 Ok(id) => {
                                     if let Err(e) = store.set_battle_team(id, team) {
                                         tell(
@@ -280,7 +356,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
             }
         }
         if !connected {
-            tell(false, "Can't reach the phone".into());
+            tell(false, format!("Can't reach the {what}"));
         }
         thread::sleep(RETRY);
     }

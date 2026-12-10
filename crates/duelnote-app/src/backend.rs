@@ -1,33 +1,52 @@
-//! The window's view of stored battles: history, review and fixes.
+//! The window's view of the store: history, review and fixes, teams and settings.
 
-use std::{cell::RefCell, fs, path::PathBuf};
-
-use duelnote_battle::{
-    event::EventKind,
-    message::parse,
-    storage::{Edit, Store},
+use std::{
+    cell::RefCell,
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    thread,
 };
+
 use duelnote_battle::{
-    event::Format,
+    event::{EventKind, Format},
+    message::parse,
     state::BattleState,
+    storage::{Edit, Store},
     team::{draft, parse_team, write_team},
 };
+use duelnote_data::{
+    icons::{IconCache, IconManifest},
+    packs::{self, Packs},
+};
 use duelnote_ui::model::{
-    Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, TeamAction, TeamsData,
+    Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, SettingAction,
+    SettingsData, SourceKind, TeamAction, TeamsData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::{
     bridge::{history_entry, review_data},
+    live::{Paths, Status, flag, keys, pack_source, skip},
     teams::{Played, default_name, members, teams_data},
 };
 
-/// Evidence crops are deleted after this many days (the default until the
-/// settings screen can change it).
+/// Evidence crops are deleted after this many days.
 const CROP_DAYS: i64 = 30;
+
+/// Downloads running in the background, for the Settings page.
+#[derive(Default)]
+struct Jobs {
+    data_busy: bool,
+    data_error: Option<String>,
+    pictures: Option<(usize, usize)>,
+    pictures_error: Option<String>,
+}
 
 pub struct StoreBackend {
     store: RefCell<Store>,
+    status: Status,
+    jobs: Arc<Mutex<Jobs>>,
     /// The store's file, for the watcher's own connection.
     path: Option<PathBuf>,
     /// Crops written out for the review screen to show.
@@ -38,6 +57,8 @@ impl StoreBackend {
     pub fn new(store: Store, crops: PathBuf) -> Self {
         Self {
             store: RefCell::new(store),
+            status: Status::default(),
+            jobs: Arc::default(),
             path: None,
             crops,
         }
@@ -89,6 +110,52 @@ impl StoreBackend {
     }
 }
 
+impl StoreBackend {
+    fn check_data(&self) {
+        let paths = Paths::find(self.path.clone());
+        let smogon = flag(&self.store.borrow(), keys::SMOGON, true);
+        let jobs = self.jobs.clone();
+        if let Ok(mut j) = jobs.lock() {
+            if j.data_busy {
+                return;
+            }
+            j.data_busy = true;
+            j.data_error = None;
+        }
+        thread::spawn(move || {
+            let result = packs::update(&pack_source(), &paths.packs, &skip(smogon));
+            if let Ok(mut j) = jobs.lock() {
+                j.data_busy = false;
+                j.data_error = result.err().map(|e| format!("Couldn't update: {e}"));
+            }
+        });
+    }
+
+    fn download_pictures(&self) {
+        let dir = Paths::find(self.path.clone()).icon_dir;
+        let jobs = self.jobs.clone();
+        if let Ok(mut j) = jobs.lock() {
+            if j.pictures.is_some() {
+                return;
+            }
+            j.pictures = Some((0, 0));
+            j.pictures_error = None;
+        }
+        thread::spawn(move || {
+            let progress_jobs = jobs.clone();
+            let result = IconCache::new(dir).download(&IconManifest::builtin(), |done, total| {
+                if let Ok(mut j) = progress_jobs.lock() {
+                    j.pictures = Some((done, total));
+                }
+            });
+            if let Ok(mut j) = jobs.lock() {
+                j.pictures = None;
+                j.pictures_error = result.err().map(|e| format!("Couldn't download: {e}"));
+            }
+        });
+    }
+}
+
 fn now_ms() -> i64 {
     Timestamp::now().as_millisecond()
 }
@@ -99,9 +166,10 @@ impl Backend for StoreBackend {
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
             return None;
         }
-        Some(crate::live::start(crate::live::Paths::find(
-            self.path.clone(),
-        )))
+        Some(crate::live::start(
+            Paths::find(self.path.clone()),
+            self.status.clone(),
+        ))
     }
 
     fn history(&self) -> Vec<HistoryEntry> {
@@ -240,6 +308,95 @@ impl Backend for StoreBackend {
             .map_err(|e| e.to_string())
     }
 
+    fn settings(&self) -> SettingsData {
+        let store = self.store.borrow();
+        let paths = Paths::find(self.path.clone());
+        let jobs = self.jobs.lock().map(|j| {
+            (
+                j.data_busy,
+                j.data_error.clone(),
+                j.pictures,
+                j.pictures_error.clone(),
+            )
+        });
+        let (data_busy, data_error, pictures, pictures_error) =
+            jobs.unwrap_or((false, None, None, None));
+        let source = match store.setting(keys::SOURCE).ok().flatten().as_deref() {
+            Some("card") => SourceKind::Card,
+            Some("window") => SourceKind::Window,
+            _ => SourceKind::Phone,
+        };
+        let data_line = match (data_error, Packs::open(&pack_source(), &paths.packs)) {
+            (Some(e), _) => e,
+            (None, Ok(packs)) => {
+                let size: u64 = packs.manifest.shards.iter().map(|s| s.size).sum();
+                let built = packs.manifest.built_at.get(..10).unwrap_or("").to_string();
+                format!("Built {built}, {:.1} MB", size as f64 / 1e6)
+            }
+            (None, Err(_)) => "Not downloaded yet".into(),
+        };
+        let manifest = IconManifest::builtin();
+        let cache = IconCache::new(&paths.icon_dir).status(&manifest);
+        let pictures_line = match (pictures, pictures_error) {
+            (Some((done, total)), _) => format!("Downloading, {done} of {total}"),
+            (None, Some(e)) => e,
+            (None, None) if cache.complete() => {
+                format!("{} pictures, on this computer only", cache.present)
+            }
+            (None, None) => {
+                "Helps recognise their team at preview. Saved on this computer only".into()
+            }
+        };
+        SettingsData {
+            source,
+            status: self.status.lock().ok().and_then(|s| s.clone()),
+            data_line,
+            data_busy,
+            smogon: flag(&store, keys::SMOGON, true),
+            sources_line: "Duelnote's own data source".into(),
+            pictures_line,
+            pictures_complete: cache.complete(),
+            pictures_busy: pictures.is_some(),
+            keep_crops: flag(&store, keys::KEEP_CROPS, true),
+            crop_days: CROP_DAYS as u32,
+            store_path: self
+                .path
+                .as_ref()
+                .map_or("In memory only".into(), |p| p.display().to_string()),
+            reduced_motion: flag(&store, keys::REDUCED_MOTION, false),
+        }
+    }
+
+    fn setting_action(&self, action: SettingAction) -> SettingsData {
+        let on = |b: bool| if b { "on" } else { "off" };
+        let saved = {
+            let mut store = self.store.borrow_mut();
+            match &action {
+                SettingAction::Source(kind) => store.set_setting(
+                    keys::SOURCE,
+                    match kind {
+                        SourceKind::Phone => "phone",
+                        SourceKind::Card => "card",
+                        SourceKind::Window => "window",
+                    },
+                ),
+                SettingAction::Smogon(b) => store.set_setting(keys::SMOGON, on(*b)),
+                SettingAction::KeepCrops(b) => store.set_setting(keys::KEEP_CROPS, on(*b)),
+                SettingAction::ReducedMotion(b) => store.set_setting(keys::REDUCED_MOTION, on(*b)),
+                SettingAction::CheckData | SettingAction::DownloadPictures => Ok(()),
+            }
+        };
+        if let Err(e) = saved {
+            eprintln!("couldn't save the setting: {e}");
+        }
+        match action {
+            SettingAction::CheckData => self.check_data(),
+            SettingAction::DownloadPictures => self.download_pictures(),
+            _ => {}
+        }
+        self.settings()
+    }
+
     fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData> {
         {
             let mut store = self.store.borrow_mut();
@@ -293,6 +450,22 @@ mod tests {
             hp_before: None,
             hp_after: None,
         }
+    }
+
+    #[test]
+    fn settings_are_kept() {
+        let backend = StoreBackend::new(
+            Store::in_memory().unwrap(),
+            std::env::temp_dir().join("duelnote-test-crops"),
+        );
+        let first = backend.settings();
+        assert!(first.keep_crops && first.smogon && !first.reduced_motion);
+        assert_eq!(first.source, SourceKind::Phone);
+        backend.setting_action(SettingAction::KeepCrops(false));
+        backend.setting_action(SettingAction::ReducedMotion(true));
+        let after = backend.setting_action(SettingAction::Source(SourceKind::Window));
+        assert!(!after.keep_crops && after.reduced_motion);
+        assert_eq!(after.source, SourceKind::Window);
     }
 
     #[test]

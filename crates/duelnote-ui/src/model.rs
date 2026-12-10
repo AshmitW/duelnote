@@ -173,6 +173,15 @@ pub trait Backend {
         let _ = paste;
         Err("Pastes can't be read here".into())
     }
+    fn settings(&self) -> SettingsData {
+        SettingsData::default()
+    }
+    /// Applies a change and returns the settings as they now read. Downloads
+    /// carry on in the background; `settings` reports their progress.
+    fn setting_action(&self, action: SettingAction) -> SettingsData {
+        let _ = action;
+        self.settings()
+    }
 }
 
 /// How a battler's health is known.
@@ -356,3 +365,45 @@ pub enum TeamAction {
 
 /// What a paste reads as, before saving: one line per member, or what is wrong.
 pub type PasteCheck = Result<Vec<MemberData>, String>;
+
+/// Where the game is read from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourceKind {
+    #[default]
+    Phone,
+    Card,
+    Window,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SettingsData {
+    pub source: SourceKind,
+    /// The latest status from the watcher, such as "Phone connected".
+    pub status: Option<(bool, String)>,
+    /// "Updated today, 3.4 MB", or what is wrong.
+    pub data_line: String,
+    pub data_busy: bool,
+    pub smogon: bool,
+    /// "Duelnote's own source".
+    pub sources_line: String,
+    /// "424 pictures on this computer", "Not downloaded" or progress.
+    pub pictures_line: String,
+    pub pictures_complete: bool,
+    pub pictures_busy: bool,
+    pub keep_crops: bool,
+    pub crop_days: u32,
+    pub store_path: String,
+    pub reduced_motion: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingAction {
+    Source(SourceKind),
+    Smogon(bool),
+    KeepCrops(bool),
+    ReducedMotion(bool),
+    /// Checks for new data packs now.
+    CheckData,
+    /// Downloads the species pictures. Only on the user's click.
+    DownloadPictures,
+}

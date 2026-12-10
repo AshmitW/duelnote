@@ -21,6 +21,7 @@ struct Root {
     history: Entity<screens::history::HistoryView>,
     review: Entity<screens::review::ReviewView>,
     teams: Entity<screens::teams::TeamsView>,
+    settings: Entity<screens::settings::SettingsView>,
     page: components::Page,
 }
 
@@ -31,6 +32,7 @@ impl Render for Root {
             components::Page::History => self.history.clone().into(),
             components::Page::Review => self.review.clone().into(),
             components::Page::Teams => self.teams.clone().into(),
+            components::Page::Settings => self.settings.clone().into(),
         }
     }
 }
@@ -123,8 +125,13 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     }
                     view
                 });
+                let settings = cx.new(|_| screens::settings::SettingsView::new(backend.clone()));
+                screens::settings::apply_motion(backend.settings().reduced_motion, cx);
+                // DUELNOTE_PAGE=settings opens Settings.
                 let page = if open_page.starts_with("teams") {
                     components::Page::Teams
+                } else if open_page == "settings" {
+                    components::Page::Settings
                 } else {
                     page
                 };
@@ -133,6 +140,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     history: history.clone(),
                     review: review.clone(),
                     teams: teams.clone(),
+                    settings: settings.clone(),
                     page,
                 });
                 let weak = root.downgrade();
@@ -149,6 +157,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     let backend = backend.clone();
                     let history = history.downgrade();
                     let teams = teams.downgrade();
+                    let settings = settings.downgrade();
                     cx.set_global(components::Navigate(Rc::new(move |page, _, cx| {
                         // Coming back to History picks up fixes made in review.
                         if page == components::Page::History {
@@ -158,6 +167,9 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         // And Teams picks up battles played since.
                         if page == components::Page::Teams {
                             teams.update(cx, |t, cx| t.refresh(cx)).ok();
+                        }
+                        if page == components::Page::Settings {
+                            settings.update(cx, |s, cx| s.refresh(cx)).ok();
                         }
                         show(page, cx);
                     })));

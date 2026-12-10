@@ -7,6 +7,7 @@ mod dial;
 mod health;
 mod history;
 mod primitives;
+mod settings;
 mod side_card;
 mod spine;
 mod teams;
@@ -20,9 +21,10 @@ pub use dial::{Clocks, InlineTimer, TurnDial};
 pub use health::{HealthBar, HealthCurve};
 pub use history::{HistoryRow, Segmented, day_pill};
 pub use primitives::{
-    Button, ButtonKind, Disclosure, Rich, SectionLabel, Side, Tag, TagKind, TextStyleExt, TypeChip,
-    icon, picture, veil_panel,
+    Button, ButtonKind, Disclosure, Rich, SectionLabel, Side, Switch, Tag, TagKind, TextStyleExt,
+    TypeChip, icon, picture, veil_panel,
 };
+pub use settings::{SettingGroup, SettingRow, status_tag};
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use spine::{Spine, SpineEvent, SpineItem};
 pub use teams::{MemberChip, TeamCard, TeamDetail, UnsavedTeamBanner};

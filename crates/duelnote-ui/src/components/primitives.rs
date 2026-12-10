@@ -403,3 +403,54 @@ impl RenderOnce for Disclosure {
             .when_some(self.on_toggle, |el, f| el.on_click(f))
     }
 }
+
+/// An on/off switch: a pill with a knob, filled with your colour when on.
+#[derive(IntoElement)]
+pub struct Switch {
+    id: ElementId,
+    on: bool,
+    on_toggle: Option<Toggle>,
+}
+
+type Toggle = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+impl Switch {
+    pub fn new(id: impl Into<ElementId>, on: bool) -> Self {
+        Self {
+            id: id.into(),
+            on,
+            on_toggle: None,
+        }
+    }
+
+    /// Called with the new value.
+    pub fn on_toggle(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(std::rc::Rc::new(f));
+        self
+    }
+}
+
+impl RenderOnce for Switch {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let on = self.on;
+        let toggle = self.on_toggle;
+        div()
+            .id(self.id)
+            .w(px(44.))
+            .h(px(26.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(3.))
+            .rounded(radius::PILL)
+            .bg(if on { color::YOU } else { color::VEIL_2 })
+            .when(on, |el| el.justify_end())
+            .cursor_pointer()
+            .when_some(toggle, |el, f| el.on_click(move |_, w, cx| f(!on, w, cx)))
+            .child(div().size(px(20.)).rounded(radius::PILL).bg(if on {
+                color::NIGHT
+            } else {
+                color::SOFT
+            }))
+    }
+}

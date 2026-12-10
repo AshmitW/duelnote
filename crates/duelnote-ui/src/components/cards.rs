@@ -217,7 +217,8 @@ impl OptionCard {
 }
 
 impl RenderOnce for OptionCard {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.motion = self.motion.with_setting(cx);
         if self.row {
             return self.render_row();
         }
