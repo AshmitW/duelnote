@@ -73,6 +73,15 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
     let mut state = BattleState::default();
     let mut last_target = None;
     let mut started = false;
+    // Where the last hit on each side this turn ends (own, opponent). Health
+    // is read off the HUD only when the menu comes back, so a drop lands
+    // after later messages; it goes back to just after the hit that caused it.
+    let mut hit_end: [Option<usize>; 2] = [None, None];
+    let mut last_attacked: Option<Side> = None;
+    let slot = |side: Side| match side {
+        Side::Own => 0,
+        Side::Opponent => 1,
+    };
     for e in events {
         // Names resolve against the state before the event (who was where).
         match &e.kind {
@@ -84,18 +93,29 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
                 lines.push("|start".into());
                 started = true;
             }
-            EventKind::TurnStarted => lines.push(format!("|turn|{}", e.turn)),
+            EventKind::TurnStarted => {
+                hit_end = [None, None];
+                last_attacked = None;
+                lines.push(format!("|turn|{}", e.turn));
+            }
             EventKind::Hp { mon, hp } => {
                 if let Some(side) = e.side {
                     let before = state.mon(side, mon).and_then(|m| m.hp);
                     let lost = before.is_some_and(|b| b.fraction() > hp.fraction());
                     let verb = if lost { "-damage" } else { "-heal" };
                     if before.is_some() {
-                        lines.push(format!(
-                            "|{verb}|{}|{}",
-                            ident(&state, side, mon),
-                            hp_text(*hp)
-                        ));
+                        let line = format!("|{verb}|{}|{}", ident(&state, side, mon), hp_text(*hp));
+                        match hit_end[slot(side)].filter(|_| lost) {
+                            Some(at) => {
+                                lines.insert(at, line);
+                                for end in hit_end.iter_mut().flatten() {
+                                    if *end >= at {
+                                        *end += 1;
+                                    }
+                                }
+                            }
+                            None => lines.push(line),
+                        }
                     }
                 }
             }
@@ -114,7 +134,24 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
                     started = true;
                 }
                 state.apply(e);
+                let before = lines.len();
                 message_lines(&state, m, &mut last_target, &mut lines);
+                match m {
+                    Message::UsedMove { mon, .. } => {
+                        let foe = mon.side.other();
+                        hit_end[slot(foe)] = Some(lines.len());
+                        last_attacked = Some(foe);
+                    }
+                    Message::Effective { target, .. } | Message::CriticalHit { target } => {
+                        let side = target.as_ref().map(|t| t.side).or(last_attacked);
+                        if let Some(side) = side
+                            && hit_end[slot(side)] == Some(before)
+                        {
+                            hit_end[slot(side)] = Some(lines.len());
+                        }
+                    }
+                    _ => {}
+                }
                 continue;
             }
         }
@@ -433,6 +470,35 @@ mod tests {
         assert!(log.contains("|poke|p2|Tatsugiri-Droopy, L50|"));
         assert!(log.contains(
             "|move|p1a: Metagross|Meteor Mash|p2a: Tatsugiri\n|-resisted|p2a: Tatsugiri\n"
+        ));
+    }
+
+    #[test]
+    fn late_health_readings_go_after_the_hit() {
+        let hp = |turn, mon: &str, p| {
+            ev(
+                turn,
+                EventKind::Hp {
+                    mon: mon.into(),
+                    hp: Hp::Percent(p),
+                },
+                Some(Side::Opponent),
+            )
+        };
+        let events = vec![
+            msg(0, "Teo sent out Regidrago!"),
+            msg(0, "Go! Pawmot!"),
+            hp(0, "Regidrago", 100),
+            ev(1, EventKind::TurnStarted, None),
+            msg(1, "Pawmot used Ice Punch!"),
+            msg(1, "It's super effective!"),
+            msg(1, "The opposing Regidrago used Dragon Energy!"),
+            hp(1, "Regidrago", 12),
+        ];
+        let log = showdown_log(&events, "Me");
+        assert!(log.contains(
+            "|move|p1a: Pawmot|Ice Punch|p2a: Regidrago\n|-supereffective|p2a: Regidrago\n\
+             |-damage|p2a: Regidrago|12/100\n|move|p2a: Regidrago|Dragon Energy|"
         ));
     }
 
