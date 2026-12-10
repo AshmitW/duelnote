@@ -78,12 +78,66 @@ impl RenderOnce for JourneyPill {
     }
 }
 
+/// The app's top-level pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Live,
+    History,
+}
+
+/// Switches the window to another page. Set once by the app's root.
+#[derive(Clone)]
+pub struct Navigate(pub NavigateFn);
+
+pub type NavigateFn = std::rc::Rc<dyn Fn(Page, &mut Window, &mut App)>;
+
+impl Global for Navigate {}
+
+fn go(page: Page, window: &mut Window, cx: &mut App) {
+    if let Some(nav) = cx.try_global::<Navigate>().cloned() {
+        (nav.0)(page, window, cx);
+    }
+}
+
+/// Live | History, with the current page filled.
+fn page_pill(current: Page) -> Div {
+    let mut row = div()
+        .flex()
+        .items_center()
+        .gap(space::S1)
+        .p(px(5.))
+        .rounded(radius::PILL)
+        .bg(color::VEIL_2);
+    for (page, label) in [(Page::Live, "Live"), (Page::History, "History")] {
+        let on = page == current;
+        row = row.child(
+            div()
+                .id(label)
+                .px(space::S7)
+                .py(px(7.))
+                .rounded(radius::PILL)
+                .cursor_pointer()
+                .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                .when(on, |el| {
+                    el.bg(color::TEXT)
+                        .text_color(color::NIGHT)
+                        .font_weight(text::STRONG)
+                })
+                .on_click(move |_, window, cx| go(page, window, cx))
+                .child(label),
+        );
+    }
+    row
+}
+
 /// The floating top row: mark and name, the journey pill, match info and settings.
 #[derive(IntoElement)]
 pub struct AppBar {
     step: Step,
     info: AnyElement,
     narrow: bool,
+    /// Show the Live | History switch instead of the journey pill.
+    page: Option<Page>,
 }
 
 impl AppBar {
@@ -92,7 +146,14 @@ impl AppBar {
             step,
             info: info.into_any_element(),
             narrow: false,
+            page: None,
         }
+    }
+
+    /// A page outside a battle, such as History: the centre switches pages.
+    pub fn page(mut self, page: Page) -> Self {
+        self.page = Some(page);
+        self
     }
 
     /// Narrow: the mark alone on the left, the journey pill on the right.
@@ -113,7 +174,10 @@ impl RenderOnce for AppBar {
                 .px(px(18.))
                 .pt(space::S8)
                 .child(img(MARK).size(px(26.)).rounded(px(7.)))
-                .child(JourneyPill::new(self.step))
+                .child(match self.page {
+                    Some(page) => page_pill(page).into_any_element(),
+                    None => JourneyPill::new(self.step).into_any_element(),
+                })
                 .into_any_element();
         }
         let brand = div()
@@ -131,12 +195,30 @@ impl RenderOnce for AppBar {
             .px(px(28.))
             .pt(px(18.))
             .child(corner(div()).child(brand))
-            .child(JourneyPill::new(self.step))
+            .child(match self.page {
+                Some(page) => page_pill(page).into_any_element(),
+                None => JourneyPill::new(self.step).into_any_element(),
+            })
             .child(
                 corner(div())
                     .justify_end()
                     .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
                     .child(self.info)
+                    .when(self.page.is_none(), |el| {
+                        el.child(
+                            div()
+                                .id("history")
+                                .size(px(34.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(radius::PILL)
+                                .bg(color::VEIL_2)
+                                .cursor_pointer()
+                                .on_click(|_, window, cx| go(Page::History, window, cx))
+                                .child(icon(Icon::History, px(16.), color::SOFT)),
+                        )
+                    })
                     .child(
                         div()
                             .id("settings")

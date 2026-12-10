@@ -1,4 +1,5 @@
 //! Screens compose components; they never restyle them.
 
+pub mod history;
 pub mod live;
 pub mod review;

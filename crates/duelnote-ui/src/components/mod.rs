@@ -5,6 +5,7 @@ mod cards;
 mod chrome;
 mod dial;
 mod health;
+mod history;
 mod primitives;
 mod side_card;
 mod spine;
@@ -13,9 +14,10 @@ pub use cards::{
     CorrectionCard, EvidenceCrop, Known, LastTimeCard, OptionCard, Outcome, Range, SideSnapshot,
     SoFarPanel, TargetRange, ThreatCard,
 };
-pub use chrome::{AppBar, JourneyPill, Step, backdrop};
+pub use chrome::{AppBar, JourneyPill, Navigate, Page, Step, backdrop};
 pub use dial::{Clocks, InlineTimer, TurnDial};
 pub use health::{HealthBar, HealthCurve};
+pub use history::{HistoryRow, Segmented, day_pill};
 pub use primitives::{
     Button, ButtonKind, Disclosure, Rich, SectionLabel, Side, Tag, TagKind, TextStyleExt, TypeChip,
     icon, picture, veil_panel,
