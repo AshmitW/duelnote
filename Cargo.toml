@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "tools/*"]
+# Build scripts for the calculator bundle, not a crate.
+exclude = ["tools/calc-bundle"]
 default-members = ["crates/duelnote-app"]
 
 [workspace.package]
