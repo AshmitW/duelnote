@@ -489,19 +489,41 @@ pub enum Backing {
     Primary,
 }
 
-/// Click feedback for anything clickable: the hand cursor, one step brighter
-/// on hover and a little darker while pressed (see design README, 1.11.0).
+/// Click feedback for anything clickable, "stronger" (design README,
+/// 1.11.0, 1.14.0): the hand cursor; on hover one step brighter with a soft
+/// glow and ring in your colour, cards also lifting 2 px; a little darker
+/// while pressed. Tabs take a tint of your colour instead.
 pub trait Pressable: StatefulInteractiveElement + Styled + Sized {
     fn pressable(self, surface: Backing) -> Self {
-        let (hover, pressed) = match surface {
-            Backing::Clear => (color::HOVER_ON_CLEAR, color::PRESSED),
-            Backing::Veil => (color::HOVER_ON_VEIL, color::PRESSED),
-            Backing::Raised => (color::HOVER_ON_RAISED, color::VEIL),
-            Backing::Primary => (color::PRIMARY_HOVER, color::PRIMARY_PRESSED),
-        };
-        self.cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
+        let el = self.cursor_pointer();
+        match surface {
+            Backing::Clear => el
+                .hover(|s| s.bg(color::HOVER_ON_TAB))
+                .active(|s| s.bg(color::PRESSED)),
+            Backing::Veil => el
+                .relative()
+                .hover(|s| {
+                    s.bg(color::HOVER_ON_VEIL).top(px(-2.)).shadow(vec![
+                        glow::ring(color::HOVER_RING, 1.5),
+                        glow::lifted(color::HOVER_GLOW),
+                    ])
+                })
+                .active(|s| s.bg(color::PRESSED).top(px(0.))),
+            Backing::Raised => el
+                .hover(|s| {
+                    s.bg(color::HOVER_ON_RAISED).shadow(vec![
+                        glow::ring(color::HOVER_RING, 1.),
+                        glow::soft(color::HOVER_GLOW, 18.),
+                    ])
+                })
+                .active(|s| s.bg(color::VEIL)),
+            Backing::Primary => el
+                .hover(|s| {
+                    s.bg(color::PRIMARY_HOVER)
+                        .shadow(vec![glow::soft(color::HOVER_GLOW, 22.)])
+                })
+                .active(|s| s.bg(color::PRIMARY_PRESSED)),
+        }
     }
 
     /// For things whose colour carries meaning (selected cards, coloured

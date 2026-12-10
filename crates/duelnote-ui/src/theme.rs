@@ -47,6 +47,10 @@ pub mod color {
     pub const HP_LOW: Rgba = hex(0xf06d5b);
 
     pub const YOU_GLOW: Rgba = with_alpha(YOU, 0.22);
+    /// The glow and ring under the pointer, in your colour.
+    pub const HOVER_GLOW: Rgba = with_alpha(YOU, 0.45);
+    pub const HOVER_RING: Rgba = with_alpha(YOU, 0.55);
+    pub const HOVER_ON_TAB: Rgba = with_alpha(YOU, 0.14);
     /// Clickable surfaces: one step brighter on hover, a little darker pressed.
     pub const HOVER_ON_CLEAR: Rgba = with_alpha(WHITE, 0.06);
     pub const HOVER_ON_VEIL: Rgba = with_alpha(WHITE, 0.08);
