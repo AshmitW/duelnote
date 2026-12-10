@@ -259,7 +259,7 @@ impl SetupView {
             .flex()
             .flex_col()
             .items_center()
-            .gap(space::S12)
+            .gap(space::S10)
             .child(
                 div()
                     .flex()
