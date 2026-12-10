@@ -32,6 +32,9 @@ own_clock = { anchor = "bottom-left", rect = [324, 862, 110, 54] }
 message = { anchor = "center", rect = [280, 772, 1350, 100] }
 
 preview_title = { anchor = "top-center", rect = [680, 210, 290, 62] }
+# Team preview: the opponent's name on the tag above their six (placed from
+# the phone layout's spacing; not yet checked on Switch footage).
+preview_trainer = { anchor = "top-right", rect = [1535, 96, 320, 46] }
 battle_format = { anchor = "top-center", rect = [975, 12, 210, 70] }
 switch_tab = { anchor = "top-center", rect = [790, 104, 205, 56] }
 results_continue = { anchor = "bottom-center", rect = [1350, 950, 320, 84] }

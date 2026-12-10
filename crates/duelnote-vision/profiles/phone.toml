@@ -35,6 +35,8 @@ message = { anchor = "center", rect = [725, 862, 1720, 140] }
 
 # Labels that identify screens.
 preview_title = { anchor = "top-center", rect = [1180, 238, 340, 70] }
+# Team preview: the opponent's name on the tag above their six.
+preview_trainer = { anchor = "top-right", rect = [2160, 108, 360, 52] }
 battle_format = { anchor = "top-center", rect = [1500, 12, 240, 74] }
 switch_tab = { anchor = "top-center", rect = [1300, 112, 240, 72] }
 results_continue = { anchor = "bottom-center", rect = [1935, 1078, 375, 100] }

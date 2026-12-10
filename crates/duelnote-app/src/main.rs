@@ -2,6 +2,7 @@
 
 mod backend;
 mod bridge;
+mod history;
 mod live;
 mod teams;
 

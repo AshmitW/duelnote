@@ -20,6 +20,9 @@ use duelnote_vision::{
     PaddleOcr, Profile, ScreenReader, ScreenReading, ScreenType, SlotVotes, TextDetector, Voted,
 };
 
+/// A reading of their name on the preview screen counts from this confidence.
+const TRAINER_CONFIDENCE: f32 = 0.6;
+
 /// How often preview icons are matched while a preview is up.
 const ICON_EVERY: Duration = Duration::from_millis(500);
 
@@ -54,10 +57,12 @@ pub enum Output {
     /// A message the voter settled on, before it is parsed.
     Message(Voted),
     Event(Event),
-    /// Team preview as matched so far: their six slots.
+    /// Team preview as matched so far: their six slots, and their name once
+    /// it has been read.
     Preview {
         doubles: bool,
         slots: Vec<PreviewSlot>,
+        trainer: Option<String>,
     },
     /// A battle ended. Crops are PNGs by event index, for the flagged ones.
     Finished {
@@ -76,6 +81,8 @@ pub struct Pipeline {
     preview_crops: [Option<Image>; 6],
     picks: [Option<String>; 6],
     learned: Vec<IconRgba>,
+    /// Readings of their name on the preview screen, with how often each came up.
+    trainer_votes: Vec<(String, u32)>,
     voter: MessageVoter,
     last: Option<ScreenReading>,
     tracker: Tracker,
@@ -122,6 +129,7 @@ impl Pipeline {
             preview_crops: Default::default(),
             picks: Default::default(),
             learned,
+            trainer_votes: Vec::new(),
             voter: MessageVoter::new(),
             last: None,
             tracker: Tracker::new(),
@@ -229,9 +237,29 @@ impl Pipeline {
                     self.preview_crops[slot] = Some(crop);
                 }
             }
+            if let Ok(reading) = self.reader.read_named(image, "preview_trainer")
+                && reading.confidence >= TRAINER_CONFIDENCE
+            {
+                let text = self.fixes.apply(reading.text.trim());
+                if !text.is_empty() {
+                    match self.trainer_votes.iter_mut().find(|(t, _)| *t == text) {
+                        Some((_, n)) => *n += 1,
+                        None => self.trainer_votes.push((text, 1)),
+                    }
+                }
+            }
             let slots = self.preview_slots();
             let doubles = now.format == Some(BattleFormat::Doubles);
-            self.out.push(Output::Preview { doubles, slots });
+            let trainer = self
+                .trainer_votes
+                .iter()
+                .max_by_key(|(_, n)| *n)
+                .map(|(t, _)| t.clone());
+            self.out.push(Output::Preview {
+                doubles,
+                slots,
+                trainer,
+            });
         } else if !in_preview && self.preview_matched.take().is_some() {
             self.end_preview(time, &at, now.format.or(last.and_then(|l| l.format)));
         }
@@ -330,6 +358,7 @@ impl Pipeline {
         let mut opponents = Vec::new();
         let picks = std::mem::take(&mut self.picks);
         self.preview_crops = Default::default();
+        self.trainer_votes.clear();
         for (slot, votes) in std::mem::take(&mut self.preview).iter().enumerate() {
             let ranked = votes.ranked(3);
             let sure = duelnote_vision::is_sure(&ranked);

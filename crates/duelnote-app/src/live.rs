@@ -34,12 +34,13 @@ use duelnote_infer::{
     usage::UsageBook,
 };
 use duelnote_pipeline::{Config, Output, Pipeline, save};
-use duelnote_ui::model::{LivePanel, LiveUpdate, SpeedRow};
+use duelnote_ui::model::{LastTimeData, LivePanel, LiveUpdate, SpeedRow};
 use duelnote_vision::Image;
 use jiff::Timestamp;
 
 use crate::{
     bridge::{apply_advice, live_data, live_panel, preview_data, speed_rows},
+    history::last_time,
     teams::best_team,
 };
 
@@ -379,6 +380,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     let mut teams = saved_teams(store.as_ref());
     type PreviewKey = (Vec<String>, Option<String>);
     let mut preview_cache: Option<(PreviewKey, Vec<SpeedRow>, Advice)> = None;
+    let mut history_cache: Option<(String, Option<LastTimeData>)> = None;
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -509,7 +511,11 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         events.clear();
                         changed = false;
                     }
-                    Output::Preview { doubles, slots } => {
+                    Output::Preview {
+                        doubles,
+                        slots,
+                        trainer,
+                    } => {
                         let team = store.as_ref().and_then(likely_team);
                         let mut data = preview_data(
                             doubles,
@@ -544,6 +550,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                             data.speed = rows.clone();
                             apply_advice(&mut data, advice);
                         }
+                        if let Some(name) = &trainer {
+                            if history_cache.as_ref().map(|c| &c.0) != Some(name) {
+                                let last = store.as_ref().and_then(|s| met_before(s, name));
+                                history_cache = Some((name.clone(), last));
+                            }
+                            data.last_time = history_cache.as_ref().and_then(|c| c.1.clone());
+                        }
+                        data.trainer = trainer;
                         let _ = tx.send(LiveUpdate::Preview(Box::new(data)));
                     }
                     Output::Note(_) | Output::Message(_) => {}
@@ -569,6 +583,31 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             thread::sleep(RETRY);
         }
     }
+}
+
+/// The last time you met this trainer, from the battles stored against them.
+fn met_before(store: &Store, trainer: &str) -> Option<LastTimeData> {
+    let key = duelnote_battle::names::normalize(trainer);
+    let battles: Vec<_> = store
+        .list()
+        .ok()?
+        .into_iter()
+        .filter(|s| {
+            s.opponent
+                .as_deref()
+                .is_some_and(|o| duelnote_battle::names::normalize(o) == key)
+        })
+        .filter_map(|s| {
+            let events = store.events(s.id).ok()?;
+            Some((s, events))
+        })
+        .collect();
+    last_time(
+        trainer,
+        &battles,
+        Timestamp::now(),
+        &jiff::tz::TimeZone::system(),
+    )
 }
 
 /// A panel for each of your battlers on the field, by slot.

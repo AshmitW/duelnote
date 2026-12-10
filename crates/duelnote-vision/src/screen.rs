@@ -217,6 +217,11 @@ impl ScreenReader {
     }
 
     /// Reads a region, reusing the last reading when its pixels look the same.
+    /// Reads one named region of the profile as a line of text.
+    pub fn read_named(&mut self, image: &Image, name: &str) -> Result<Reading, ScreenError> {
+        self.read_region(image, name)
+    }
+
     fn read_region(&mut self, image: &Image, name: &str) -> Result<Reading, ScreenError> {
         let region = *self.profile.region(name)?;
         let rect = self.profile.rect(&region, image.width, image.height);

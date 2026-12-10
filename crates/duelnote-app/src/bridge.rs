@@ -554,6 +554,8 @@ pub fn preview_data(
         theirs,
         speed: Vec::new(),
         bring: Vec::new(),
+        trainer: None,
+        last_time: None,
     }
 }
 

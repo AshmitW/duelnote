@@ -270,8 +270,11 @@ impl LiveView {
             .child(yours)
             .child(
                 div()
+                    .id("preview-spine")
                     .w(space::SPINE_WIDTH)
                     .flex_none()
+                    .overflow_y_scroll()
+                    .pb(space::S10)
                     .flex()
                     .flex_col()
                     .items_center()
@@ -292,6 +295,22 @@ impl LiveView {
                             SpeedPanel::new(p.speed.clone(), self.speed_mode)
                                 .on_mode(move |m, w, cx| pick(&m, w, cx)),
                         )
+                    })
+                    .when_some(p.last_time.clone(), |el, last| {
+                        el.child(LastTimeCard::new(
+                            last.opponent,
+                            last.when,
+                            if last.won {
+                                Outcome::Win
+                            } else {
+                                Outcome::Loss
+                            },
+                            last.result,
+                            last.rows
+                                .into_iter()
+                                .map(|(a, b)| (a.into(), b.into()))
+                                .collect(),
+                        ))
                     }),
             )
             .child(theirs)
@@ -1032,8 +1051,20 @@ impl Render for LiveView {
         let bp = Breakpoint::for_width(window.viewport_size().width);
         let (body, bar) = if let Some(p) = self.preview.clone() {
             let format = if p.doubles { "Doubles" } else { "Singles" };
-            let bar =
-                AppBar::new(Step::Preview, div().child(format)).narrow(bp == Breakpoint::Narrow);
+            let info = match &p.trainer {
+                Some(name) => div()
+                    .flex()
+                    .items_baseline()
+                    .gap(space::S2)
+                    .child(format!("{format} against"))
+                    .child(
+                        div()
+                            .type_style(text::LABEL, text::STRONG, color::TEXT)
+                            .child(name.clone()),
+                    ),
+                None => div().child(format),
+            };
+            let bar = AppBar::new(Step::Preview, info).narrow(bp == Breakpoint::Narrow);
             (self.preview_view(&p, cx), bar)
         } else {
             match self.shown() {

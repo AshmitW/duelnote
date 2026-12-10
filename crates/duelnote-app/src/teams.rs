@@ -25,7 +25,7 @@ pub struct Played<'a> {
 }
 
 /// "Today", "Yesterday", "6 Dec" or "6 Dec 2025".
-fn day(ms: i64, now: Timestamp, tz: &TimeZone) -> String {
+pub(crate) fn day(ms: i64, now: Timestamp, tz: &TimeZone) -> String {
     let at = Timestamp::from_millisecond(ms)
         .unwrap_or(now)
         .to_zoned_datetime(tz.clone());

@@ -516,6 +516,10 @@ pub struct PreviewData {
     pub speed: Vec<SpeedRow>,
     /// Your members suggested to bring, by index in `yours`, with a reason.
     pub bring: Vec<(usize, String)>,
+    /// Their name, once read off the preview screen.
+    pub trainer: Option<String>,
+    /// The last battle against them, when you've met before.
+    pub last_time: Option<LastTimeData>,
 }
 
 /// One line of the speed spine.
@@ -537,4 +541,17 @@ pub struct SpeedRow {
 pub struct WindowChoice {
     pub app: String,
     pub title: String,
+}
+
+/// What happened the last time you met this trainer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LastTimeData {
+    pub opponent: String,
+    /// "3 days ago, doubles. Met 3 times, 2–1."
+    pub when: String,
+    pub won: bool,
+    /// "Loss in 8 turns".
+    pub result: String,
+    /// ("They led with", "Incineroar, Rillaboom"), then the sets they showed.
+    pub rows: Vec<(String, String)>,
 }
