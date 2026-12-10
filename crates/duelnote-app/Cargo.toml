@@ -12,6 +12,7 @@ name = "duelnote"
 path = "src/main.rs"
 
 [dependencies]
+duelnote-infer = { path = "../duelnote-infer" }
 duelnote-ui.workspace = true
 
 [lints]

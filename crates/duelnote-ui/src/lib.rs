@@ -3,6 +3,7 @@
 
 pub mod assets;
 pub mod components;
+pub mod model;
 pub mod motion;
 pub mod screens;
 pub mod theme;

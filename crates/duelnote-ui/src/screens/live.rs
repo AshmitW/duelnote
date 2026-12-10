@@ -6,6 +6,7 @@ use gpui_kit::{prelude::FluentBuilder, *};
 use crate::{
     assets::Icon,
     components::*,
+    model::LivePanel,
     theme::{
         color,
         layout::{self, Breakpoint},
@@ -25,6 +26,8 @@ pub struct LiveView {
     /// Bumped to replay the arrival animations.
     epoch: u64,
     open: Open,
+    /// The calc panel from a live battle; the demo is shown until one arrives.
+    panel: Option<LivePanel>,
 }
 
 impl LiveView {
@@ -32,7 +35,13 @@ impl LiveView {
         Self {
             epoch: 0,
             open: Open::default(),
+            panel: None,
         }
+    }
+
+    pub fn set_panel(&mut self, panel: LivePanel, cx: &mut Context<Self>) {
+        self.panel = Some(panel);
+        cx.notify();
     }
 }
 
@@ -92,8 +101,11 @@ fn them_card(epoch: u64, bp: Breakpoint) -> SideCard {
     ])
 }
 
-fn options(epoch: u64, bp: Breakpoint) -> Div {
+fn options(epoch: u64, bp: Breakpoint, panel: Option<&LivePanel>) -> Div {
     let row = bp == Breakpoint::Narrow;
+    if let Some(panel) = panel {
+        return live_options(epoch, row, panel);
+    }
     let cards = [
         OptionCard::new(("opt-eq", epoch), "Earthquake")
             .kind(Some("Ground"), "")
@@ -136,7 +148,72 @@ fn watch_label() -> SectionLabel {
         .side(Side::Them)
 }
 
-fn threats() -> Div {
+/// Option cards from a live battle's calc panel.
+fn live_options(epoch: u64, row: bool, panel: &LivePanel) -> Div {
+    let cards: Vec<OptionCard> = panel
+        .options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let card = OptionCard::new(("opt-live", epoch * 8 + i as u64), o.name.clone())
+                .kind(None, "")
+                .verdict(o.verdict.clone())
+                .best(o.best)
+                .idle(o.idle)
+                .row(row);
+            match o.targets.as_slice() {
+                [one] => card.range((!o.idle).then(|| Range::new(one.low, one.high)), one.health),
+                many => card.targets(
+                    many.iter()
+                        .map(|t| TargetRange {
+                            target: t.target.clone().into(),
+                            range: Some(Range::new(t.low, t.high)),
+                            knocks_out: t.knocks_out,
+                        })
+                        .collect(),
+                ),
+            }
+        })
+        .collect();
+    let mut targets: Vec<&str> = panel
+        .options
+        .iter()
+        .flat_map(|o| o.targets.iter().map(|t| t.target.as_str()))
+        .collect();
+    targets.dedup();
+    let label = SectionLabel::new("Your options")
+        .icon(Icon::Options)
+        .note(format!("against {}", targets.join(" and ")));
+    let grid = if row {
+        div().flex().flex_col().gap(space::S3).children(cards)
+    } else {
+        div().grid().grid_cols(2).gap(space::S6).children(cards)
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(space::S6)
+        .child(label)
+        .child(grid)
+}
+
+fn threats(panel: Option<&LivePanel>) -> Div {
+    if let Some(panel) = panel {
+        return div()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
+            .children(panel.threats.iter().map(|t| {
+                let note = if t.seen {
+                    "Seen this battle".to_string()
+                } else {
+                    format!("Not seen yet, in {:.0}% of sets", t.chance * 100.)
+                };
+                ThreatCard::new(t.name.clone(), Some(Range::new(t.low, t.high)))
+                    .kind(None, &note)
+                    .unseen(!t.seen)
+            }));
+    }
     div()
         .flex()
         .flex_col()
@@ -268,7 +345,9 @@ impl LiveView {
             .pt(space::S10)
             .child(side(
                 "you-col",
-                div().child(you_card(e, bp)).child(options(e, bp)),
+                div()
+                    .child(you_card(e, bp))
+                    .child(options(e, bp, self.panel.as_ref())),
             ))
             .child(
                 div()
@@ -286,7 +365,7 @@ impl LiveView {
                 div()
                     .child(them_card(e, bp))
                     .child(watch_label())
-                    .child(threats())
+                    .child(threats(self.panel.as_ref()))
                     .child(known()),
             ))
             .into_any_element()
@@ -318,11 +397,11 @@ impl LiveView {
                 div()
                     .flex()
                     .gap(space::S9)
-                    .child(column().child(options(e, bp)))
+                    .child(column().child(options(e, bp, self.panel.as_ref())))
                     .child(
                         column()
                             .child(watch_label())
-                            .child(threats())
+                            .child(threats(self.panel.as_ref()))
                             .child(known()),
                     ),
             )
@@ -366,7 +445,7 @@ impl LiveView {
             .child(them_card(e, bp))
             .child(you_card(e, bp))
             .child(InlineTimer::new(TURN, SECONDS_LEFT))
-            .child(options(e, bp))
+            .child(options(e, bp, self.panel.as_ref()))
             .child(div().mt(space::S4).child(log))
             .child(
                 div().flex().justify_center().child(
@@ -380,7 +459,7 @@ impl LiveView {
                     .icon(Icon::Threat)
                     .on_toggle(watch_toggle),
             )
-            .when(open.watch, |el| el.child(threats()))
+            .when(open.watch, |el| el.child(threats(self.panel.as_ref())))
             .child(
                 Disclosure::new("known", "Incineroar so far", open.known)
                     .icon(Icon::Known)
