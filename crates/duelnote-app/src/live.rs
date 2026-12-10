@@ -487,7 +487,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     } => {
                         let _ = tx.send(LiveUpdate::Battle(Box::new(live_data(
                             &done,
-                            None,
+                            Vec::new(),
                             book.as_ref(),
                         ))));
                         let team = playing(&teams, &BattleState::from_events(&done)).map(|t| t.0);
@@ -551,11 +551,12 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             }
             if changed {
                 let team = playing(&teams, pipeline.state());
-                let panel = calc
+                let panels = calc
                     .as_ref()
                     .zip(team.as_ref())
-                    .and_then(|(c, (_, t))| panel_for(c, t, &pipeline));
-                let data = live_data(&events, panel, book.as_ref());
+                    .map(|(c, (_, t))| panels_for(c, t, &pipeline))
+                    .unwrap_or_default();
+                let data = live_data(&events, panels, book.as_ref());
                 if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
                     return;
                 }
@@ -570,7 +571,18 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     }
 }
 
-fn panel_for(c: &Calc, team: &[TeamMember], pipeline: &Pipeline) -> Option<LivePanel> {
-    let p = panel(pipeline.state(), team, &c.book, &c.calc, 0).ok()?;
-    (!p.options.is_empty() || !p.threats.is_empty()).then(|| live_panel(&p))
+/// A panel for each of your battlers on the field, by slot.
+fn panels_for(c: &Calc, team: &[TeamMember], pipeline: &Pipeline) -> Vec<Option<LivePanel>> {
+    let state = pipeline.state();
+    let slots = if state.format == Some(Format::Doubles) {
+        2
+    } else {
+        1
+    };
+    (0..slots)
+        .map(|slot| {
+            let p = panel(state, team, &c.book, &c.calc, slot).ok()?;
+            (!p.options.is_empty() || !p.threats.is_empty()).then(|| live_panel(&p))
+        })
+        .collect()
 }

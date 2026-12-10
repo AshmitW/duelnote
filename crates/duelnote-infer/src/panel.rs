@@ -54,6 +54,8 @@ pub struct Threat {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Panel {
+    /// Your battler these options are for.
+    pub name: String,
     pub options: Vec<MoveOption>,
     pub threats: Vec<Threat>,
 }
@@ -96,17 +98,30 @@ pub fn panel(
         })
         .collect::<Result<_, CalcError>>()?;
 
-    // Your moves into each target.
+    // Your moves into each target, once per set they plausibly run, so the
+    // range narrows as the battle rules sets out.
     let mut requests = Vec::new();
-    for mv in &member.moves {
-        for (foe, prediction) in &foes {
-            requests.push(CalcRequest {
-                attacker: mine.clone(),
-                defender: with_battle(likely_mon(foe, prediction), foe),
-                move_name: mv.clone(),
-                crit: false,
-                field: field.clone(),
-            });
+    let mut weights: Vec<Vec<f64>> = Vec::new();
+    for (foe, prediction) in &foes {
+        let sets = plausible(prediction);
+        let mons: Vec<(CalcMon, f64)> = if sets.is_empty() {
+            vec![(with_battle(likely_mon(foe, prediction), foe), 1.)]
+        } else {
+            sets.iter()
+                .map(|(set, p)| (with_battle(set.calc_mon(), foe), *p))
+                .collect()
+        };
+        weights.push(mons.iter().map(|m| m.1).collect());
+        for mv in &member.moves {
+            for (defender, _) in &mons {
+                requests.push(CalcRequest {
+                    attacker: mine.clone(),
+                    defender: defender.clone(),
+                    move_name: mv.clone(),
+                    crit: false,
+                    field: field.clone(),
+                });
+            }
         }
     }
     // Their likely moves into you.
@@ -139,15 +154,24 @@ pub fn panel(
     }
 
     let mut results = calc.calculate_many(requests)?.into_iter();
-    let mut options = Vec::new();
-    for mv in &member.moves {
-        let mut targets = Vec::new();
-        for (foe, _) in &foes {
-            let Some(Ok(r)) = results.next() else {
-                continue;
-            };
-            targets.push(odds(&foe.name, &r));
+    // Results come foe by foe, move by move, set by set.
+    let mut by_move: Vec<Vec<TargetOdds>> = vec![Vec::new(); member.moves.len()];
+    for ((foe, _), set_weights) in foes.iter().zip(&weights) {
+        for targets in by_move.iter_mut() {
+            let rows: Vec<(TargetOdds, f64)> = set_weights
+                .iter()
+                .filter_map(|w| match results.next() {
+                    Some(Ok(r)) => Some((odds(&foe.name, &r), *w)),
+                    _ => None,
+                })
+                .collect();
+            if let Some(t) = combine(&rows) {
+                targets.push(t);
+            }
         }
+    }
+    let mut options = Vec::new();
+    for (mv, targets) in member.moves.iter().zip(by_move) {
         let idle = targets.iter().all(|t| t.high <= 0.);
         options.push(MoveOption {
             name: mv.clone(),
@@ -192,7 +216,11 @@ pub fn panel(
             })
         })
         .collect();
-    Ok(Panel { options, threats })
+    Ok(Panel {
+        name: own.name.clone(),
+        options,
+        threats,
+    })
 }
 
 fn odds(target: &str, r: &CalcResult) -> TargetOdds {
@@ -262,6 +290,41 @@ pub(crate) fn member_mon(m: &TeamMember) -> CalcMon {
         ability: m.ability.clone(),
         ..CalcMon::default()
     }
+}
+
+/// Sets at least this share as likely as the top set count towards a range.
+const PLAUSIBLE: f64 = 0.25;
+/// At most this many sets per target, most likely first.
+const SETS: usize = 5;
+
+/// The sets worth calculating against, with their probability.
+fn plausible(prediction: &Prediction) -> Vec<(crate::CandidateSet, f64)> {
+    let top = prediction.confidence();
+    prediction
+        .sets
+        .iter()
+        .filter(|(_, p)| *p >= top * PLAUSIBLE)
+        .take(SETS)
+        .cloned()
+        .collect()
+}
+
+/// One target's odds over several sets: the widest range, the most likely
+/// set's health, and the knock-out chance weighted by each set's probability.
+fn combine(rows: &[(TargetOdds, f64)]) -> Option<TargetOdds> {
+    let (first, _) = rows.first()?;
+    let total: f64 = rows.iter().map(|r| r.1).sum::<f64>().max(f64::EPSILON);
+    Some(TargetOdds {
+        target: first.target.clone(),
+        low: rows.iter().map(|r| r.0.low).fold(f32::MAX, f32::min),
+        high: rows.iter().map(|r| r.0.high).fold(0., f32::max),
+        health: first.health,
+        ko_chance: (rows
+            .iter()
+            .map(|r| f64::from(r.0.ko_chance) * r.1)
+            .sum::<f64>()
+            / total) as f32,
+    })
 }
 
 /// Their most likely set, or the bare species when no sets are known.
@@ -410,6 +473,48 @@ Jolly Nature
         assert_eq!(species("Mega Tatsugiri"), "Tatsugiri-Curly-Mega");
         assert_eq!(species("Mega Meowstic"), "Meowstic-M-Mega");
         assert_eq!(species("Mega Latios"), "Latios-Mega");
+    }
+
+    #[test]
+    fn ranges_narrow_as_sets_are_ruled_out() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let team = parse_team(TEAM).unwrap();
+        let book = SetBook::from_published(
+            r#"var SETDEX_CHAMPIONS = {
+  "Incineroar": {
+    "Bulky": {"ability":"Intimidate","item":"Sitrus Berry","nature":"Careful","sps":{"hp":32,"sd":32},"moves":["Fake Out","Flare Blitz","Knock Off","Parting Shot"]},
+    "Frail": {"ability":"Intimidate","item":"Safety Goggles","nature":"Adamant","sps":{"at":32,"sp":32},"moves":["Fake Out","Flare Blitz","Knock Off","U-turn"]}
+  }
+};"#,
+        )
+        .unwrap();
+        let mut events = vec![
+            event(
+                EventKind::Message(parse("Rival sent out Incineroar!")),
+                None,
+            ),
+            event(EventKind::Message(parse("Go! Garchomp!")), None),
+        ];
+        let range = |events: &[Event]| {
+            let state = BattleState::from_events(events);
+            let p = panel(&state, &team, &book, &calc, 0).unwrap();
+            let t = p.options[0].targets[0].clone();
+            t.high - t.low
+        };
+        let both = range(&events);
+        events.push(event(
+            EventKind::Message(parse(
+                "The opposing Incineroar restored a little HP using its Sitrus Berry!",
+            )),
+            None,
+        ));
+        let bulky_only = range(&events);
+        assert!(bulky_only < both, "{bulky_only} should be under {both}");
     }
 
     #[test]

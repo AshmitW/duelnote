@@ -48,6 +48,10 @@ pub struct LiveView {
     /// Team preview, until the battle starts.
     preview: Option<PreviewData>,
     speed_mode: SpeedMode,
+    /// In doubles, which of your battlers the options are for.
+    choosing: usize,
+    /// Picks `choosing`; set on each render, where the view's context is at hand.
+    chooser: Choose,
     backend: Option<Rc<dyn Backend>>,
     on_paste_team: Option<Callback>,
 }
@@ -65,6 +69,8 @@ impl LiveView {
             waiting: WaitingData::default(),
             preview: None,
             speed_mode: SpeedMode::Normal,
+            choosing: 0,
+            chooser: Rc::new(|_, _, _| {}),
             backend: None,
             on_paste_team: None,
         }
@@ -157,7 +163,14 @@ impl LiveView {
 
     fn shown(&self) -> Option<(LiveData, bool)> {
         match &self.data {
-            Some(d) => Some((d.clone(), false)),
+            Some(d) => {
+                let mut d = d.clone();
+                d.chosen = self.choosing.min(d.you.active.len().saturating_sub(1));
+                if let Some(p) = d.panels.get(d.chosen) {
+                    d.panel = p.clone();
+                }
+                Some((d, false))
+            }
             None if self.demo => Some((demo_data(), true)),
             None => None,
         }
@@ -495,6 +508,8 @@ fn demo_data() -> LiveData {
             ],
         }),
         panel: None,
+        panels: Vec::new(),
+        chosen: 0,
         result: None,
     }
 }
@@ -519,7 +534,16 @@ fn bench_mates(bench: &[BenchData]) -> Vec<BenchMate> {
 }
 
 /// The side's cards: one in singles, a pair in doubles.
-fn side_cards(epoch: u64, bp: Breakpoint, data: &LiveData, side: Side) -> Div {
+/// Chooses which of your battlers the options are for (doubles).
+type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+fn side_cards(
+    epoch: u64,
+    bp: Breakpoint,
+    data: &LiveData,
+    side: Side,
+    choose: Option<&Choose>,
+) -> Div {
     let (d, key) = match side {
         Side::You => (&data.you, "you-active"),
         Side::Them => (&data.them, "them-active"),
@@ -554,7 +578,18 @@ fn side_cards(epoch: u64, bp: Breakpoint, data: &LiveData, side: Side) -> Div {
         } else {
             card.tags(tones).bench(bench_mates(&d.bench))
         };
-        div().flex_1().min_w_0().child(card)
+        let picks = doubles && side == Side::You;
+        let card = card.selected(picks && slot == data.chosen);
+        let choose = choose.cloned();
+        div()
+            .id((key, slot))
+            .flex_1()
+            .min_w_0()
+            .when(picks, |el| el.cursor_pointer())
+            .when_some(choose.filter(|_| picks), move |el, f| {
+                el.on_click(move |_, w, cx| f(slot, w, cx))
+            })
+            .child(card)
     });
     div().flex().gap(space::S5).children(cards)
 }
@@ -562,7 +597,7 @@ fn side_cards(epoch: u64, bp: Breakpoint, data: &LiveData, side: Side) -> Div {
 fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
     let row = bp == Breakpoint::Narrow;
     if let Some(panel) = &data.panel {
-        return live_options(epoch, row, panel);
+        return live_options(epoch, row, data.doubles, panel);
     }
     if !demo {
         return div();
@@ -620,7 +655,7 @@ fn watch(data: &LiveData, demo: bool) -> Option<(SectionLabel, Div)> {
 }
 
 /// Option cards from a live battle's calc panel.
-fn live_options(epoch: u64, row: bool, panel: &LivePanel) -> Div {
+fn live_options(epoch: u64, row: bool, doubles: bool, panel: &LivePanel) -> Div {
     let cards: Vec<OptionCard> = panel
         .options
         .iter()
@@ -652,7 +687,12 @@ fn live_options(epoch: u64, row: bool, panel: &LivePanel) -> Div {
         .flat_map(|o| o.targets.iter().map(|t| t.target.as_str()))
         .collect();
     targets.dedup();
-    let mut label = SectionLabel::new("Your options").icon(Icon::Options);
+    let title = if doubles && !panel.name.is_empty() {
+        format!("{}'s options", panel.name)
+    } else {
+        "Your options".to_string()
+    };
+    let mut label = SectionLabel::new(title).icon(Icon::Options);
     if !targets.is_empty() {
         label = label.note(format!("against {}", targets.join(" and ")));
     }
@@ -846,7 +886,7 @@ impl LiveView {
             .child(side(
                 "you-col",
                 div()
-                    .child(side_cards(e, bp, data, Side::You))
+                    .child(side_cards(e, bp, data, Side::You, Some(&self.chooser)))
                     .child(options(e, bp, data, demo)),
             ))
             .child(
@@ -863,7 +903,7 @@ impl LiveView {
             .child(side(
                 "them-col",
                 div()
-                    .child(side_cards(e, bp, data, Side::Them))
+                    .child(side_cards(e, bp, data, Side::Them, None))
                     .child(them_details(data, demo)),
             ))
             .into_any_element()
@@ -887,9 +927,9 @@ impl LiveView {
                     .flex()
                     .items_center()
                     .gap(space::S6)
-                    .child(column().child(side_cards(e, bp, data, Side::You)))
+                    .child(column().child(side_cards(e, bp, data, Side::You, Some(&self.chooser))))
                     .child(dial_block(data, demo, self.saved))
-                    .child(column().child(side_cards(e, bp, data, Side::Them))),
+                    .child(column().child(side_cards(e, bp, data, Side::Them, None))),
             )
             .child(
                 div()
@@ -948,8 +988,8 @@ impl LiveView {
             .flex()
             .flex_col()
             .gap(space::S5)
-            .child(side_cards(e, bp, data, Side::Them))
-            .child(side_cards(e, bp, data, Side::You))
+            .child(side_cards(e, bp, data, Side::Them, None))
+            .child(side_cards(e, bp, data, Side::You, Some(&self.chooser)))
             .when(demo, |el| {
                 el.child(InlineTimer::new(data.turn as u32, DEMO_SECONDS_LEFT))
             })
@@ -984,6 +1024,11 @@ impl LiveView {
 
 impl Render for LiveView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pick = cx.listener(|this: &mut Self, slot: &usize, _, cx| {
+            this.choosing = *slot;
+            cx.notify();
+        });
+        self.chooser = Rc::new(move |slot, w, cx| pick(&slot, w, cx));
         let bp = Breakpoint::for_width(window.viewport_size().width);
         let (body, bar) = if let Some(p) = self.preview.clone() {
             let format = if p.doubles { "Doubles" } else { "Singles" };

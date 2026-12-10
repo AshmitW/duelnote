@@ -29,6 +29,7 @@ use jiff::{Timestamp, tz::TimeZone};
 
 pub fn live_panel(panel: &Panel) -> LivePanel {
     LivePanel {
+        name: display_name(&panel.name),
         options: panel
             .options
             .iter()
@@ -179,7 +180,11 @@ pub fn review_data(
 
 /// The battle so far, for the live screen. `book` adds likely items and
 /// moves for the battler they have out.
-pub fn live_data(events: &[Event], panel: Option<LivePanel>, book: Option<&SetBook>) -> LiveData {
+pub fn live_data(
+    events: &[Event],
+    panels: Vec<Option<LivePanel>>,
+    book: Option<&SetBook>,
+) -> LiveData {
     let steps = steps(events);
     let checks = checks(events);
     let now = BattleState::from_events(events);
@@ -241,7 +246,9 @@ pub fn live_data(events: &[Event], panel: Option<LivePanel>, book: Option<&SetBo
         field: field_tags(&now),
         log,
         known: known(&now, book),
-        panel,
+        panel: panels.first().cloned().flatten(),
+        panels,
+        chosen: 0,
         result: now.ended.then(|| result(now.outcome)),
     }
 }
@@ -677,6 +684,7 @@ mod tests {
     #[test]
     fn carries_every_option_and_threat() {
         let panel = Panel {
+            name: "Garchomp".into(),
             options: vec![MoveOption {
                 name: "Earthquake".into(),
                 targets: vec![TargetOdds {
@@ -821,7 +829,7 @@ mod tests {
     #[test]
     fn live_data_follows_the_battle() {
         let events = battle();
-        let early = live_data(&events[..2], None, None);
+        let early = live_data(&events[..2], Vec::new(), None);
         assert_eq!(early.turn, 0);
         assert_eq!(early.them.trainer.as_deref(), Some("Rin"));
         assert_eq!(early.you.active[0].name, "Latias");
@@ -829,7 +837,7 @@ mod tests {
         assert_eq!(early.log.len(), 1);
         assert!(early.result.is_none());
 
-        let done = live_data(&events, None, None);
+        let done = live_data(&events, Vec::new(), None);
         assert_eq!(done.turn, 1);
         assert_eq!(done.them.active[0].health, HealthData::Percent(0));
         let last = done.log.last().unwrap();

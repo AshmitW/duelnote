@@ -37,6 +37,8 @@ pub struct ThreatData {
 /// The live calc panel: your options and what to watch for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LivePanel {
+    /// Whose options these are.
+    pub name: String,
     pub options: Vec<OptionData>,
     pub threats: Vec<ThreatData>,
 }
@@ -298,8 +300,13 @@ pub struct LiveData {
     /// Oldest turn first.
     pub log: Vec<LiveTurn>,
     pub known: Option<KnownData>,
-    /// Your options and their threats, when your team is known.
+    /// Your options and their threats, when your team is known: for the
+    /// battler you are choosing for (see `panels`).
     pub panel: Option<LivePanel>,
+    /// One panel per battler of yours on the field, by slot (two in doubles).
+    pub panels: Vec<Option<LivePanel>>,
+    /// The slot `panel` is for; the screen sets it from your choice.
+    pub chosen: usize,
     /// Set once the battle is over.
     pub result: Option<BattleResult>,
 }
