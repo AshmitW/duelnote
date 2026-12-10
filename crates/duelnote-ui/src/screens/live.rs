@@ -529,6 +529,7 @@ fn demo_data() -> LiveData {
         panel: None,
         panels: Vec::new(),
         chosen: 0,
+        speed_cue: None,
         result: None,
     }
 }
@@ -656,21 +657,23 @@ fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
         .child(div().grid().grid_cols(2).gap(space::S6).children(cards))
 }
 
-fn watch_label(demo: bool) -> SectionLabel {
+fn watch_label(demo: bool, cue: Option<&str>) -> SectionLabel {
     let label = SectionLabel::new("Watch for")
         .icon(Icon::Threat)
         .side(Side::Them);
-    if demo {
-        label.note("you can take two more hits")
-    } else {
-        label
+    match (cue, demo) {
+        (Some(cue), _) => label.note(cue.to_string()),
+        (None, true) => label.note("you can take two more hits"),
+        (None, false) => label,
     }
 }
 
-/// What to watch for: shown with the demo, or when a calc panel exists.
+/// What to watch for: shown with the demo, when a calc panel exists, or
+/// while Tailwind or Trick Room changes who moves first.
 fn watch(data: &LiveData, demo: bool) -> Option<(SectionLabel, Div)> {
     let any = data.panel.as_ref().is_some_and(|p| !p.threats.is_empty());
-    (demo || any).then(|| (watch_label(demo), threats(data.panel.as_ref())))
+    let cue = data.speed_cue.as_deref();
+    (demo || any || cue.is_some()).then(|| (watch_label(demo, cue), threats(data.panel.as_ref())))
 }
 
 /// Option cards from a live battle's calc panel.

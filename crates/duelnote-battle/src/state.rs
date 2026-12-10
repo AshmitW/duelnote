@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::message::Screen;
 use crate::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
     message::{Message, Mon, Status, Terrain, Weather},
@@ -36,6 +37,9 @@ pub struct SideState {
     /// game named them.
     pub active: [Option<usize>; 2],
     pub tailwind: bool,
+    pub tailwind_since: u16,
+    /// Screens up on this side, with the turn each went up.
+    pub screens: Vec<(Screen, u16)>,
 }
 
 impl SideState {
@@ -106,6 +110,10 @@ pub struct Field {
     pub weather: Option<Weather>,
     pub terrain: Option<Terrain>,
     pub trick_room: bool,
+    /// The turn each effect began, for how many turns are left.
+    pub weather_since: u16,
+    pub terrain_since: u16,
+    pub trick_room_since: u16,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -119,7 +127,30 @@ pub struct BattleState {
     pub outcome: Option<Outcome>,
 }
 
+/// How long field effects last, counting the turn they began: (usual, with
+/// the item that extends it).
+pub mod lasts {
+    pub const WEATHER: (u16, u16) = (5, 8);
+    pub const TERRAIN: (u16, u16) = (5, 8);
+    pub const SCREEN: (u16, u16) = (5, 8);
+    pub const TAILWIND: (u16, u16) = (4, 4);
+    pub const TRICK_ROOM: (u16, u16) = (5, 5);
+}
+
 impl BattleState {
+    /// Turns left for an effect that began on `since` and lasts `lasts`,
+    /// counting the current turn. One that has outlasted the usual length was
+    /// extended by an item, so the longer length is used.
+    pub fn turns_left(&self, since: u16, lasts: (u16, u16)) -> u16 {
+        // Effects set up before the first turn count from turn 1.
+        let used = self.turn.saturating_sub(since.max(1));
+        if used < lasts.0 {
+            lasts.0 - used
+        } else {
+            lasts.1.saturating_sub(used).max(1)
+        }
+    }
+
     pub fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Self {
         let mut state = BattleState::default();
         for event in events {
@@ -255,10 +286,37 @@ impl BattleState {
                     self.mon_mut(mon).status = Some(*status);
                 }
             }
-            Message::WeatherStarted(w) => self.field.weather = Some(*w),
-            Message::TerrainStarted(t) => self.field.terrain = Some(*t),
-            Message::Tailwind { side } => self.side_mut(*side).tailwind = true,
-            Message::TrickRoom { .. } => self.field.trick_room = !self.field.trick_room,
+            Message::WeatherStarted(w) => {
+                self.field.weather = Some(*w);
+                self.field.weather_since = self.turn;
+            }
+            Message::TerrainStarted(t) => {
+                self.field.terrain = Some(*t);
+                self.field.terrain_since = self.turn;
+            }
+            Message::WeatherEnded => self.field.weather = None,
+            Message::TerrainEnded => self.field.terrain = None,
+            Message::Tailwind { side } => {
+                let turn = self.turn;
+                let s = self.side_mut(*side);
+                s.tailwind = true;
+                s.tailwind_since = turn;
+            }
+            Message::TailwindEnded { side } => self.side_mut(*side).tailwind = false,
+            Message::TrickRoom { .. } => {
+                self.field.trick_room = !self.field.trick_room;
+                self.field.trick_room_since = self.turn;
+            }
+            Message::TrickRoomEnded => self.field.trick_room = false,
+            Message::Screen { side, screen } => {
+                let turn = self.turn;
+                let s = self.side_mut(*side);
+                s.screens.retain(|(k, _)| k != screen);
+                s.screens.push((*screen, turn));
+            }
+            Message::ScreenEnded { side, screen } => {
+                self.side_mut(*side).screens.retain(|(k, _)| k != screen)
+            }
             Message::Won { opponent } => {
                 self.opponent
                     .trainer
@@ -319,6 +377,46 @@ mod tests {
             hp_before: None,
             hp_after: Some(hp),
         }
+    }
+
+    #[test]
+    fn field_effects_count_down_and_end() {
+        let turn = |t: u16| Event {
+            turn: t,
+            time_ms: 0,
+            side: None,
+            kind: EventKind::TurnStarted,
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let mut events = vec![
+            message(0, "Rin sent out Pelipper!"),
+            message(0, "It started to rain!"),
+            turn(1),
+            message(1, "The tailwind blew from behind the opposing team!"),
+            message(1, "Reflect made your team stronger against physical moves!"),
+            turn(2),
+        ];
+        let s = BattleState::from_events(&events);
+        assert_eq!(s.turns_left(s.field.weather_since, lasts::WEATHER), 4);
+        assert_eq!(s.turns_left(s.opponent.tailwind_since, lasts::TAILWIND), 3);
+        assert_eq!(s.own.screens.len(), 1);
+        events.extend([
+            turn(3),
+            turn(4),
+            turn(5),
+            message(5, "The opposing team's tailwind petered out!"),
+            message(5, "Your team's Reflect wore off!"),
+            turn(6),
+        ]);
+        let s = BattleState::from_events(&events);
+        assert!(!s.opponent.tailwind && s.own.screens.is_empty());
+        // Rain from turn 1 should have ended after turn 5: Damp Rock.
+        assert_eq!(s.turns_left(s.field.weather_since, lasts::WEATHER), 3);
+        events.push(message(6, "The rain stopped."));
+        assert!(BattleState::from_events(&events).field.weather.is_none());
     }
 
     #[test]

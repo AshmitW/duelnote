@@ -34,7 +34,12 @@ impl Message {
     pub fn side(&self) -> Option<Side> {
         use Message::*;
         match self {
-            SentOut { side, .. } | Withdrew { side, .. } | Tailwind { side, .. } => Some(*side),
+            SentOut { side, .. }
+            | Withdrew { side, .. }
+            | Tailwind { side, .. }
+            | TailwindEnded { side }
+            | Screen { side, .. }
+            | ScreenEnded { side, .. } => Some(*side),
             UsedMove { mon, .. }
             | Fainted { mon, .. }
             | StatChange { mon, .. }
@@ -88,6 +93,30 @@ pub enum Status {
     Sleep,
     Freeze,
     Confusion,
+}
+
+fn screen_of(name: &str) -> Option<Screen> {
+    [Screen::Reflect, Screen::LightScreen, Screen::AuroraVeil]
+        .into_iter()
+        .find(|s| crate::names::normalize(s.name()) == crate::names::normalize(name))
+}
+
+/// Damage-halving screens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Screen {
+    Reflect,
+    LightScreen,
+    AuroraVeil,
+}
+
+impl Screen {
+    pub fn name(self) -> &'static str {
+        match self {
+            Screen::Reflect => "Reflect",
+            Screen::LightScreen => "Light Screen",
+            Screen::AuroraVeil => "Aurora Veil",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,8 +187,23 @@ pub enum Message {
     },
     WeatherStarted(Weather),
     TerrainStarted(Terrain),
+    WeatherEnded,
+    TerrainEnded,
     Tailwind {
         side: Side,
+    },
+    TailwindEnded {
+        side: Side,
+    },
+    TrickRoomEnded,
+    /// Reflect, Light Screen or Aurora Veil went up on a side.
+    Screen {
+        side: Side,
+        screen: Screen,
+    },
+    ScreenEnded {
+        side: Side,
+        screen: Screen,
     },
     TrickRoom {
         mon: Mon,
@@ -482,6 +526,102 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
         t("The tailwind blew from behind the opposing team!", |_| {
             Some(Message::Tailwind {
                 side: Side::Opponent,
+            })
+        }),
+        t("The rain stopped.", |_| Some(Message::WeatherEnded)),
+        t("The harsh sunlight faded.", |_| Some(Message::WeatherEnded)),
+        t("The sandstorm subsided.", |_| Some(Message::WeatherEnded)),
+        t("The snow stopped.", |_| Some(Message::WeatherEnded)),
+        t("The electricity disappeared from the battlefield.", |_| {
+            Some(Message::TerrainEnded)
+        }),
+        t("The grass disappeared from the battlefield.", |_| {
+            Some(Message::TerrainEnded)
+        }),
+        t("The mist disappeared from the battlefield.", |_| {
+            Some(Message::TerrainEnded)
+        }),
+        t("The weirdness disappeared from the battlefield!", |_| {
+            Some(Message::TerrainEnded)
+        }),
+        t("The weirdness disappeared from the battlefield.", |_| {
+            Some(Message::TerrainEnded)
+        }),
+        t("The twisted dimensions returned to normal!", |_| {
+            Some(Message::TrickRoomEnded)
+        }),
+        t("Your team's tailwind petered out!", |_| {
+            Some(Message::TailwindEnded { side: Side::Own })
+        }),
+        t("The opposing team's tailwind petered out!", |_| {
+            Some(Message::TailwindEnded {
+                side: Side::Opponent,
+            })
+        }),
+        t(
+            "Reflect made your team stronger against physical moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Own,
+                    screen: Screen::Reflect,
+                })
+            },
+        ),
+        t(
+            "Reflect made the opposing team stronger against physical moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Opponent,
+                    screen: Screen::Reflect,
+                })
+            },
+        ),
+        t(
+            "Light Screen made your team stronger against special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Own,
+                    screen: Screen::LightScreen,
+                })
+            },
+        ),
+        t(
+            "Light Screen made the opposing team stronger against special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Opponent,
+                    screen: Screen::LightScreen,
+                })
+            },
+        ),
+        t(
+            "Aurora Veil made your team stronger against physical and special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Own,
+                    screen: Screen::AuroraVeil,
+                })
+            },
+        ),
+        t(
+            "Aurora Veil made the opposing team stronger against physical and special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Opponent,
+                    screen: Screen::AuroraVeil,
+                })
+            },
+        ),
+        t("Your team's {screen} wore off!", |c| {
+            screen_of(c[0]).map(|screen| Message::ScreenEnded {
+                side: Side::Own,
+                screen,
+            })
+        }),
+        t("The opposing team's {screen} wore off!", |c| {
+            screen_of(c[0]).map(|screen| Message::ScreenEnded {
+                side: Side::Opponent,
+                screen,
             })
         }),
         t("{mon} twisted the dimensions!", |c| {

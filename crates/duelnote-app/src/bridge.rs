@@ -8,7 +8,7 @@ use duelnote_battle::{
     message::{Message, Status, Terrain, Weather},
     names::{self, display as display_name},
     replay::{checks, steps},
-    state::{BattleState, MonState, SideState},
+    state::{BattleState, MonState, SideState, lasts},
     storage::BattleSummary,
     team::TeamMember,
 };
@@ -251,6 +251,7 @@ pub fn live_data(
         panel: panels.first().cloned().flatten(),
         panels,
         chosen: 0,
+        speed_cue: None,
         result: now.ended.then(|| result(now.outcome)),
     }
 }
@@ -314,37 +315,54 @@ fn status_label(status: Status) -> &'static str {
 }
 
 fn field_tags(state: &BattleState) -> Vec<String> {
+    let with_turns = |name: &str, since: u16, lasts: (u16, u16)| {
+        let left = state.turns_left(since, lasts);
+        format!(
+            "{name}, {left} {}",
+            if left == 1 { "turn" } else { "turns" }
+        )
+    };
     let mut tags = Vec::new();
     if let Some(w) = state.field.weather {
-        tags.push(
-            match w {
-                Weather::Rain => "Rain",
-                Weather::Sun => "Harsh sunlight",
-                Weather::Sand => "Sandstorm",
-                Weather::Snow => "Snow",
-            }
-            .to_string(),
-        );
+        let name = match w {
+            Weather::Rain => "Rain",
+            Weather::Sun => "Harsh sunlight",
+            Weather::Sand => "Sandstorm",
+            Weather::Snow => "Snow",
+        };
+        tags.push(with_turns(name, state.field.weather_since, lasts::WEATHER));
     }
     if let Some(t) = state.field.terrain {
-        tags.push(
-            match t {
-                Terrain::Electric => "Electric Terrain",
-                Terrain::Grassy => "Grassy Terrain",
-                Terrain::Misty => "Misty Terrain",
-                Terrain::Psychic => "Psychic Terrain",
-            }
-            .to_string(),
-        );
+        let name = match t {
+            Terrain::Electric => "Electric Terrain",
+            Terrain::Grassy => "Grassy Terrain",
+            Terrain::Misty => "Misty Terrain",
+            Terrain::Psychic => "Psychic Terrain",
+        };
+        tags.push(with_turns(name, state.field.terrain_since, lasts::TERRAIN));
     }
     if state.field.trick_room {
-        tags.push("Trick Room".into());
+        tags.push(with_turns(
+            "Trick Room",
+            state.field.trick_room_since,
+            lasts::TRICK_ROOM,
+        ));
     }
-    if state.own.tailwind {
-        tags.push("Your Tailwind".into());
-    }
-    if state.opponent.tailwind {
-        tags.push("Their Tailwind".into());
+    for (side, whose) in [(&state.own, "Your"), (&state.opponent, "Their")] {
+        if side.tailwind {
+            tags.push(with_turns(
+                &format!("{whose} Tailwind"),
+                side.tailwind_since,
+                lasts::TAILWIND,
+            ));
+        }
+        for (screen, since) in &side.screens {
+            tags.push(with_turns(
+                &format!("{whose} {}", screen.name()),
+                *since,
+                lasts::SCREEN,
+            ));
+        }
     }
     tags
 }

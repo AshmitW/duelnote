@@ -267,7 +267,12 @@ impl Tracker {
 fn side_of(message: &Message) -> Option<Side> {
     use Message::*;
     match message {
-        SentOut { side, .. } | Withdrew { side, .. } | Tailwind { side } => Some(*side),
+        SentOut { side, .. }
+        | Withdrew { side, .. }
+        | Tailwind { side }
+        | TailwindEnded { side }
+        | Screen { side, .. }
+        | ScreenEnded { side, .. } => Some(*side),
         UsedMove { mon, .. }
         | Fainted { mon }
         | StatChange { mon, .. }
@@ -283,7 +288,14 @@ fn side_of(message: &Message) -> Option<Side> {
         | ItemUsed { mon, .. } => Some(mon.side),
         Effective { target, .. } | CriticalHit { target } => target.as_ref().map(|m| m.side),
         Won { .. } | Lost { .. } => Some(Side::Own),
-        HitTimes { .. } | WeatherStarted(_) | TerrainStarted(_) | AutoChosen | Unknown(_) => None,
+        HitTimes { .. }
+        | WeatherStarted(_)
+        | TerrainStarted(_)
+        | WeatherEnded
+        | TerrainEnded
+        | TrickRoomEnded
+        | AutoChosen
+        | Unknown(_) => None,
     }
 }
 

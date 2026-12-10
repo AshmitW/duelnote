@@ -129,10 +129,150 @@ pub fn speed_tiers(
     Ok(entries)
 }
 
+/// A speed stage's multiplier: +1 is 1.5x, -1 is 2/3.
+fn stage(s: i8) -> f32 {
+    if s >= 0 {
+        (2. + f32::from(s)) / 2.
+    } else {
+        2. / (2. - f32::from(s))
+    }
+}
+
+/// A battler on the field: Speed as a range, before the field.
+struct Mover {
+    name: String,
+    yours: bool,
+    low: f32,
+    high: f32,
+}
+
+/// While Tailwind or Trick Room is up and changes who moves first: a short
+/// line saying so, such as "Trick Room: Kingambit moves first".
+pub fn speed_cue(
+    state: &duelnote_battle::state::BattleState,
+    team: &[TeamMember],
+    book: &SetBook,
+    calc: &Calculator,
+) -> Option<String> {
+    use duelnote_battle::{message::Status, names};
+    let tailwind = [state.own.tailwind, state.opponent.tailwind];
+    if !state.field.trick_room && !tailwind.contains(&true) {
+        return None;
+    }
+    fn active(side: &duelnote_battle::state::SideState) -> Vec<&duelnote_battle::state::MonState> {
+        side.active
+            .iter()
+            .flatten()
+            .map(|&i| &side.team[i])
+            .filter(|m| !m.fainted)
+            .collect()
+    }
+    let own = active(&state.own);
+    let theirs = active(&state.opponent);
+    let mine: Vec<TeamMember> = own
+        .iter()
+        .filter_map(|m| {
+            names::closest(&m.name, team.iter().map(|t| t.species.as_str()))
+                .map(|i| team[i].clone())
+        })
+        .collect();
+    let their_names: Vec<String> = theirs.iter().map(|m| m.name.clone()).collect();
+    let tiers = speed_tiers(&mine, &their_names, book, calc).ok()?;
+    let mut movers = Vec::new();
+    for (mons, yours) in [(&own, true), (&theirs, false)] {
+        for m in mons.iter() {
+            let Some(e) = tiers
+                .iter()
+                .find(|e| e.yours == yours && !e.maybe && names::same_mon(&m.name, &e.name))
+            else {
+                continue;
+            };
+            let mut mult = stage(m.stages.get("Speed").copied().unwrap_or(0));
+            if m.status == Some(Status::Paralysis) {
+                mult *= 0.5;
+            }
+            movers.push(Mover {
+                name: names::display(&m.name),
+                yours,
+                low: f32::from(e.low) * mult,
+                high: f32::from(e.high) * mult,
+            });
+        }
+    }
+    // The first mover, if it's clear: faster than everyone's best case
+    // (slower, under Trick Room).
+    let first = |field: bool| -> Option<&Mover> {
+        let speed = |m: &Mover, v: f32| {
+            let doubled = field && tailwind[usize::from(!m.yours)];
+            if doubled { v * 2. } else { v }
+        };
+        let trick_room = field && state.field.trick_room;
+        movers.iter().find(|m| {
+            movers.iter().filter(|o| !std::ptr::eq(*o, *m)).all(|o| {
+                if trick_room {
+                    speed(m, m.high) < speed(o, o.low)
+                } else {
+                    speed(m, m.low) > speed(o, o.high)
+                }
+            })
+        })
+    };
+    let now = first(true)?;
+    if first(false).is_some_and(|before| before.name == now.name && before.yours == now.yours) {
+        return None;
+    }
+    let cause = if state.field.trick_room {
+        "Trick Room".to_string()
+    } else if tailwind[0] && tailwind[1] {
+        "Tailwind".to_string()
+    } else if tailwind[0] {
+        "Your Tailwind".to_string()
+    } else {
+        "Their Tailwind".to_string()
+    };
+    Some(format!("{cause}: {} moves first", now.name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use duelnote_battle::team::parse_team;
+
+    #[test]
+    fn trick_room_turns_the_order_round() {
+        use duelnote_battle::{
+            event::{Event, EventKind},
+            message::parse,
+            state::BattleState,
+        };
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let team = parse_team("Torkoal @ Charcoal\nQuiet Nature\n- Eruption").unwrap();
+        let ev = |text: &str| Event {
+            turn: 1,
+            time_ms: 0,
+            side: None,
+            kind: EventKind::Message(parse(text)),
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let mut events = vec![ev("Rin sent out Raichu!"), ev("Go! Torkoal!")];
+        let book = SetBook::default();
+        let state = BattleState::from_events(&events);
+        assert_eq!(speed_cue(&state, &team, &book, &calc), None, "nothing up");
+        events.push(ev("Torkoal twisted the dimensions!"));
+        let state = BattleState::from_events(&events);
+        assert_eq!(
+            speed_cue(&state, &team, &book, &calc).as_deref(),
+            Some("Trick Room: Torkoal moves first")
+        );
+    }
 
     #[test]
     fn tiers_from_the_real_calculator() {

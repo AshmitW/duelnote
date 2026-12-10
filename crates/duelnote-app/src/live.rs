@@ -30,7 +30,7 @@ use duelnote_infer::{
     SetBook,
     advisor::{Advice, advise},
     panel::panel,
-    speed::speed_tiers,
+    speed::{speed_cue, speed_tiers},
     usage::UsageBook,
 };
 use duelnote_pipeline::{Config, Output, Pipeline, save};
@@ -593,7 +593,11 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     .zip(team.as_ref())
                     .map(|(c, (_, t))| panels_for(c, t, &pipeline))
                     .unwrap_or_default();
-                let data = live_data(&events, panels, book.as_ref());
+                let mut data = live_data(&events, panels, book.as_ref());
+                data.speed_cue = calc
+                    .as_ref()
+                    .zip(team.as_ref())
+                    .and_then(|(c, (_, t))| speed_cue(pipeline.state(), t, &c.book, &c.calc));
                 if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
                     return;
                 }

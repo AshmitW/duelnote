@@ -327,6 +327,8 @@ pub struct LiveData {
     pub panels: Vec<Option<LivePanel>>,
     /// The slot `panel` is for; the screen sets it from your choice.
     pub chosen: usize,
+    /// While Tailwind or Trick Room changes who moves first, a line saying so.
+    pub speed_cue: Option<String>,
     /// Set once the battle is over.
     pub result: Option<BattleResult>,
 }
