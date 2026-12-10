@@ -54,7 +54,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
             };
 
             // DUELNOTE_DEMO=review or =history opens that demo instead of the live
-            // one; =review:<id> opens a stored battle's review.
+            // one; =review:<id>[:<turn>] opens a stored battle's review.
             let demo = std::env::var("DUELNOTE_DEMO").unwrap_or_default();
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let live: AnyView = if demo == "review" {
@@ -74,10 +74,12 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     }
                     view
                 });
-                let stored = demo
-                    .strip_prefix("review:")
+                let mut target = demo.strip_prefix("review:").unwrap_or("").split(':');
+                let stored = target
+                    .next()
                     .and_then(|id| id.parse().ok())
                     .and_then(|id| backend.review(id));
+                let at: usize = target.next().and_then(|t| t.parse().ok()).unwrap_or(0);
                 // DUELNOTE_PAGE=history opens History on stored battles.
                 let open_history = std::env::var("DUELNOTE_PAGE").is_ok_and(|p| p == "history");
                 let page = if demo == "history" || open_history {
@@ -91,6 +93,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     let mut view = screens::review::ReviewView::demo_view();
                     if let Some(data) = stored {
                         view.set_data(data, cx);
+                        view.show_turn(at, cx);
                     }
                     view
                 });

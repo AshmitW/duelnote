@@ -71,6 +71,11 @@ impl ReviewView {
         self.on_action = Some(Rc::new(f));
     }
 
+    /// Shows the step at `at` (0 is the start).
+    pub fn show_turn(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.go(at, cx);
+    }
+
     fn go(&mut self, at: usize, cx: &mut Context<Self>) {
         let last = self
             .data
