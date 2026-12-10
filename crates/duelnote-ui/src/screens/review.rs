@@ -368,7 +368,15 @@ impl ReviewView {
                 HealthCurve::new(Side::You, "Your team's health", data.your_curve.clone())
                     .marked(Some(at)),
             )
-            .child(snapshot(Side::You, format!("You {after}"), &turn.yours));
+            .child(snapshot(Side::You, format!("You {after}"), &turn.yours))
+            .children(turn.calc.as_ref().map(|c| {
+                OptionCard::new("calc-then", "The calc at that moment")
+                    .kind(None, &c.what)
+                    .range(Some(Range::new(c.low, c.high)), None)
+                    .verdict(c.verdict.clone())
+                    .best(c.knocked_out)
+                    .summary(true)
+            }));
 
         let mut items = Vec::new();
         for (i, t) in data.turns.iter().enumerate().skip(at).take(2) {

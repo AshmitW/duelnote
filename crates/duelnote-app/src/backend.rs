@@ -4,6 +4,7 @@ use std::{
     cell::RefCell,
     fs,
     path::PathBuf,
+    rc::Rc,
     sync::{Arc, Mutex},
     thread,
 };
@@ -15,10 +16,12 @@ use duelnote_battle::{
     storage::{Edit, Store},
     team::{draft, parse_team, write_team},
 };
+use duelnote_calc::Calculator;
 use duelnote_data::{
     icons::{IconCache, IconManifest},
-    packs::{self, Packs},
+    packs::{self, Kind, Packs},
 };
+use duelnote_infer::SetBook;
 use duelnote_ui::model::{
     Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, SettingAction,
     SettingsData, SourceKind, TeamAction, TeamsData, WaitingData,
@@ -26,13 +29,16 @@ use duelnote_ui::model::{
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::{
-    bridge::{history_entry, review_data},
+    bridge::{calc_moments, history_entry, review_data},
     live::{Paths, Status, flag, keys, pack_source, skip},
     teams::{Played, default_name, members, teams_data},
 };
 
 /// Evidence crops are deleted after this many days.
 const CROP_DAYS: i64 = 30;
+
+/// The calculator and the sets, shared once started.
+type Engine = Rc<(Calculator, SetBook)>;
 
 /// Downloads running in the background, for the Settings page.
 #[derive(Default)]
@@ -45,6 +51,8 @@ struct Jobs {
 
 pub struct StoreBackend {
     store: RefCell<Store>,
+    /// The calculator and sets for replay steps, loaded on first use.
+    calc: RefCell<Option<Option<Engine>>>,
     status: Status,
     jobs: Arc<Mutex<Jobs>>,
     /// The store's file, for the watcher's own connection.
@@ -57,6 +65,7 @@ impl StoreBackend {
     pub fn new(store: Store, crops: PathBuf) -> Self {
         Self {
             store: RefCell::new(store),
+            calc: RefCell::new(None),
             status: Status::default(),
             jobs: Arc::default(),
             path: None,
@@ -111,6 +120,23 @@ impl StoreBackend {
 }
 
 impl StoreBackend {
+    /// The calculator and sets from the cached packs, started once.
+    fn calculator(&self) -> Option<Engine> {
+        if let Some(loaded) = self.calc.borrow().as_ref() {
+            return loaded.clone();
+        }
+        let packs = Packs::open(&pack_source(), &Paths::find(self.path.clone()).packs).ok();
+        let loaded = packs.and_then(|p| {
+            let sets = p.first(Kind::Sets).and_then(|s| p.read(s))?;
+            let bundle = p.first(Kind::Calc).and_then(|s| p.read(s))?;
+            let book = SetBook::from_published(&sets).ok()?;
+            let calc = Calculator::start(bundle).ok()?;
+            Some(Rc::new((calc, book)))
+        });
+        *self.calc.borrow_mut() = Some(loaded.clone());
+        loaded
+    }
+
     fn check_data(&self) {
         let paths = Paths::find(self.path.clone());
         let smogon = flag(&self.store.borrow(), keys::SMOGON, true);
@@ -188,19 +214,34 @@ impl Backend for StoreBackend {
     }
 
     fn review(&self, id: i64) -> Option<ReviewData> {
-        let (summary, events, can_undo) = {
+        let (summary, events, can_undo, team) = {
             let store = self.store.borrow();
+            let team_id = store
+                .battle_teams()
+                .ok()?
+                .into_iter()
+                .find(|l| l.battle_id == id)
+                .and_then(|l| l.team_id);
+            let team = team_id
+                .and_then(|t| store.team(t).ok().flatten())
+                .and_then(|t| parse_team(&t.paste).ok());
             (
                 store.summary(id).ok()??,
                 store.events(id).ok()?,
                 !store.edits(id).ok()?.is_empty(),
+                team,
             )
+        };
+        let moments = match (team, self.calculator()) {
+            (Some(team), Some(c)) => calc_moments(&events, &team, &c.1, &c.0),
+            _ => Vec::new(),
         };
         Some(review_data(
             &summary,
             &events,
             |seq| self.crop_file(id, seq),
             can_undo,
+            &moments,
         ))
     }
 

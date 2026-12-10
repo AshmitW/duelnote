@@ -2,28 +2,29 @@
 
 use std::path::PathBuf;
 
-use duelnote_battle::message::{Status, Terrain, Weather};
 use duelnote_battle::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
     export::{html_replay, showdown_log, summary as export_summary},
-    names::display as display_name,
+    message::{Message, Status, Terrain, Weather},
+    names::{self, display as display_name},
     replay::{checks, steps},
     state::{BattleState, MonState, SideState},
     storage::BattleSummary,
+    team::TeamMember,
 };
+use duelnote_calc::Calculator;
 use duelnote_infer::{
     SetBook,
-    panel::{Panel, evidence},
+    panel::{Panel, evidence, panel},
     predict,
 };
 use duelnote_ui::model::{
-    BattleResult, BattlerData, BenchData, HealthData, HistoryEntry, KnownData, LineSide, LiveData,
-    LiveLine, LivePanel, LiveTurn, OptionData, ReviewData, ReviewLine, ReviewTurn, SideData,
-    SnapshotRow, TagTone, TargetData, ThreatData,
+    BattleResult, BattlerData, BenchData, CalcMoment, HealthData, HistoryEntry, KnownData,
+    LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, ReviewData, ReviewLine,
+    ReviewTurn, SideData, SnapshotRow, TagTone, TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
-#[allow(dead_code)] // Used once the live pipeline is wired to the window.
 pub fn live_panel(panel: &Panel) -> LivePanel {
     LivePanel {
         options: panel
@@ -115,6 +116,7 @@ pub fn review_data(
     events: &[Event],
     crop: impl Fn(usize) -> Option<PathBuf>,
     can_undo: bool,
+    moments: &[Option<CalcMoment>],
 ) -> ReviewData {
     let steps = steps(events);
     let checks = checks(events);
@@ -133,7 +135,9 @@ pub fn review_data(
     };
     let turns = steps
         .iter()
-        .map(|s| ReviewTurn {
+        .enumerate()
+        .map(|(n, s)| ReviewTurn {
+            calc: moments.get(n).cloned().flatten(),
             turn: s.turn,
             lines: s
                 .events
@@ -376,6 +380,87 @@ fn known(state: &BattleState, book: Option<&SetBook>) -> Option<KnownData> {
     })
 }
 
+/// For each replay step, the calc for the first move you used in it,
+/// against the target it hit, with the sets their battler most likely has.
+pub fn calc_moments(
+    events: &[Event],
+    team: &[TeamMember],
+    book: &SetBook,
+    calc: &Calculator,
+) -> Vec<Option<CalcMoment>> {
+    steps(events)
+        .iter()
+        .map(|step| {
+            let (slot, move_name) = step.events.clone().find_map(|i| {
+                let EventKind::Message(Message::UsedMove { mon, name }) = &events[i].kind else {
+                    return None;
+                };
+                if mon.side != Side::Own {
+                    return None;
+                }
+                let own = &step.before.own;
+                let slot = own.active.iter().position(|a| {
+                    a.is_some_and(|i| names::same_mon(&mon.name, &own.team[i].name))
+                })?;
+                Some((slot, name.clone()))
+            })?;
+            let p = panel(&step.before, team, book, calc, slot).ok()?;
+            let option = p
+                .options
+                .iter()
+                .find(|o| names::similarity(&o.name, &move_name) >= 0.85)?;
+            let fainted = |target: &str| {
+                step.events.clone().any(|i| {
+                    matches!(&events[i].kind, EventKind::Message(Message::Fainted { mon })
+                        if mon.side == Side::Opponent && names::same_mon(&mon.name, target))
+                })
+            };
+            let t = option.targets.iter().max_by(|a, b| {
+                (fainted(&a.target), a.high)
+                    .partial_cmp(&(fainted(&b.target), b.high))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })?;
+            if t.high <= 0. {
+                return None;
+            }
+            let knocked_out = fainted(&t.target);
+            let chance = (t.ko_chance * 100.).round();
+            let took = {
+                let hp = |s: &BattleState| {
+                    s.opponent
+                        .team
+                        .iter()
+                        .find(|m| names::same_mon(&m.name, &t.target))
+                        .map(health)
+                };
+                hp(&step.before).zip(hp(&step.after)).map(|(a, b)| a - b)
+            };
+            let verdict = match (knocked_out, t.ko_chance > 0.) {
+                (true, true) if chance >= 100. => "Knocked it out, as the calc said".to_string(),
+                (true, true) => format!("Knocked it out, as expected {chance:.0}% of the time"),
+                (true, false) => "Knocked it out, more than the calc expected".to_string(),
+                (false, true) => format!("Didn't knock it out; the calc gave it {chance:.0}%"),
+                (false, false) => match took {
+                    Some(d) if d > 0. => format!(
+                        "Took {:.0}%, the calc said {:.0}–{:.0}%",
+                        d * 100.,
+                        t.low * 100.,
+                        t.high * 100.
+                    ),
+                    _ => "Didn't knock it out".to_string(),
+                },
+            };
+            Some(CalcMoment {
+                what: format!("{} into {}", option.name, display_name(&t.target)),
+                low: t.low,
+                high: t.high,
+                verdict,
+                knocked_out,
+            })
+        })
+        .collect()
+}
+
 /// "duelnote-2026-12-10-rin.html": the date and the opponent, with anything a
 /// file system might refuse taken out.
 fn file_name(date: &str, opponent: Option<&str>) -> String {
@@ -518,6 +603,34 @@ mod tests {
     }
 
     #[test]
+    fn replay_steps_carry_the_calc_for_your_move() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let book = SetBook::from_published("var SETDEX_CHAMPIONS = {};").unwrap();
+        let team = duelnote_battle::team::parse_team(
+            "Garchomp @ Life Orb\nAbility: Rough Skin\nLevel: 50\nSPs: 32 Atk / 32 Spe\nJolly Nature\n- Earthquake\n- Dragon Claw",
+        )
+        .unwrap();
+        let events = vec![
+            ev(0, "Rin sent out Raichu!", 1.),
+            ev(0, "Go! Garchomp!", 1.),
+            ev(1, "turn", 1.),
+            ev(1, "Garchomp used Earthquake!", 1.),
+            ev(1, "The opposing Raichu fainted!", 1.),
+        ];
+        let moments = calc_moments(&events, &team, &book, &calc);
+        assert!(moments[0].is_none(), "no move before the first turn");
+        let m = moments[1].as_ref().expect("a calc for Earthquake");
+        assert_eq!(m.what, "Earthquake into Raichu");
+        assert!(m.knocked_out && m.high > 1., "{m:?}");
+        assert!(m.verdict.starts_with("Knocked it out"), "{}", m.verdict);
+    }
+
+    #[test]
     fn live_data_follows_the_battle() {
         let events = battle();
         let early = live_data(&events[..2], None, None);
@@ -571,7 +684,7 @@ mod tests {
     #[test]
     fn review_steps_carry_lines_curves_and_checks() {
         let (summary, events) = stored();
-        let data = review_data(&summary, &events, |_| None, false);
+        let data = review_data(&summary, &events, |_| None, false, &[]);
         assert_eq!(
             data.turns.iter().map(|t| t.turn).collect::<Vec<_>>(),
             [0, 1]
@@ -586,7 +699,7 @@ mod tests {
     #[test]
     fn preview_names_are_capitalised() {
         let (summary, events) = stored();
-        let data = review_data(&summary, &events, |_| None, false);
+        let data = review_data(&summary, &events, |_| None, false, &[]);
         assert!(data.turns.iter().all(|t| {
             t.theirs
                 .iter()

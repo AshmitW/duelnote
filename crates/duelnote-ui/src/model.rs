@@ -114,6 +114,21 @@ pub struct ReviewTurn {
     pub lines: Vec<ReviewLine>,
     pub yours: Vec<SnapshotRow>,
     pub theirs: Vec<SnapshotRow>,
+    /// The calc for the move you used this turn, when your team is known.
+    pub calc: Option<CalcMoment>,
+}
+
+/// What the calc said about a move you used, next to what happened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalcMoment {
+    /// "Kowtow Cleave into Armarouge".
+    pub what: String,
+    /// Damage as fractions of the target's maximum health.
+    pub low: f32,
+    pub high: f32,
+    /// "Knocked it out, as expected 94% of the time".
+    pub verdict: String,
+    pub knocked_out: bool,
 }
 
 /// A stored battle, ready to step through.
