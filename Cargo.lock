@@ -1711,6 +1711,13 @@ dependencies = [
 [[package]]
 name = "duelnote-infer"
 version = "0.4.0"
+dependencies = [
+ "duelnote-battle",
+ "duelnote-calc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "duelnote-replay"
