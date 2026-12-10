@@ -1,8 +1,10 @@
 //! Battle model: events, battle state, the battle log and its storage.
 
 pub mod event;
+pub mod export;
 pub mod message;
 pub mod names;
+pub mod replay;
 pub mod state;
 pub mod stats;
 pub mod storage;
