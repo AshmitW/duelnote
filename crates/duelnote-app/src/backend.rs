@@ -23,9 +23,9 @@ use duelnote_data::{
 };
 use duelnote_infer::SetBook;
 use duelnote_ui::model::{
-    Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, SettingAction,
-    SettingsData, SourceKind, StatsData, StatsFilter, TeamAction, TeamsData, WaitingData,
-    WindowChoice,
+    Backend, HistoryEntry, LiveUpdate, PasteCheck, PracticeData, ReviewAction, ReviewData,
+    SettingAction, SettingsData, SourceKind, StatsData, StatsFilter, TeamAction, TeamsData,
+    WaitingData, WindowChoice,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -527,6 +527,27 @@ impl Backend for StoreBackend {
             _ => {}
         }
         self.settings()
+    }
+
+    fn practice(&self, id: i64) -> Option<PracticeData> {
+        let (summary, events, team) = {
+            let store = self.store.borrow();
+            let team_id = store
+                .battle_teams()
+                .ok()?
+                .into_iter()
+                .find(|l| l.battle_id == id)
+                .and_then(|l| l.team_id)?;
+            let team = parse_team(&store.team(team_id).ok()??.paste).ok()?;
+            (store.summary(id).ok()??, store.events(id).ok()?, team)
+        };
+        let c = self.calculator()?;
+        Some(PracticeData {
+            id,
+            opponent: summary.opponent.clone().unwrap_or_default(),
+            doubles: summary.format == Some(Format::Doubles),
+            turns: crate::bridge::practice_turns(&events, &team, &c.1, &c.0),
+        })
     }
 
     fn stats(&self, filter: &StatsFilter) -> StatsData {

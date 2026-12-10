@@ -59,6 +59,7 @@ pub struct HistoryView {
     search: Entity<InputState>,
     selected: Option<i64>,
     on_open: Option<Open>,
+    on_practice: Option<Open>,
     _subscription: Subscription,
 }
 
@@ -79,6 +80,7 @@ impl HistoryView {
             search,
             selected: None,
             on_open: None,
+            on_practice: None,
             _subscription,
         }
     }
@@ -94,6 +96,10 @@ impl HistoryView {
     }
 
     /// Called with a battle's id when the user opens its review.
+    pub fn on_practice(&mut self, f: impl Fn(i64, &mut Window, &mut App) + 'static) {
+        self.on_practice = Some(Rc::new(f));
+    }
+
     pub fn on_open(&mut self, f: impl Fn(i64, &mut Window, &mut App) + 'static) {
         self.on_open = Some(Rc::new(f));
     }
@@ -182,6 +188,7 @@ impl HistoryView {
     fn actions(&self, entry: &HistoryEntry) -> Div {
         let id = entry.id;
         let open = self.on_open.clone();
+        let practice = self.on_practice.clone();
         let log = entry.showdown_log.clone();
         let summary = entry.summary.clone();
         let html = entry.html_replay.clone();
@@ -198,6 +205,15 @@ impl HistoryView {
                     .compact()
                     .on_click(move |_, window, cx| {
                         if let Some(f) = &open {
+                            f(id, window, cx);
+                        }
+                    }),
+            )
+            .child(
+                Button::new("practice", "Practice turns")
+                    .compact()
+                    .on_click(move |_, window, cx| {
+                        if let Some(f) = &practice {
                             f(id, window, cx);
                         }
                     }),

@@ -2,6 +2,7 @@
 
 pub mod history;
 pub mod live;
+pub mod practice;
 pub mod review;
 pub mod settings;
 pub mod setup;

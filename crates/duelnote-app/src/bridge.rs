@@ -21,9 +21,9 @@ use duelnote_infer::{
 use duelnote_pipeline::PreviewSlot;
 use duelnote_ui::model::{
     BattleResult, BattlerData, BenchData, BetterMove, CalcMoment, HealthData, HistoryEntry,
-    KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PreviewData,
-    PreviewSlotData, ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow, SpeedRow, TagTone,
-    TargetData, ThreatData,
+    KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PracticeTurn,
+    PreviewData, PreviewSlotData, ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow,
+    SpeedRow, TagTone, TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -389,6 +389,49 @@ fn known(state: &BattleState, book: Option<&SetBook>) -> Option<KnownData> {
         name: display_name(&m.name),
         lines,
     })
+}
+
+/// Each turn where you used a move, as it stood before the turn, with the
+/// options you had then.
+pub fn practice_turns(
+    events: &[Event],
+    team: &[TeamMember],
+    book: &SetBook,
+    calc: &Calculator,
+) -> Vec<PracticeTurn> {
+    steps(events)
+        .iter()
+        .filter_map(|step| {
+            let (mon, used) = step.events.clone().find_map(|i| match &events[i].kind {
+                EventKind::Message(Message::UsedMove { mon, name }) if mon.side == Side::Own => {
+                    Some((mon.name.clone(), name.clone()))
+                }
+                _ => None,
+            })?;
+            let own = &step.before.own;
+            let slot = own
+                .active
+                .iter()
+                .position(|a| a.is_some_and(|i| names::same_mon(&mon, &own.team[i].name)))?;
+            let p = panel(&step.before, team, book, calc, slot).ok()?;
+            if p.options.is_empty() {
+                return None;
+            }
+            let options = live_panel(&p).options;
+            let used = options
+                .iter()
+                .find(|o| names::similarity(&o.name, &used) >= 0.85)
+                .map_or(used, |o| o.name.clone());
+            Some(PracticeTurn {
+                turn: step.before.turn.max(1),
+                choosing: display_name(&mon),
+                yours: rows(&step.before.own),
+                theirs: rows(&step.before.opponent),
+                options,
+                used,
+            })
+        })
+        .collect()
 }
 
 /// A knock-out at least this likely counts as one a move "would have" made.

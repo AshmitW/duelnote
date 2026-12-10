@@ -201,6 +201,11 @@ pub trait Backend {
         let _ = action;
         self.settings()
     }
+    /// A stored battle as turns to practise, when its team is known.
+    fn practice(&self, id: i64) -> Option<PracticeData> {
+        let _ = id;
+        None
+    }
     fn stats(&self, filter: &StatsFilter) -> StatsData {
         let _ = filter;
         StatsData::default()
@@ -613,4 +618,26 @@ pub struct BetterMove {
     pub better: String,
     /// "Kowtow Cleave would have knocked out Armarouge 94% of the time."
     pub why: String,
+}
+
+/// One turn to practise: the battle as it stood, and your options then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PracticeTurn {
+    pub turn: u16,
+    /// Your battler choosing.
+    pub choosing: String,
+    pub yours: Vec<SnapshotRow>,
+    pub theirs: Vec<SnapshotRow>,
+    pub options: Vec<OptionData>,
+    /// The move you used in the battle.
+    pub used: String,
+}
+
+/// A stored battle, as turns to practise.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PracticeData {
+    pub id: i64,
+    pub opponent: String,
+    pub doubles: bool,
+    pub turns: Vec<PracticeTurn>,
 }

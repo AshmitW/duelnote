@@ -24,6 +24,7 @@ struct Root {
     settings: Entity<screens::settings::SettingsView>,
     setup: Entity<screens::setup::SetupView>,
     stats: Entity<screens::stats::StatsView>,
+    practice: Entity<screens::practice::PracticeView>,
     page: components::Page,
 }
 
@@ -37,6 +38,7 @@ impl Render for Root {
             components::Page::Settings => self.settings.clone().into(),
             components::Page::Setup => self.setup.clone().into(),
             components::Page::Stats => self.stats.clone().into(),
+            components::Page::Practice => self.practice.clone().into(),
         }
     }
 }
@@ -139,6 +141,18 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 });
                 let settings = cx.new(|_| screens::settings::SettingsView::new(backend.clone()));
                 let stats = cx.new(|_| screens::stats::StatsView::new(backend.clone()));
+                // DUELNOTE_DEMO=practice:<id> opens practice on a stored battle.
+                let practice_of = demo
+                    .strip_prefix("practice:")
+                    .and_then(|id| id.parse().ok())
+                    .map(|id| backend.practice(id).unwrap_or_default());
+                let practice = cx.new(|cx| {
+                    let mut view = screens::practice::PracticeView::default();
+                    if let Some(data) = practice_of.clone() {
+                        view.set_data(data, cx);
+                    }
+                    view
+                });
                 screens::settings::apply_motion(backend.settings().reduced_motion, cx);
                 // DUELNOTE_PAGE=settings opens Settings; setup[:step] opens setup,
                 // and setup:window its window list.
@@ -163,6 +177,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     components::Page::Settings
                 } else if open_page == "stats" {
                     components::Page::Stats
+                } else if practice_of.is_some() {
+                    components::Page::Practice
                 } else if setup_step.is_some() || first_run {
                     components::Page::Setup
                 } else {
@@ -176,6 +192,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     settings: settings.clone(),
                     setup: setup.clone(),
                     stats: stats.clone(),
+                    practice: practice.clone(),
                     page,
                 });
                 let weak = root.downgrade();
@@ -240,6 +257,18 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         }
                         show(page, cx);
                     })));
+                }
+                {
+                    let backend = backend.clone();
+                    let show = show.clone();
+                    let weak_practice = practice.downgrade();
+                    history.update(cx, |h, _| {
+                        h.on_practice(move |id, _, cx| {
+                            let data = backend.practice(id).unwrap_or_default();
+                            weak_practice.update(cx, |p, cx| p.set_data(data, cx)).ok();
+                            show(components::Page::Practice, cx);
+                        })
+                    });
                 }
                 {
                     let backend = backend.clone();

@@ -87,6 +87,8 @@ pub enum Page {
     Review,
     Teams,
     Stats,
+    /// Practising a stored battle, opened from History.
+    Practice,
     Settings,
     /// First-run setup.
     Setup,
