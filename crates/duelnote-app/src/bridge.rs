@@ -14,14 +14,15 @@ use duelnote_battle::{
 };
 use duelnote_calc::Calculator;
 use duelnote_infer::{
-    SetBook,
+    Evidence, SetBook,
     panel::{Panel, evidence, panel},
     predict,
 };
+use duelnote_pipeline::PreviewSlot;
 use duelnote_ui::model::{
     BattleResult, BattlerData, BenchData, CalcMoment, HealthData, HistoryEntry, KnownData,
-    LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, ReviewData, ReviewLine,
-    ReviewTurn, SideData, SnapshotRow, TagTone, TargetData, ThreatData,
+    LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PreviewData, PreviewSlotData,
+    ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow, TagTone, TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -461,6 +462,88 @@ pub fn calc_moments(
         .collect()
 }
 
+/// Team preview for the live screen. `team` is the saved team you most
+/// likely brought, with a note saying which.
+pub fn preview_data(
+    doubles: bool,
+    slots: &[PreviewSlot],
+    team: Option<(&str, &[TeamMember])>,
+    book: Option<&SetBook>,
+) -> PreviewData {
+    let usual = |name: &str| -> String {
+        let Some(p) =
+            book.and_then(|b| predict(b.candidates(name), &Evidence::default(), None).ok())
+        else {
+            return "No sample sets yet".into();
+        };
+        let item = p.items().into_iter().next().map(|i| i.0);
+        let mv = p.moves().into_iter().next().map(|m| m.0);
+        match (item, mv) {
+            (Some(i), Some(m)) => format!("Usually {i}, {m}"),
+            (Some(x), None) | (None, Some(x)) => format!("Usually {x}"),
+            (None, None) => "No sample sets yet".into(),
+        }
+    };
+    let theirs = slots
+        .iter()
+        .enumerate()
+        .map(|(slot, s)| {
+            let known = s.picked.clone().or_else(|| {
+                s.sure
+                    .then(|| s.ranked.first().map(|m| m.name.clone()))
+                    .flatten()
+            });
+            match known {
+                Some(name) => {
+                    let shown = display_name(&name);
+                    PreviewSlotData {
+                        slot,
+                        line: if s.picked.is_some() {
+                            "Picked by you".into()
+                        } else {
+                            usual(&shown)
+                        },
+                        name: Some(shown),
+                        choices: Vec::new(),
+                    }
+                }
+                None if s.ranked.is_empty() => PreviewSlotData {
+                    slot,
+                    name: None,
+                    line: "Download species pictures to recognise it".into(),
+                    choices: Vec::new(),
+                },
+                None => {
+                    let mut choices: Vec<(String, String)> = Vec::new();
+                    for m in &s.ranked {
+                        let base = duelnote_vision::base_species(&m.name);
+                        if !choices
+                            .iter()
+                            .any(|(v, _)| duelnote_vision::base_species(v) == base)
+                        {
+                            choices.push((m.name.clone(), display_name(&m.name)));
+                        }
+                    }
+                    PreviewSlotData {
+                        slot,
+                        name: None,
+                        line: "Not sure from the picture".into(),
+                        choices,
+                    }
+                }
+            }
+        })
+        .collect();
+    PreviewData {
+        doubles,
+        yours: team
+            .map(|(_, t)| crate::teams::members(t))
+            .unwrap_or_default(),
+        your_note: team.map(|(n, _)| n.to_string()).unwrap_or_default(),
+        theirs,
+    }
+}
+
 /// "duelnote-2026-12-10-rin.html": the date and the opponent, with anything a
 /// file system might refuse taken out.
 fn file_name(date: &str, opponent: Option<&str>) -> String {
@@ -628,6 +711,51 @@ mod tests {
         assert_eq!(m.what, "Earthquake into Raichu");
         assert!(m.knocked_out && m.high > 1., "{m:?}");
         assert!(m.verdict.starts_with("Knocked it out"), "{}", m.verdict);
+    }
+
+    #[test]
+    fn preview_slots_are_named_or_asked_about() {
+        use duelnote_vision::IconMatch;
+        let m = |name: &str, score| IconMatch {
+            name: name.into(),
+            score,
+        };
+        let slot = |ranked: Vec<IconMatch>, sure, picked: Option<&str>| PreviewSlot {
+            ranked,
+            sure,
+            picked: picked.map(Into::into),
+        };
+        let slots = vec![
+            slot(vec![m("incineroar", 0.6)], true, None),
+            slot(
+                vec![
+                    m("volcarona", 0.3),
+                    m("charizard", 0.29),
+                    m("tatsugiri-droopy", 0.2),
+                    m("tatsugiri", 0.19),
+                ],
+                false,
+                None,
+            ),
+            slot(vec![m("raichu", 0.2)], false, Some("pikachu")),
+            slot(vec![], false, None),
+        ];
+        let team = duelnote_battle::team::parse_team("Garchomp @ Life Orb\n- Earthquake").unwrap();
+        let p = preview_data(true, &slots, Some(("Sand, last used", &team)), None);
+        assert!(p.doubles);
+        assert_eq!(p.yours[0].title, "Garchomp @ Life Orb");
+        assert_eq!(p.your_note, "Sand, last used");
+        assert_eq!(p.theirs[0].name.as_deref(), Some("Incineroar"));
+        assert_eq!(p.theirs[1].name, None);
+        let labels: Vec<&str> = p.theirs[1].choices.iter().map(|c| c.1.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Volcarona", "Charizard", "Tatsugiri-Droopy"],
+            "one choice per species"
+        );
+        assert_eq!(p.theirs[2].name.as_deref(), Some("Pikachu"));
+        assert_eq!(p.theirs[2].line, "Picked by you");
+        assert!(p.theirs[3].choices.is_empty() && p.theirs[3].name.is_none());
     }
 
     #[test]

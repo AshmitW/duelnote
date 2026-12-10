@@ -14,7 +14,7 @@ pub mod text;
 pub mod vote;
 
 pub use detect::{TextBox, TextDetector};
-pub use evidence::EvidenceKeeper;
+pub use evidence::{EvidenceKeeper, encode_png};
 pub use icons::{IconMatch, IconMatcher, IconRgba, SlotVotes, base_species, is_sure};
 pub use image::{Image, PixelRect};
 pub use ocr::PaddleOcr;

@@ -5,7 +5,7 @@ use std::{
     fs,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
     thread,
 };
 
@@ -30,7 +30,7 @@ use jiff::{Timestamp, tz::TimeZone};
 
 use crate::{
     bridge::{calc_moments, history_entry, review_data},
-    live::{Paths, Status, flag, keys, pack_source, skip},
+    live::{Paths, Pick, Status, flag, keys, pack_source, skip},
     teams::{Played, default_name, members, teams_data},
 };
 
@@ -54,6 +54,8 @@ pub struct StoreBackend {
     /// The calculator and sets for replay steps, loaded on first use.
     calc: RefCell<Option<Option<Engine>>>,
     status: Status,
+    /// Hands preview picks to the watcher.
+    picks: RefCell<Option<mpsc::Sender<Pick>>>,
     jobs: Arc<Mutex<Jobs>>,
     /// The store's file, for the watcher's own connection.
     path: Option<PathBuf>,
@@ -67,6 +69,7 @@ impl StoreBackend {
             store: RefCell::new(store),
             calc: RefCell::new(None),
             status: Status::default(),
+            picks: RefCell::new(None),
             jobs: Arc::default(),
             path: None,
             crops,
@@ -192,9 +195,12 @@ impl Backend for StoreBackend {
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
             return None;
         }
+        let (picks, received) = mpsc::channel();
+        *self.picks.borrow_mut() = Some(picks);
         Some(crate::live::start(
             Paths::find(self.path.clone()),
             self.status.clone(),
+            received,
         ))
     }
 
@@ -449,6 +455,12 @@ impl Backend for StoreBackend {
             _ => {}
         }
         self.settings()
+    }
+
+    fn preview_pick(&self, slot: usize, species: &str) {
+        if let Some(tx) = self.picks.borrow().as_ref() {
+            let _ = tx.send((slot, species.to_string()));
+        }
     }
 
     fn waiting(&self) -> WaitingData {

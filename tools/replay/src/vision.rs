@@ -32,11 +32,16 @@ impl VisionLog {
             Some(store) => store.word_fixes().map_err(|e| e.to_string())?,
             None => Default::default(),
         };
+        let learned = match &store {
+            Some(store) => store.learned_icons().map_err(|e| e.to_string())?,
+            None => Vec::new(),
+        };
         let pipeline = Pipeline::new(Config {
             models: models.to_path_buf(),
             icons: Some(models.join("../icon-cache")),
             keep_crops: battle_only,
             fixes,
+            learned,
         })?;
         Ok(VisionLog {
             pipeline,

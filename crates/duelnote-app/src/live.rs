@@ -32,7 +32,7 @@ use duelnote_vision::Image;
 use jiff::Timestamp;
 
 use crate::{
-    bridge::{live_data, live_panel},
+    bridge::{live_data, live_panel, preview_data},
     teams::best_team,
 };
 
@@ -60,6 +60,33 @@ pub fn flag(store: &Store, key: &str, default: bool) -> bool {
         Some("off") => false,
         _ => default,
     }
+}
+
+/// A preview slot the user named: (slot, species).
+pub type Pick = (usize, String);
+
+/// The saved team you most likely brought: the one from your last battle,
+/// else a favourite, else the newest. Returns it with a note saying which.
+fn likely_team(store: &Store) -> Option<(String, Vec<TeamMember>)> {
+    let teams = store.teams().ok()?;
+    let last = store
+        .battle_teams()
+        .ok()?
+        .into_iter()
+        .rev()
+        .find_map(|l| l.team_id)
+        .and_then(|id| teams.iter().find(|t| t.id == id));
+    let (team, why) = match last {
+        Some(t) => (t, "last used"),
+        None => match teams.iter().find(|t| t.favourite) {
+            Some(t) => (t, "favourite"),
+            None => (teams.last()?, "newest"),
+        },
+    };
+    Some((
+        format!("{}, {why}", team.name),
+        parse_team(&team.paste).ok()?,
+    ))
 }
 
 /// The watcher's latest status, shared with the Settings page.
@@ -157,11 +184,11 @@ fn playing(teams: &[StoredTeam], state: &BattleState) -> Option<(i64, Vec<TeamMe
 
 /// Starts watching. Updates arrive on the returned channel until the window
 /// drops it.
-pub fn start(paths: Paths, status: Status) -> Receiver<LiveUpdate> {
+pub fn start(paths: Paths, status: Status, picks: Receiver<Pick>) -> Receiver<LiveUpdate> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("duelnote-watch".into())
-        .spawn(move || run(paths, tx, status))
+        .spawn(move || run(paths, tx, status, picks))
         .expect("watcher thread");
     rx
 }
@@ -185,6 +212,13 @@ fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), Str
             Ok("fast") => Pace::Fastest,
             _ => Pace::RealTime,
         };
+        // DUELNOTE_FILE_START skips to a point in the recording, in seconds.
+        if let Some(secs) = env::var("DUELNOTE_FILE_START")
+            .ok()
+            .and_then(|s| s.parse().ok())
+        {
+            options.start = Duration::from_secs_f64(secs);
+        }
         return Ok((play_file(options), "recording"));
     }
     let kind = source_setting(store);
@@ -224,7 +258,7 @@ fn open_source(store: Option<&Store>) -> Result<(FrameStream, &'static str), Str
     }
 }
 
-fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
+fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pick>) {
     let tell = |ok: bool, text: String| {
         eprintln!("watch: {text}");
         if let Ok(mut s) = status.lock() {
@@ -250,6 +284,10 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
         icons: paths.icons(),
         keep_crops,
         fixes,
+        learned: store
+            .as_ref()
+            .and_then(|s| s.learned_icons().ok())
+            .unwrap_or_default(),
     }) {
         Ok(p) => p,
         Err(e) => {
@@ -336,6 +374,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
                 };
                 tell(true, text);
             }
+            while let Ok((slot, species)) = picks.try_recv() {
+                if let Some(png) = pipeline.pick(slot, &species)
+                    && let Some(store) = store.as_mut()
+                    && let Err(e) = store.learn_icon(&species, &png, now_ms())
+                {
+                    tell(false, format!("Couldn't keep the picture: {e}"));
+                }
+            }
             let image = Image::new(frame.width, frame.height, frame.rgb.to_vec());
             let outputs = match pipeline.frame(frame.time, &image) {
                 Ok(o) => o,
@@ -382,6 +428,16 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status) {
                         }
                         events.clear();
                         changed = false;
+                    }
+                    Output::Preview { doubles, slots } => {
+                        let team = store.as_ref().and_then(likely_team);
+                        let data = preview_data(
+                            doubles,
+                            &slots,
+                            team.as_ref().map(|(n, t)| (n.as_str(), t.as_slice())),
+                            book.as_ref(),
+                        );
+                        let _ = tx.send(LiveUpdate::Preview(Box::new(data)));
                     }
                     Output::Note(_) | Output::Message(_) => {}
                 }

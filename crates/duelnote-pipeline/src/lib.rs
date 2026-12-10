@@ -16,8 +16,8 @@ use duelnote_battle::{
     tracker::{Observation, Phase, Tracker},
 };
 use duelnote_vision::{
-    BattleFormat, EvidenceKeeper, HudBox, IconMatcher, IconRgba, Image, MessageVoter, PaddleOcr,
-    Profile, ScreenReader, ScreenReading, ScreenType, SlotVotes, TextDetector, Voted,
+    BattleFormat, EvidenceKeeper, HudBox, IconMatch, IconMatcher, IconRgba, Image, MessageVoter,
+    PaddleOcr, Profile, ScreenReader, ScreenReading, ScreenType, SlotVotes, TextDetector, Voted,
 };
 
 /// How often preview icons are matched while a preview is up.
@@ -31,6 +31,19 @@ pub struct Config {
     /// Keep crops of unsure readings.
     pub keep_crops: bool,
     pub fixes: WordFixes,
+    /// Preview slots the user named, as (species, PNG of the slot): matched
+    /// alongside the icon cache, so a corrected icon is known next time.
+    pub learned: Vec<(String, Vec<u8>)>,
+}
+
+/// One of their six preview slots as matched so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreviewSlot {
+    /// Best guesses, best first.
+    pub ranked: Vec<IconMatch>,
+    pub sure: bool,
+    /// What the user said it is, which wins over any guess.
+    pub picked: Option<String>,
 }
 
 /// What a frame produced.
@@ -41,6 +54,11 @@ pub enum Output {
     /// A message the voter settled on, before it is parsed.
     Message(Voted),
     Event(Event),
+    /// Team preview as matched so far: their six slots.
+    Preview {
+        doubles: bool,
+        slots: Vec<PreviewSlot>,
+    },
     /// A battle ended. Crops are PNGs by event index, for the flagged ones.
     Finished {
         events: Vec<Event>,
@@ -54,6 +72,10 @@ pub struct Pipeline {
     icons: Option<IconMatcher>,
     preview: [SlotVotes; 6],
     preview_matched: Option<Duration>,
+    /// The latest picture of each preview slot, kept for learning.
+    preview_crops: [Option<Image>; 6],
+    picks: [Option<String>; 6],
+    learned: Vec<IconRgba>,
     voter: MessageVoter,
     last: Option<ScreenReading>,
     tracker: Tracker,
@@ -82,16 +104,24 @@ impl Pipeline {
             .map_err(|e| e.to_string())?;
         let det = TextDetector::load(&config.models.join("pp-ocrv6-small-det"))
             .map_err(|e| e.to_string())?;
+        let learned: Vec<IconRgba> = config
+            .learned
+            .iter()
+            .filter_map(|(name, png)| IconRgba::from_png(name, png))
+            .collect();
         let icons = config
             .icons
             .as_deref()
-            .and_then(|dir| load_icons(dir, &Profile::phone()));
+            .and_then(|dir| load_matcher(dir, &learned, &Profile::phone()));
         Ok(Self {
             reader: ScreenReader::new(Box::new(ocr), det, Profile::phone()),
             icon_dir: config.icons,
             icons,
             preview: Default::default(),
             preview_matched: None,
+            preview_crops: Default::default(),
+            picks: Default::default(),
+            learned,
             voter: MessageVoter::new(),
             last: None,
             tracker: Tracker::new(),
@@ -128,7 +158,10 @@ impl Pipeline {
         if shape.name != self.reader.profile().name {
             let beta = if shape.beta { " (beta)" } else { "" };
             self.note(format!("layout  {}{beta}", shape.name));
-            self.icons = self.icon_dir.as_deref().and_then(|d| load_icons(d, &shape));
+            self.icons = self
+                .icon_dir
+                .as_deref()
+                .and_then(|d| load_matcher(d, &self.learned, &shape));
             self.reader.set_profile(shape);
         }
         let t = Instant::now();
@@ -193,8 +226,12 @@ impl Pipeline {
                 if let Ok(region) = profile.region(&format!("opp_icon_{}", slot + 1)) {
                     let crop = image.crop(profile.rect(region, image.width, image.height));
                     votes.add(&matcher.rank(&crop, 5));
+                    self.preview_crops[slot] = Some(crop);
                 }
             }
+            let slots = self.preview_slots();
+            let doubles = now.format == Some(BattleFormat::Doubles);
+            self.out.push(Output::Preview { doubles, slots });
         } else if !in_preview && self.preview_matched.take().is_some() {
             self.end_preview(time, &at, now.format.or(last.and_then(|l| l.format)));
         }
@@ -252,12 +289,55 @@ impl Pipeline {
         self.observe(time, Observation::Message { text, confidence });
     }
 
+    fn preview_slots(&self) -> Vec<PreviewSlot> {
+        self.preview
+            .iter()
+            .zip(&self.picks)
+            .map(|(votes, picked)| {
+                let ranked = votes.ranked(3);
+                PreviewSlot {
+                    sure: duelnote_vision::is_sure(&ranked),
+                    ranked,
+                    picked: picked.clone(),
+                }
+            })
+            .collect()
+    }
+
+    /// The user named a preview slot. Returns the slot's picture as a PNG, to
+    /// keep as a learned icon; it is also matched from now on.
+    pub fn pick(&mut self, slot: usize, species: &str) -> Option<Vec<u8>> {
+        if slot >= 6 || self.preview_matched.is_none() {
+            return None;
+        }
+        self.picks[slot] = Some(species.to_string());
+        let png = self.preview_crops[slot]
+            .as_ref()
+            .and_then(duelnote_vision::encode_png)?;
+        if let Some(icon) = IconRgba::from_png(species, &png) {
+            self.learned.push(icon);
+            let profile = self.reader.profile().clone();
+            self.icons = self
+                .icon_dir
+                .as_deref()
+                .and_then(|d| load_matcher(d, &self.learned, &profile));
+        }
+        Some(png)
+    }
+
     /// Notes the preview's icons and hands the sure ones to the tracker.
     fn end_preview(&mut self, time: Duration, at: &str, format: Option<BattleFormat>) {
         let mut opponents = Vec::new();
+        let picks = std::mem::take(&mut self.picks);
+        self.preview_crops = Default::default();
         for (slot, votes) in std::mem::take(&mut self.preview).iter().enumerate() {
             let ranked = votes.ranked(3);
             let sure = duelnote_vision::is_sure(&ranked);
+            if let Some(name) = &picks[slot] {
+                self.note(format!("{at}  icon {}  picked  {name}", slot + 1));
+                opponents.push(Some(name.clone()));
+                continue;
+            }
             let list: Vec<String> = ranked
                 .iter()
                 .map(|m| format!("{} {:.2}", m.name, m.score))
@@ -307,9 +387,21 @@ fn format_of(format: BattleFormat) -> Format {
     }
 }
 
-/// Loads the local icon cache, if there is one. Mega forms never show at
-/// team preview, so they are left out.
+/// The icon cache plus what the user taught it.
+fn load_matcher(dir: &Path, learned: &[IconRgba], profile: &Profile) -> Option<IconMatcher> {
+    let mut icons = load_icon_list(dir)?;
+    icons.extend(learned.iter().cloned());
+    Some(IconMatcher::new(&icons, &[profile.icon_size], 0.5))
+}
+
+/// Loads the local icon cache, if there is one.
 pub fn load_icons(dir: &Path, profile: &Profile) -> Option<IconMatcher> {
+    let icons = load_icon_list(dir)?;
+    Some(IconMatcher::new(&icons, &[profile.icon_size], 0.5))
+}
+
+/// The cached icons. Mega forms never show at team preview, so they are left out.
+fn load_icon_list(dir: &Path) -> Option<Vec<IconRgba>> {
     let mut icons = Vec::new();
     for entry in std::fs::read_dir(dir).ok()? {
         let path = entry.ok()?.path();
@@ -324,7 +416,7 @@ pub fn load_icons(dir: &Path, profile: &Profile) -> Option<IconMatcher> {
             icons.push(icon);
         }
     }
-    (!icons.is_empty()).then(|| IconMatcher::new(&icons, &[profile.icon_size], 0.5))
+    (!icons.is_empty()).then_some(icons)
 }
 
 #[cfg(test)]

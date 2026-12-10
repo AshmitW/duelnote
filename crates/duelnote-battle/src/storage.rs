@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -172,6 +172,16 @@ impl Store {
                 CREATE TABLE settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
+                );",
+            )?;
+        }
+        if version < 5 {
+            self.db.execute_batch(
+                "CREATE TABLE learned_icons (
+                    id INTEGER PRIMARY KEY,
+                    species TEXT NOT NULL,
+                    png BLOB NOT NULL,
+                    made_at INTEGER NOT NULL
                 );",
             )?;
         }
@@ -603,6 +613,29 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Keeps a preview slot the user named, so its icon is known next time.
+    pub fn learn_icon(
+        &mut self,
+        species: &str,
+        png: &[u8],
+        made_at: i64,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO learned_icons (species, png, made_at) VALUES (?1, ?2, ?3)",
+            params![species, png, made_at],
+        )?;
+        Ok(())
+    }
+
+    /// Every learned icon, as (species, PNG).
+    pub fn learned_icons(&self) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let mut query = self
+            .db
+            .prepare("SELECT species, png FROM learned_icons ORDER BY id")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
         Ok(self
             .db
@@ -643,6 +676,16 @@ mod tests {
         assert_eq!(links[0].team_id, None, "the battle stays, unlinked");
         store.dismiss_battle_team(battle).unwrap();
         assert!(store.battle_teams().unwrap()[0].dismissed);
+    }
+
+    #[test]
+    fn learned_icons_are_kept() {
+        let mut store = Store::in_memory().unwrap();
+        store.learn_icon("volcarona", &[1, 2, 3], 7).unwrap();
+        assert_eq!(
+            store.learned_icons().unwrap(),
+            [("volcarona".to_string(), vec![1, 2, 3])]
+        );
     }
 
     #[test]

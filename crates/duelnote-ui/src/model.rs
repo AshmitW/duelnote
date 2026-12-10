@@ -197,6 +197,10 @@ pub trait Backend {
         let _ = action;
         self.settings()
     }
+    /// The user named one of their preview slots.
+    fn preview_pick(&self, slot: usize, species: &str) {
+        let _ = (slot, species);
+    }
     fn waiting(&self) -> WaitingData {
         WaitingData::default()
     }
@@ -305,6 +309,8 @@ pub enum LiveUpdate {
         text: String,
     },
     Battle(Box<LiveData>),
+    /// Team preview is up.
+    Preview(Box<PreviewData>),
     /// A finished battle was saved to history.
     Saved(i64),
 }
@@ -450,4 +456,27 @@ pub struct WaitingData {
     /// "Data: ready" or "Data: not downloaded".
     pub data_line: String,
     pub data_ok: bool,
+}
+
+/// One of their preview slots.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewSlotData {
+    pub slot: usize,
+    /// The species, when recognised or picked.
+    pub name: Option<String>,
+    /// "Usually Intimidate, Fake Out", or what is missing.
+    pub line: String,
+    /// For an unsure slot: (what to send back, what to show), best first.
+    pub choices: Vec<(String, String)>,
+}
+
+/// Team preview: your team and theirs, before the battle starts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PreviewData {
+    pub doubles: bool,
+    /// Your team's members, when a saved team is known.
+    pub yours: Vec<MemberData>,
+    /// Which team that is: "Rain, last used".
+    pub your_note: String,
+    pub theirs: Vec<PreviewSlotData>,
 }

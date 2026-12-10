@@ -8,6 +8,7 @@
 use crate::image::Image;
 
 /// A cached icon, decoded: 8-bit RGBA, row by row.
+#[derive(Clone)]
 pub struct IconRgba {
     pub name: String,
     pub width: u32,

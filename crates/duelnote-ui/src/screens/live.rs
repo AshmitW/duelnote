@@ -14,7 +14,8 @@ use crate::{
     components::*,
     model::{
         Backend, BattleResult, BattlerData, BenchData, HealthData, KnownData, LineSide, LiveData,
-        LiveLine, LivePanel, LiveTurn, LiveUpdate, SideData, SourceKind, TagTone, WaitingData,
+        LiveLine, LivePanel, LiveTurn, LiveUpdate, PreviewData, SideData, SourceKind, TagTone,
+        WaitingData,
     },
     theme::{
         color,
@@ -44,6 +45,8 @@ pub struct LiveView {
     /// Show the sample battle instead of waiting (`DUELNOTE_DEMO=live`).
     demo: bool,
     waiting: WaitingData,
+    /// Team preview, until the battle starts.
+    preview: Option<PreviewData>,
     backend: Option<Rc<dyn Backend>>,
     on_paste_team: Option<Callback>,
 }
@@ -59,6 +62,7 @@ impl LiveView {
             listening: None,
             demo: false,
             waiting: WaitingData::default(),
+            preview: None,
             backend: None,
             on_paste_team: None,
         }
@@ -127,7 +131,13 @@ impl LiveView {
     pub fn update(&mut self, update: LiveUpdate, cx: &mut Context<Self>) {
         match update {
             LiveUpdate::Status { ok, text } => self.status = Some((ok, text)),
+            LiveUpdate::Preview(p) => {
+                self.preview = Some(*p);
+                self.data = None;
+                self.saved = false;
+            }
             LiveUpdate::Battle(data) => {
+                self.preview = None;
                 if data.result.is_none() {
                     self.saved = false;
                 }
@@ -149,6 +159,101 @@ impl LiveView {
             None if self.demo => Some((demo_data(), true)),
             None => None,
         }
+    }
+
+    fn pick(&mut self, slot: usize, species: String, cx: &mut Context<Self>) {
+        if let Some(b) = &self.backend {
+            b.preview_pick(slot, &species);
+        }
+        if let Some(s) = self
+            .preview
+            .as_mut()
+            .and_then(|p| p.theirs.iter_mut().find(|s| s.slot == slot))
+        {
+            let label = s
+                .choices
+                .iter()
+                .find(|(v, _)| *v == species)
+                .map_or(species.clone(), |(_, l)| l.clone());
+            s.name = Some(label);
+            s.line = "Picked by you".into();
+            s.choices.clear();
+        }
+        cx.notify();
+    }
+
+    /// Team preview: your team on the left, theirs on the right.
+    fn preview_view(&self, p: &PreviewData, cx: &mut Context<Self>) -> AnyElement {
+        let recognised = p.theirs.iter().filter(|s| s.name.is_some()).count();
+        let yours = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
+            .child(SectionLabel::new("Your team").note(p.your_note.clone()))
+            .children(p.yours.iter().enumerate().map(|(i, m)| {
+                let name = m.title.split(" @ ").next().unwrap_or("").to_string();
+                let line = m.title.split(" @ ").nth(1).unwrap_or("").to_string();
+                PreviewRow::new(("your-preview", i), Side::You, Some(name), line)
+            }))
+            .when(p.yours.is_empty(), |el| {
+                el.child(
+                    div()
+                        .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                        .child("No saved team yet. Duelnote fills it in as you send them out."),
+                )
+            });
+        let theirs = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
+            .child(
+                SectionLabel::new("Their team")
+                    .note(format!("{recognised} of {} recognised", p.theirs.len()))
+                    .side(Side::Them),
+            )
+            .children(p.theirs.iter().map(|s| {
+                let slot = s.slot;
+                let pick = cx.listener(move |this: &mut Self, species: &String, _, cx| {
+                    this.pick(slot, species.clone(), cx)
+                });
+                PreviewRow::new(
+                    ("their-preview", slot),
+                    Side::Them,
+                    s.name.clone(),
+                    s.line.clone(),
+                )
+                .choices(s.choices.clone())
+                .on_pick(move |species, w, cx| pick(&species, w, cx))
+            }));
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .justify_center()
+            .gap(space::S10)
+            .px(layout::EDGE)
+            .pt(space::S10)
+            .child(yours)
+            .child(
+                div()
+                    .w(space::SPINE_WIDTH)
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .child(TurnDial::custom(
+                        "Pick",
+                        if p.doubles { "4" } else { "3" },
+                        "to bring",
+                        1.,
+                        color::TEXT,
+                    )),
+            )
+            .child(theirs)
+            .into_any_element()
     }
 
     /// Before a battle: what is being watched and what is ready.
@@ -834,23 +939,30 @@ impl LiveView {
 impl Render for LiveView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bp = Breakpoint::for_width(window.viewport_size().width);
-        let (body, bar) = match self.shown() {
-            Some((data, demo)) => {
-                let body = match bp {
-                    Breakpoint::Narrow => self.narrow(bp, &data, demo, cx),
-                    Breakpoint::Compact => self.compact(bp, &data, demo),
-                    Breakpoint::Standard | Breakpoint::Wide => self.standard(bp, &data, demo),
-                };
-                let bar =
-                    AppBar::new(Step::Battle, match_info(&data)).narrow(bp == Breakpoint::Narrow);
-                (body, bar)
-            }
-            None => {
-                let last = self.waiting.last.clone().unwrap_or_default();
-                let bar = AppBar::new(Step::Preview, div().child(last))
-                    .page(Page::Live)
-                    .narrow(bp == Breakpoint::Narrow);
-                (self.waiting_view(cx).into_any_element(), bar)
+        let (body, bar) = if let Some(p) = self.preview.clone() {
+            let format = if p.doubles { "Doubles" } else { "Singles" };
+            let bar =
+                AppBar::new(Step::Preview, div().child(format)).narrow(bp == Breakpoint::Narrow);
+            (self.preview_view(&p, cx), bar)
+        } else {
+            match self.shown() {
+                Some((data, demo)) => {
+                    let body = match bp {
+                        Breakpoint::Narrow => self.narrow(bp, &data, demo, cx),
+                        Breakpoint::Compact => self.compact(bp, &data, demo),
+                        Breakpoint::Standard | Breakpoint::Wide => self.standard(bp, &data, demo),
+                    };
+                    let bar = AppBar::new(Step::Battle, match_info(&data))
+                        .narrow(bp == Breakpoint::Narrow);
+                    (body, bar)
+                }
+                None => {
+                    let last = self.waiting.last.clone().unwrap_or_default();
+                    let bar = AppBar::new(Step::Preview, div().child(last))
+                        .page(Page::Live)
+                        .narrow(bp == Breakpoint::Narrow);
+                    (self.waiting_view(cx).into_any_element(), bar)
+                }
             }
         };
         backdrop()

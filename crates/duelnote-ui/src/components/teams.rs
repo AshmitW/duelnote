@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
-use super::primitives::{Button, TextStyleExt};
+use super::primitives::{Button, Side, TextStyleExt};
 use crate::{
     model::MemberData,
     theme::{color, radius, space, text},
@@ -22,6 +22,7 @@ fn initials(name: &str) -> String {
 pub struct MemberChip {
     name: Option<SharedString>,
     size: Pixels,
+    side: Side,
 }
 
 impl MemberChip {
@@ -29,7 +30,14 @@ impl MemberChip {
         Self {
             name: name.map(Into::into),
             size: px(30.),
+            side: Side::You,
         }
+    }
+
+    /// Their members take their colour.
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
     }
 }
 
@@ -44,8 +52,11 @@ impl RenderOnce for MemberChip {
             .rounded(radius::PILL);
         match self.name {
             Some(name) => chip
-                .bg(color::YOU_TINT)
-                .type_style(text::PILL, text::STRONG, color::YOU)
+                .bg(match self.side {
+                    Side::You => color::YOU_TINT,
+                    Side::Them => color::THEM_TINT,
+                })
+                .type_style(text::PILL, text::STRONG, self.side.color())
                 .child(initials(&name)),
             None => chip
                 .border_1()
