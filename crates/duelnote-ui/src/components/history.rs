@@ -1,5 +1,6 @@
 //! History pieces: segmented filter pills, day pills and battle rows.
 
+use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -58,7 +59,13 @@ impl RenderOnce for Segmented {
                     .px(space::S5)
                     .py(px(5.))
                     .rounded(radius::PILL)
-                    .cursor_pointer()
+                    .map(|el| {
+                        if on {
+                            el.cursor_pointer()
+                        } else {
+                            el.pressable(Backing::Clear)
+                        }
+                    })
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                     .when(on, |el| {
                         el.bg(color::VEIL_2)
@@ -232,7 +239,8 @@ impl RenderOnce for HistoryRow {
         let dot = result_color(e.result);
         let row = div()
             .id(SharedString::from(format!("battle-{}", e.id)))
-            .cursor_pointer()
+            .rounded(radius::OPTION)
+            .pressable(Backing::Clear)
             .when_some(self.on_click, |el, f| {
                 el.on_click(move |_, window, cx| f(window, cx))
             });

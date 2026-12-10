@@ -1,5 +1,6 @@
 //! First-run setup pieces: choice cards and the step dots.
 
+use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -80,7 +81,13 @@ impl RenderOnce for ChoiceCard {
             .bg(if on { color::YOU_TINT } else { color::VEIL })
             .border_1()
             .border_color(if on { color::YOU } else { color::VEIL })
-            .when(click.is_some(), |el| el.cursor_pointer())
+            .when(click.is_some(), |el| {
+                if on {
+                    el.pressable_tint()
+                } else {
+                    el.pressable(Backing::Veil)
+                }
+            })
             .when_some(click, |el, f| el.on_click(move |_, w, cx| f(w, cx)))
             .when_some(self.icon, |el, i| {
                 el.child(icon(i, px(24.), if on { color::YOU } else { color::SOFT }))
@@ -232,7 +239,8 @@ impl RenderOnce for AdbCard {
                             .child(
                                 div()
                                     .id("adb-terms")
-                                    .cursor_pointer()
+                                    .rounded(radius::EVENT)
+                                    .pressable(Backing::Clear)
                                     .underline()
                                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                                     .on_click(move |_, _, cx| cx.open_url(&terms))

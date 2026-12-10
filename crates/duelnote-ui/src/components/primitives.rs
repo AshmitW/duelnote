@@ -271,8 +271,10 @@ impl RenderOnce for Button {
             .rounded(radius::PILL)
             .bg(bg)
             .type_style(size, text::STRONG, fg)
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.9))
+            .pressable(match self.kind {
+                ButtonKind::Primary => Backing::Primary,
+                ButtonKind::Secondary => Backing::Raised,
+            })
             .when_some(self.leading, |el, i| el.child(icon(i, px(15.), fg)))
             .child(self.label)
             .when_some(self.trailing, |el, i| el.child(icon(i, px(15.), fg)))
@@ -387,7 +389,8 @@ impl RenderOnce for Disclosure {
             .gap(space::S2)
             .px(space::S2)
             .py(space::S2)
-            .cursor_pointer()
+            .rounded(radius::EVENT)
+            .pressable(Backing::Clear)
             .type_style(text::LABEL, text::STRONG, color::TEXT)
             .when_some(self.icon, |el, i| el.child(icon(i, px(15.), color::SOFT)))
             .child(div().flex_1().child(self.title))
@@ -445,7 +448,7 @@ impl RenderOnce for Switch {
             .rounded(radius::PILL)
             .bg(if on { color::YOU } else { color::VEIL_2 })
             .when(on, |el| el.justify_end())
-            .cursor_pointer()
+            .pressable_tint()
             .when_some(toggle, |el, f| el.on_click(move |_, w, cx| f(!on, w, cx)))
             .child(div().size(px(20.)).rounded(radius::PILL).bg(if on {
                 color::NIGHT
@@ -472,3 +475,42 @@ pub fn progress_bar(fraction: Option<f32>, tint: Rgba) -> Div {
                 .when(fraction.is_none(), |el| el.opacity(0.6)),
         )
 }
+
+/// What a clickable surface sits on, which sets its hover and press colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backing {
+    /// No fill of its own (tabs, links, rows in a panel).
+    Clear,
+    /// A `veil` panel or card.
+    Veil,
+    /// A `veil-2` fill (secondary buttons, chips).
+    Raised,
+    /// The light primary fill.
+    Primary,
+}
+
+/// Click feedback for anything clickable: the hand cursor, one step brighter
+/// on hover and a little darker while pressed (see design README, 1.11.0).
+pub trait Pressable: StatefulInteractiveElement + Styled + Sized {
+    fn pressable(self, surface: Backing) -> Self {
+        let (hover, pressed) = match surface {
+            Backing::Clear => (color::HOVER_ON_CLEAR, color::PRESSED),
+            Backing::Veil => (color::HOVER_ON_VEIL, color::PRESSED),
+            Backing::Raised => (color::HOVER_ON_RAISED, color::VEIL),
+            Backing::Primary => (color::PRIMARY_HOVER, color::PRIMARY_PRESSED),
+        };
+        self.cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+    }
+
+    /// For things whose colour carries meaning (selected cards, coloured
+    /// chips, switches): the same cursor, dimming a little instead.
+    fn pressable_tint(self) -> Self {
+        self.cursor_pointer()
+            .hover(|s| s.opacity(0.88))
+            .active(|s| s.opacity(0.75))
+    }
+}
+
+impl<E: StatefulInteractiveElement + Styled> Pressable for E {}

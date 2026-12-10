@@ -642,7 +642,7 @@ fn side_cards(
             .id((key, slot))
             .flex_1()
             .min_w_0()
-            .when(picks, |el| el.cursor_pointer())
+            .when(picks, |el| el.pressable_tint())
             .when_some(choose.filter(|_| picks), move |el, f| {
                 el.on_click(move |_, w, cx| f(slot, w, cx))
             })

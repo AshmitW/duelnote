@@ -47,6 +47,14 @@ pub mod color {
     pub const HP_LOW: Rgba = hex(0xf06d5b);
 
     pub const YOU_GLOW: Rgba = with_alpha(YOU, 0.22);
+    /// Clickable surfaces: one step brighter on hover, a little darker pressed.
+    pub const HOVER_ON_CLEAR: Rgba = with_alpha(WHITE, 0.06);
+    pub const HOVER_ON_VEIL: Rgba = with_alpha(WHITE, 0.08);
+    pub const HOVER_ON_RAISED: Rgba = with_alpha(WHITE, 0.13);
+    pub const PRESSED: Rgba = with_alpha(WHITE, 0.03);
+    pub const PRIMARY_HOVER: Rgba = hex(0xffffff);
+    pub const PRIMARY_PRESSED: Rgba = hex(0xd3d7e2);
+
     /// Member chips on team cards.
     pub const YOU_TINT: Rgba = with_alpha(YOU, 0.16);
     pub const THEM_TINT: Rgba = with_alpha(THEM, 0.16);

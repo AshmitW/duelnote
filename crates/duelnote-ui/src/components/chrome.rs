@@ -1,5 +1,6 @@
 use gpui_kit::{prelude::FluentBuilder, *};
 
+use super::primitives::{Backing, Pressable};
 use super::primitives::{TextStyleExt, icon};
 use crate::{
     assets::{Icon, MARK},
@@ -130,7 +131,13 @@ fn page_pill(current: Page) -> Div {
                 .px(space::S7)
                 .py(px(7.))
                 .rounded(radius::PILL)
-                .cursor_pointer()
+                .map(|el| {
+                    if on {
+                        el.cursor_pointer()
+                    } else {
+                        el.pressable(Backing::Clear)
+                    }
+                })
                 .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
                 .when(on, |el| {
                     el.bg(color::TEXT)
@@ -228,7 +235,7 @@ impl RenderOnce for AppBar {
                                 .justify_center()
                                 .rounded(radius::PILL)
                                 .bg(color::VEIL_2)
-                                .cursor_pointer()
+                                .pressable(Backing::Raised)
                                 .on_click(|_, window, cx| go(Page::History, window, cx))
                                 .child(icon(Icon::History, px(16.), color::SOFT)),
                         )
@@ -246,7 +253,13 @@ impl RenderOnce for AppBar {
                             } else {
                                 color::VEIL_2
                             })
-                            .cursor_pointer()
+                            .map(|el| {
+                                if self.page == Some(Page::Settings) {
+                                    el.cursor_pointer()
+                                } else {
+                                    el.pressable(Backing::Raised)
+                                }
+                            })
                             .on_click(|_, window, cx| go(Page::Settings, window, cx))
                             .child(icon(
                                 Icon::Settings,

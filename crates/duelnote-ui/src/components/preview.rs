@@ -1,6 +1,7 @@
 //! Team preview rows: a member with its usual set, or an unsure slot asking
 //! which species it is.
 
+use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -133,7 +134,13 @@ impl RenderOnce for PreviewRow {
                             if i == 0 { text::STRONG } else { text::REGULAR },
                             if i == 0 { color::NIGHT } else { color::TEXT },
                         )
-                        .cursor_pointer()
+                        .map(|el| {
+                            if i == 0 {
+                                el.pressable_tint()
+                            } else {
+                                el.pressable(Backing::Raised)
+                            }
+                        })
                         .when_some(pick, move |el, f| {
                             el.on_click(move |_, w, cx| f(value.clone(), w, cx))
                         })

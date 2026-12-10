@@ -27,8 +27,8 @@ pub use health::{HealthBar, HealthCurve};
 pub use history::{HistoryRow, Segmented, day_pill};
 pub use preview::{PreviewRow, TagStyle};
 pub use primitives::{
-    Button, ButtonKind, Disclosure, Rich, SectionLabel, Side, Switch, Tag, TagKind, TextStyleExt,
-    TypeChip, icon, picture, progress_bar, veil_panel,
+    Backing, Button, ButtonKind, Disclosure, Pressable, Rich, SectionLabel, Side, Switch, Tag,
+    TagKind, TextStyleExt, TypeChip, icon, picture, progress_bar, veil_panel,
 };
 pub use settings::{SettingGroup, SettingRow, status_tag};
 pub use setup::{AdbCard, ChoiceCard, step_dots};

@@ -1,5 +1,6 @@
 //! Team cards, the unsaved-team banner and the team detail panel.
 
+use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -161,7 +162,9 @@ impl RenderOnce for TeamCard {
             let on_star = self.on_star.clone();
             div()
                 .id(("star", id_hash(&id)))
-                .cursor_pointer()
+                .px(space::S2)
+                .rounded(radius::PILL)
+                .pressable(Backing::Clear)
                 .child(star(self.favourite))
                 .when_some(on_star, |el, f| {
                     el.on_click(move |_, window, cx| {
@@ -221,7 +224,13 @@ impl RenderOnce for TeamCard {
                 color::VEIL
             })
             .when(self.selected, |el| el.border_1().border_color(color::YOU))
-            .cursor_pointer()
+            .map(|el| {
+                if self.selected {
+                    el.pressable_tint()
+                } else {
+                    el.pressable(Backing::Veil)
+                }
+            })
             .when_some(on_click, |el, f| {
                 el.on_click(move |_, window, cx| f(window, cx))
             })

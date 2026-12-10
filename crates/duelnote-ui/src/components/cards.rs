@@ -1,5 +1,6 @@
 use std::{path::PathBuf, rc::Rc};
 
+use super::primitives::{Backing, Pressable};
 use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::primitives::{Button, Side, TextStyleExt, TypeChip, picture, veil_panel};
@@ -808,7 +809,13 @@ impl RenderOnce for CorrectionCard {
                         let choose = choose.clone();
                         div()
                             .id(("choice", i))
-                            .cursor_pointer()
+                            .map(|el| {
+                                if on {
+                                    el.pressable_tint()
+                                } else {
+                                    el.pressable(Backing::Raised)
+                                }
+                            })
                             .when_some(choose, |el, f| {
                                 el.on_click(move |_, window, cx| f(i, window, cx))
                             })

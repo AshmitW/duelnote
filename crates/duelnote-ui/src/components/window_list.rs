@@ -1,5 +1,6 @@
 //! The list of open windows to read from, with the chosen one marked.
 
+use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -59,7 +60,10 @@ impl RenderOnce for WindowList {
             .child(
                 div()
                     .id("windows-refresh")
-                    .cursor_pointer()
+                    .px(space::S3)
+                    .py(px(2.))
+                    .rounded(radius::PILL)
+                    .pressable(Backing::Clear)
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                     .when_some(refresh, |el, f| el.on_click(move |_, w, cx| f(w, cx)))
                     .child("Refresh"),
@@ -94,7 +98,13 @@ impl RenderOnce for WindowList {
                     .gap(space::S7)
                     .px(space::S9)
                     .py(space::S5)
-                    .cursor_pointer()
+                    .map(|el| {
+                        if on {
+                            el.pressable_tint()
+                        } else {
+                            el.pressable(Backing::Clear)
+                        }
+                    })
                     .when(on, |el| {
                         el.bg(color::YOU_TINT)
                             .border_l(px(3.))

@@ -1,6 +1,7 @@
 //! The speed spine at team preview: everyone in Speed order, yours on the
 //! left and theirs on the right, with a switch for Tailwind and Trick Room.
 
+use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -95,8 +96,13 @@ impl RenderOnce for SpeedPanel {
                     .px(space::S3)
                     .py(px(3.))
                     .rounded(radius::PILL)
-                    .cursor_pointer()
-                    .when(on, |el| el.bg(color::TEXT))
+                    .map(|el| {
+                        if on {
+                            el.bg(color::TEXT).cursor_pointer()
+                        } else {
+                            el.pressable(Backing::Clear)
+                        }
+                    })
                     .type_style(
                         text::PILL,
                         if on { text::STRONG } else { text::REGULAR },
