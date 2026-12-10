@@ -16,4 +16,6 @@ pub use file::{FileOptions, Pace, VideoFile, play_file};
 pub use frame::Frame;
 pub use phone::{BUNDLED_SCRCPY, PhoneOptions, ServerFile, find_adb, quiet, start_phone};
 pub use pipeline::{DEFAULT_FPS, FrameStream, Sampler, SourceEvent};
-pub use window::{WindowOptions, start_window};
+pub use window::{
+    CHOOSES_WINDOW, WindowInfo, WindowOptions, find_window, list_windows, start_window,
+};

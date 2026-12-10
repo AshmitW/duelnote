@@ -2,11 +2,11 @@
 
 use std::{rc::Rc, time::Duration};
 
-use gpui_kit::*;
+use gpui_kit::{prelude::FluentBuilder, *};
 
 use crate::{
     components::*,
-    model::{Backend, SettingAction, SettingsData, SourceKind},
+    model::{Backend, SettingAction, SettingsData, SourceKind, WindowChoice},
     motion::{MotionLevel, MotionSetting},
     theme::{color, layout, layout::Breakpoint, space, text},
 };
@@ -18,6 +18,8 @@ const COLUMN_W: Pixels = px(720.);
 pub struct SettingsView {
     backend: Rc<dyn Backend>,
     data: SettingsData,
+    /// Open windows, listed when the source is a window and the app must ask.
+    windows: Vec<WindowChoice>,
     polling: Option<Task<()>>,
 }
 
@@ -54,15 +56,18 @@ pub fn pick_recording<V: 'static>(
 impl SettingsView {
     pub fn new(backend: Rc<dyn Backend>) -> Self {
         let data = backend.settings();
+        let windows = backend.windows();
         Self {
             backend,
             data,
+            windows,
             polling: None,
         }
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.data = self.backend.settings();
+        self.windows = self.backend.windows();
         self.poll_while_busy(cx);
         cx.notify();
     }
@@ -150,7 +155,10 @@ impl Render for SettingsView {
         let source_line = match d.source {
             SourceKind::Phone => "Android phone, over adb (USB or wireless)".to_string(),
             SourceKind::Card => "A capture card, opened as a camera".to_string(),
-            SourceKind::Window => "A window you pick, such as a cast or card viewer".to_string(),
+            SourceKind::Window => match &d.window {
+                Some(w) if d.chooses_window => format!("Reading \"{}\"", w.title),
+                _ => "A window you pick, such as a cast or card viewer".to_string(),
+            },
             SourceKind::Recording => format!(
                 "Reading {}",
                 d.recording.clone().unwrap_or_else(|| "a recording".into())
@@ -162,6 +170,27 @@ impl Render for SettingsView {
                     .on_select(move |i, w, cx| source(&i, w, cx)),
             ),
         );
+        let window_list = (d.source == SourceKind::Window && d.chooses_window).then(|| {
+            let choose = cx.listener(|this: &mut Self, w: &WindowChoice, _, cx| {
+                this.act(SettingAction::Window(w.clone()), cx)
+            });
+            let refresh = cx.listener(|this: &mut Self, _: &(), _, cx| {
+                this.windows = this.backend.windows();
+                cx.notify();
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(space::S5)
+                .child(
+                    WindowList::new(self.windows.clone(), d.window.clone())
+                        .on_choose(move |w, win, cx| choose(&w, win, cx))
+                        .on_refresh(move |win, cx| refresh(&(), win, cx)),
+                )
+                .when(cfg!(target_os = "macos"), |el| {
+                    el.child(screen_recording_note())
+                })
+        });
         if let Some((ok, status)) = d.status.clone() {
             watching = watching.row(SettingRow::new("Status").control(status_tag(ok, status)));
         }
@@ -255,6 +284,7 @@ impl Render for SettingsView {
                                     .flex_col()
                                     .gap(space::S10)
                                     .child(watching)
+                                    .children(window_list)
                                     .child(data)
                                     .child(battles)
                                     .child(look),

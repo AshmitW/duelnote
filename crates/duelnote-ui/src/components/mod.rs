@@ -13,6 +13,7 @@ mod setup;
 mod side_card;
 mod spine;
 mod teams;
+mod window_list;
 
 pub use cards::{
     CorrectionCard, EvidenceCrop, Known, LastTimeCard, OptionCard, Outcome, Range, SideSnapshot,
@@ -32,3 +33,4 @@ pub use setup::{ChoiceCard, step_dots};
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use spine::{Spine, SpineEvent, SpineItem};
 pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};
+pub use window_list::{WindowList, screen_recording_note};

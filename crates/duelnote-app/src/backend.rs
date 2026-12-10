@@ -24,7 +24,7 @@ use duelnote_data::{
 use duelnote_infer::SetBook;
 use duelnote_ui::model::{
     Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, SettingAction,
-    SettingsData, SourceKind, TeamAction, TeamsData, WaitingData,
+    SettingsData, SourceKind, TeamAction, TeamsData, WaitingData, WindowChoice,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -402,10 +402,24 @@ impl Backend for StoreBackend {
                 "Helps recognise their team at preview. Saved on this computer only".into()
             }
         };
+        let window = store
+            .setting(keys::WINDOW_TITLE)
+            .ok()
+            .flatten()
+            .map(|title| WindowChoice {
+                app: store
+                    .setting(keys::WINDOW_APP)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+                title,
+            });
         SettingsData {
             setup_done: flag(&store, keys::SETUP_DONE, false),
             source,
             recording,
+            window,
+            chooses_window: duelnote_capture::CHOOSES_WINDOW,
             status: self.status.lock().ok().and_then(|s| s.clone()),
             data_line,
             data_busy,
@@ -442,6 +456,10 @@ impl Backend for StoreBackend {
                     .set_setting(keys::RECORDING, &path.display().to_string())
                     .and_then(|_| store.set_setting(keys::SOURCE, "recording")),
                 SettingAction::FinishSetup => store.set_setting(keys::SETUP_DONE, "on"),
+                SettingAction::Window(w) => store
+                    .set_setting(keys::WINDOW_APP, &w.app)
+                    .and_then(|_| store.set_setting(keys::WINDOW_TITLE, &w.title))
+                    .and_then(|_| store.set_setting(keys::SOURCE, "window")),
                 SettingAction::Smogon(b) => store.set_setting(keys::SMOGON, on(*b)),
                 SettingAction::KeepCrops(b) => store.set_setting(keys::KEEP_CROPS, on(*b)),
                 SettingAction::ReducedMotion(b) => store.set_setting(keys::REDUCED_MOTION, on(*b)),
@@ -457,6 +475,17 @@ impl Backend for StoreBackend {
             _ => {}
         }
         self.settings()
+    }
+
+    fn windows(&self) -> Vec<WindowChoice> {
+        duelnote_capture::list_windows()
+            .into_iter()
+            .filter(|w| !w.title.is_empty())
+            .map(|w| WindowChoice {
+                app: w.app,
+                title: w.title,
+            })
+            .collect()
     }
 
     fn preview_pick(&self, slot: usize, species: &str) {
@@ -535,6 +564,12 @@ impl Backend for StoreBackend {
                 }
                 _ => (false, "No capture card found".into()),
             },
+            SourceKind::Window if duelnote_capture::CHOOSES_WINDOW => {
+                match self.settings().window {
+                    Some(w) => (true, w.title),
+                    None => (false, "Choose the window below".into()),
+                }
+            }
             SourceKind::Window => (true, "You pick the window when watching starts".into()),
             SourceKind::Recording => match self.settings().recording {
                 Some(name) => (true, name),

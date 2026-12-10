@@ -137,7 +137,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 });
                 let settings = cx.new(|_| screens::settings::SettingsView::new(backend.clone()));
                 screens::settings::apply_motion(backend.settings().reduced_motion, cx);
-                // DUELNOTE_PAGE=settings opens Settings; setup[:step] opens setup.
+                // DUELNOTE_PAGE=settings opens Settings; setup[:step] opens setup,
+                // and setup:window its window list.
                 let setup_step: Option<usize> = open_page
                     .strip_prefix("setup")
                     .map(|rest| rest.trim_start_matches(':').parse().unwrap_or(0));
@@ -145,6 +146,9 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     let mut view = screens::setup::SetupView::new(backend.clone(), window, cx);
                     if let Some(step) = setup_step {
                         view.show_step(step, cx);
+                    }
+                    if open_page == "setup:window" {
+                        view.show_windows(cx);
                     }
                     view
                 });

@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::{
     assets::{Icon, MARK},
     components::*,
-    model::{Backend, PasteCheck, SettingAction, SourceKind, TeamAction},
+    model::{Backend, PasteCheck, SettingAction, SourceKind, TeamAction, WindowChoice},
     screens::settings::pick_recording,
     theme::{color, radius, space, text},
 };
@@ -29,6 +29,9 @@ pub struct SetupView {
     step: usize,
     source: SourceKind,
     found: (bool, String),
+    /// Choosing which window to read (Windows and macOS).
+    windows: Option<Vec<WindowChoice>>,
+    window: Option<WindowChoice>,
     paste: Entity<TextareaState>,
     check: Option<PasteCheck>,
     error: Option<String>,
@@ -56,6 +59,8 @@ impl SetupView {
             step: 0,
             source,
             found,
+            windows: None,
+            window: None,
             paste,
             check: None,
             error: None,
@@ -85,10 +90,79 @@ impl SetupView {
             });
             return;
         }
-        self.backend.setting_action(SettingAction::Source(kind));
+        let settings = self.backend.setting_action(SettingAction::Source(kind));
         self.source = kind;
         self.found = self.backend.probe(kind);
+        if kind == SourceKind::Window && settings.chooses_window {
+            self.windows = Some(self.backend.windows());
+        }
         cx.notify();
+    }
+
+    /// Opens the window list, for screenshots.
+    pub fn show_windows(&mut self, cx: &mut Context<Self>) {
+        self.windows = Some(self.backend.windows());
+        cx.notify();
+    }
+
+    fn choose_window(&mut self, w: WindowChoice, cx: &mut Context<Self>) {
+        self.backend
+            .setting_action(SettingAction::Window(w.clone()));
+        self.window = Some(w);
+        self.found = self.backend.probe(SourceKind::Window);
+        cx.notify();
+    }
+
+    fn window_step(&self, windows: Vec<WindowChoice>, cx: &mut Context<Self>) -> Div {
+        let choose = cx
+            .listener(|this: &mut Self, w: &WindowChoice, _, cx| this.choose_window(w.clone(), cx));
+        let refresh = cx.listener(|this: &mut Self, _: &(), _, cx| {
+            this.windows = Some(this.backend.windows());
+            cx.notify();
+        });
+        let back = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.windows = None;
+            cx.notify();
+        });
+        let next = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.windows = None;
+            this.next(cx);
+        });
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(space::S10)
+            .child(Self::heading(
+                "Choose the window",
+                "Pick the window that shows the game. Duelnote finds it again by its name next time.",
+            ))
+            .child(
+                div()
+                    .w(px(640.))
+                    .flex()
+                    .flex_col()
+                    .gap(space::S5)
+                    .child(
+                        WindowList::new(windows, self.window.clone())
+                            .on_choose(move |w, win, cx| choose(&w, win, cx))
+                            .on_refresh(move |win, cx| refresh(&(), win, cx)),
+                    )
+                    .when(cfg!(target_os = "macos"), |el| el.child(screen_recording_note())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(space::S4)
+                    .child(Button::new("window-back", "Back").on_click(back))
+                    .when(self.window.is_some(), |el| {
+                        el.child(
+                            Button::new("window-continue", "Continue")
+                                .primary()
+                                .on_click(next),
+                        )
+                    }),
+            )
     }
 
     fn next(&mut self, cx: &mut Context<Self>) {
@@ -389,9 +463,10 @@ impl SetupView {
 
 impl Render for SetupView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.step {
-            0 => self.where_you_play(cx),
-            1 => self.add_team(cx),
+        let body = match (self.step, self.windows.clone()) {
+            (0, Some(windows)) => self.window_step(windows, cx),
+            (0, None) => self.where_you_play(cx),
+            (1, _) => self.add_team(cx),
             _ => self.get_data(cx),
         };
         backdrop()

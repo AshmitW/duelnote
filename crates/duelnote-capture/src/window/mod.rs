@@ -10,8 +10,40 @@ mod linux;
 #[cfg(not(target_os = "linux"))]
 mod other;
 
-#[cfg(not(target_os = "linux"))]
-pub use other::{WindowInfo, list_windows};
+/// An open window that can be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowInfo {
+    pub id: u32,
+    pub app: String,
+    pub title: String,
+}
+
+/// Whether the app must ask which window to read. On Linux the system's own
+/// picker asks instead.
+pub const CHOOSES_WINDOW: bool = cfg!(not(target_os = "linux"));
+
+/// Windows that can be read, for the app to choose from. Empty on Linux.
+pub fn list_windows() -> Vec<WindowInfo> {
+    #[cfg(target_os = "linux")]
+    {
+        Vec::new()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        other::list_windows()
+    }
+}
+
+/// The open window that best matches one chosen before: the same title, or
+/// failing that the same app. Window ids change between sessions; names don't.
+pub fn find_window(windows: &[WindowInfo], app: &str, title: &str) -> Option<u32> {
+    windows
+        .iter()
+        .find(|w| w.app == app && w.title == title)
+        .or_else(|| windows.iter().find(|w| w.title == title))
+        .or_else(|| windows.iter().find(|w| w.app == app))
+        .map(|w| w.id)
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct WindowOptions {
@@ -115,6 +147,24 @@ pub(crate) fn packed_to_rgb(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_found_again_by_its_names() {
+        let w = |id, app: &str, title: &str| WindowInfo {
+            id,
+            app: app.into(),
+            title: title.into(),
+        };
+        let open = [w(7, "OBS Studio", "Viewer"), w(9, "scrcpy", "Pixel 9")];
+        assert_eq!(find_window(&open, "scrcpy", "Pixel 9"), Some(9));
+        assert_eq!(find_window(&open, "scrcpy", "Pixel 8"), Some(9), "same app");
+        assert_eq!(
+            find_window(&open, "Firefox", "Viewer"),
+            Some(7),
+            "same title"
+        );
+        assert_eq!(find_window(&open, "Firefox", "Showdown"), None);
+    }
 
     #[test]
     fn converts_bgrx_with_padding() {

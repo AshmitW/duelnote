@@ -3,18 +3,11 @@
 
 use std::time::{Duration, Instant};
 
-use super::WindowOptions;
+use super::{WindowInfo, WindowOptions};
 use crate::{
     CaptureError, Frame,
     pipeline::{Delivery, FrameStream},
 };
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WindowInfo {
-    pub id: u32,
-    pub app: String,
-    pub title: String,
-}
 
 /// Windows that can be captured, skipping minimized ones.
 pub fn list_windows() -> Vec<WindowInfo> {
@@ -40,13 +33,18 @@ pub fn start(options: WindowOptions) -> FrameStream {
         let interval = Duration::from_secs_f32(1. / options.sample_fps.max(0.1));
         let started = Instant::now();
         let mut index = 0u64;
-        while !sink.stopped() {
-            let tick = Instant::now();
-            let window = xcap::Window::all()
+        let find = || {
+            xcap::Window::all()
                 .map_err(|e| CaptureError::Device(format!("window capture failed: {e}")))?
                 .into_iter()
                 .find(|w| w.id().ok() == Some(id))
-                .ok_or_else(|| CaptureError::Device("the chosen window was closed".into()))?;
+                .ok_or_else(|| CaptureError::Device("the chosen window was closed".into()))
+        };
+        // Listing every window is slow, so the window is kept and only
+        // looked up again after a failed picture.
+        let mut window = find()?;
+        while !sink.stopped() {
+            let tick = Instant::now();
             match window.capture_image() {
                 Ok(image) => {
                     let (width, height) = image.dimensions();
@@ -66,7 +64,10 @@ pub fn start(options: WindowOptions) -> FrameStream {
                         break;
                     }
                 }
-                Err(e) => log::warn!("skipped a window picture: {e}"),
+                Err(e) => {
+                    log::warn!("skipped a window picture: {e}");
+                    window = find()?;
+                }
             }
             if let Some(rest) = interval.checked_sub(tick.elapsed()) {
                 std::thread::sleep(rest);

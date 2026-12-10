@@ -197,6 +197,10 @@ pub trait Backend {
         let _ = action;
         self.settings()
     }
+    /// Open windows to read from (empty where the system picks instead).
+    fn windows(&self) -> Vec<WindowChoice> {
+        Vec::new()
+    }
     /// The user named one of their preview slots.
     fn preview_pick(&self, slot: usize, species: &str) {
         let _ = (slot, species);
@@ -413,6 +417,10 @@ pub struct SettingsData {
     pub source: SourceKind,
     /// The recording's file name, when the source is a recording.
     pub recording: Option<String>,
+    /// The window chosen to read.
+    pub window: Option<WindowChoice>,
+    /// This system needs the app to ask which window (not Linux).
+    pub chooses_window: bool,
     /// The latest status from the watcher, such as "Phone connected".
     pub status: Option<(bool, String)>,
     /// "Updated today, 3.4 MB", or what is wrong.
@@ -436,6 +444,8 @@ pub enum SettingAction {
     Source(SourceKind),
     /// Reads this recorded video.
     Recording(std::path::PathBuf),
+    /// Reads this window, found again by its app and title.
+    Window(WindowChoice),
     FinishSetup,
     Smogon(bool),
     KeepCrops(bool),
@@ -479,4 +489,11 @@ pub struct PreviewData {
     /// Which team that is: "Rain, last used".
     pub your_note: String,
     pub theirs: Vec<PreviewSlotData>,
+}
+
+/// An open window to choose from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowChoice {
+    pub app: String,
+    pub title: String,
 }

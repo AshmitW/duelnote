@@ -23,7 +23,7 @@ Works with Champions on Android and Nintendo Switch. iPhone and iPad should work
 
 - **Android phone:** install `adb` from Google's [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and turn on USB or wireless debugging on the phone. Duelnote doesn't include adb; it finds it on your `PATH` or in the usual install folders. Everything else it needs comes in the package.
 - **Windows:** wireless debugging is the easiest way in; over USB, some phones also need their maker's USB driver. If Duelnote won't open at all, install the Microsoft Visual C++ Redistributable (x64).
-- **Window capture** works on Linux only for now; on Windows and macOS, use a phone, a capture card or a recording.
+- **Window capture on macOS:** allow Duelnote under System Settings → Privacy & Security → Screen Recording when macOS asks.
 
 ## Install
 

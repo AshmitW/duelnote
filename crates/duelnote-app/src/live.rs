@@ -21,8 +21,9 @@ use duelnote_battle::{
 };
 use duelnote_calc::Calculator;
 use duelnote_capture::{
-    CardOptions, DEFAULT_FPS, FileOptions, FrameStream, Pace, PhoneOptions, ServerFile,
-    SourceEvent, WindowOptions, play_file, start_card, start_phone, start_window,
+    CHOOSES_WINDOW, CardOptions, DEFAULT_FPS, FileOptions, FrameStream, Pace, PhoneOptions,
+    ServerFile, SourceEvent, WindowOptions, find_window, list_windows, play_file, start_card,
+    start_phone, start_window,
 };
 use duelnote_data::packs::{Kind, Packs, Shard, Source};
 use duelnote_infer::{SetBook, panel::panel};
@@ -51,6 +52,9 @@ pub mod keys {
     /// The recorded video read when the source is "recording".
     pub const RECORDING: &str = "recording";
     pub const SETUP_DONE: &str = "setup_done";
+    /// Windows and macOS: the window to read, by its app and title.
+    pub const WINDOW_APP: &str = "window_app";
+    pub const WINDOW_TITLE: &str = "window_title";
 }
 
 /// A yes/no setting, "on" or "off" in the store.
@@ -261,14 +265,28 @@ fn open_source(
             }),
             "capture card",
         )),
-        "window" => Ok((
-            start_window(WindowOptions {
-                restore_token: store.and_then(|s| s.setting(keys::WINDOW_TOKEN).ok().flatten()),
-                window_id: None,
-                sample_fps: DEFAULT_FPS,
-            }),
-            "window",
-        )),
+        "window" => {
+            let setting = |key| store.and_then(|s| s.setting(key).ok().flatten());
+            let window_id = if CHOOSES_WINDOW {
+                let app = setting(keys::WINDOW_APP).unwrap_or_default();
+                let title = setting(keys::WINDOW_TITLE)
+                    .ok_or("No window chosen yet: choose one in Settings")?;
+                Some(
+                    find_window(&list_windows(), &app, &title)
+                        .ok_or_else(|| format!("\"{title}\" isn't open"))?,
+                )
+            } else {
+                None
+            };
+            Ok((
+                start_window(WindowOptions {
+                    restore_token: setting(keys::WINDOW_TOKEN),
+                    window_id,
+                    sample_fps: DEFAULT_FPS,
+                }),
+                "window",
+            ))
+        }
         _ => {
             let server = server_dir
                 .and_then(ServerFile::bundled)
