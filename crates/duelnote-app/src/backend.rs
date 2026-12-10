@@ -12,6 +12,10 @@ use jiff::{Timestamp, tz::TimeZone};
 
 use crate::bridge::{history_entry, review_data};
 
+/// Evidence crops are deleted after this many days (the default until the
+/// settings screen can change it).
+const CROP_DAYS: i64 = 30;
+
 pub struct StoreBackend {
     store: RefCell<Store>,
     /// Crops written out for the review screen to show.
@@ -48,10 +52,14 @@ impl StoreBackend {
             .unwrap_or_else(std::env::temp_dir)
             .join("duelnote")
             .join("crops");
-        Self::new(
-            store.unwrap_or_else(|| Store::in_memory().expect("in-memory store")),
-            crops,
-        )
+        let mut store = store.unwrap_or_else(|| Store::in_memory().expect("in-memory store"));
+        let cutoff = now_ms() - CROP_DAYS * 24 * 60 * 60 * 1000;
+        if let Err(e) = store.prune_crops(cutoff) {
+            eprintln!("couldn't delete old evidence crops: {e}");
+        }
+        // Crops written out for showing are only a cache of what the store holds.
+        let _ = fs::remove_dir_all(&crops);
+        Self::new(store, crops)
     }
 
     fn crop_file(&self, id: i64, seq: usize) -> Option<PathBuf> {
