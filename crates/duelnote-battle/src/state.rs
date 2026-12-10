@@ -234,8 +234,20 @@ impl BattleState {
                 }
             }
             Message::MegaEvolved { mon, form } => self.mon_mut(mon).mega = Some(form.clone()),
-            Message::MegaReacting { mon, item, .. } | Message::ItemUsed { mon, item } => {
+            Message::MegaReacting { mon, item, .. } => {
                 self.mon_mut(mon).item = Some(item.clone());
+            }
+            Message::ItemUsed { mon, item } => {
+                let m = self.mon_mut(mon);
+                m.item = Some(item.clone());
+                // A Focus Sash only ever acts by leaving 1 HP. The health box is
+                // hidden while messages show, so this lands before it can be read.
+                if names::normalize(item) == names::normalize("Focus Sash") {
+                    m.hp = Some(match m.hp {
+                        Some(Hp::Exact { max, .. }) => Hp::Exact { current: 1, max },
+                        _ => Hp::Percent(1),
+                    });
+                }
             }
             Message::StatusInflicted { mon, status } => {
                 // Confusion sits alongside a main status and ends on switching.
@@ -307,6 +319,45 @@ mod tests {
             hp_before: None,
             hp_after: Some(hp),
         }
+    }
+
+    #[test]
+    fn a_focus_sash_leaves_one_hp() {
+        let events = [
+            message(0, "Rin sent out Sneasler!"),
+            message(0, "Go! Pawmot!"),
+            hp(
+                0,
+                Side::Own,
+                "Pawmot",
+                Hp::Exact {
+                    current: 147,
+                    max: 147,
+                },
+            ),
+            message(1, "The opposing Sneasler hung on using its Focus Sash!"),
+            message(1, "Pawmot hung on using its Focus Sash!"),
+        ];
+        let state = BattleState::from_events(&events);
+        assert_eq!(
+            state.mon(Side::Opponent, "Sneasler").unwrap().hp,
+            Some(Hp::Percent(1))
+        );
+        assert_eq!(
+            state.mon(Side::Own, "Pawmot").unwrap().hp,
+            Some(Hp::Exact {
+                current: 1,
+                max: 147
+            })
+        );
+        assert_eq!(
+            state
+                .mon(Side::Opponent, "Sneasler")
+                .unwrap()
+                .item
+                .as_deref(),
+            Some("Focus Sash")
+        );
     }
 
     #[test]
