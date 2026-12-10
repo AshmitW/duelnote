@@ -38,6 +38,8 @@ pub struct VisionLog {
     /// Print only the battle log, not every reading.
     battle_only: bool,
     evidence: EvidenceKeeper,
+    /// Misread names the user fixed before, from the store.
+    fixes: duelnote_battle::fixes::WordFixes,
     /// Crops of messages voted in, by the time they were first read (ms).
     crops: Vec<(u64, Vec<u8>)>,
 }
@@ -67,7 +69,7 @@ impl VisionLog {
             TextDetector::load(&models.join("pp-ocrv6-small-det")).map_err(|e| e.to_string())?;
         let icon_dir = models.join("../icon-cache");
         let icons = load_icons(&icon_dir, &Profile::phone());
-        Ok(VisionLog {
+        let mut log = VisionLog {
             icon_dir,
             icons,
             preview: Default::default(),
@@ -88,8 +90,13 @@ impl VisionLog {
             },
             battle_only,
             evidence: EvidenceKeeper::new(),
+            fixes: Default::default(),
             crops: Vec::new(),
-        })
+        };
+        if let Some(store) = &log.store {
+            log.fixes = store.word_fixes().map_err(|e| e.to_string())?;
+        }
+        Ok(log)
     }
 
     pub fn frame(&mut self, frame: &Frame) -> Result<(), String> {
@@ -225,7 +232,7 @@ impl VisionLog {
             self.crops.push((voted.time.as_millis() as u64, png));
         }
         let confidence = voted.votes as f32 / voted.frames.max(1) as f32;
-        let text = voted.text.clone();
+        let text = self.fixes.apply(&voted.text);
         self.observe(voted.time, Observation::Message { text, confidence });
     }
 
