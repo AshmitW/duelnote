@@ -175,12 +175,10 @@ pub fn skip(smogon: bool) -> impl Fn(&Shard) -> bool {
     move |s: &Shard| !smogon && s.kind == Kind::Usage
 }
 
-fn load_book(paths: &Paths, smogon: bool, tell: &dyn Fn(bool, String)) -> Option<(Packs, SetBook)> {
-    let source = pack_source();
-    if let Err(e) = duelnote_data::packs::update(&source, &paths.packs, &skip(smogon)) {
-        tell(false, format!("Couldn't update data: {e}"));
-    }
-    let packs = Packs::open(&source, &paths.packs).ok()?;
+/// The cached packs. Updating them is the backend's job, in the background,
+/// so watching never waits on the network.
+fn load_book(paths: &Paths) -> Option<(Packs, SetBook)> {
+    let packs = Packs::open(&pack_source(), &paths.packs).ok()?;
     let sets = packs.first(Kind::Sets).and_then(|s| packs.read(s))?;
     let book = SetBook::from_published(&sets).ok()?;
     Some((packs, book))
@@ -306,7 +304,6 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     let keep_crops = store
         .as_ref()
         .is_none_or(|s| flag(s, keys::KEEP_CROPS, true));
-    let smogon = store.as_ref().is_none_or(|s| flag(s, keys::SMOGON, true));
     let mut pipeline = match Pipeline::new(Config {
         models,
         icons: paths.icons(),
@@ -323,14 +320,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             return;
         }
     };
-    let (packs, book) = match load_book(&paths, smogon, &tell) {
-        Some((packs, book)) => (Some(packs), Some(book)),
+    let load = || match load_book(&paths) {
+        Some((packs, book)) => {
+            let calc = load_calc(&packs, book.clone());
+            (Some(book), calc)
+        }
         None => (None, None),
     };
-    let calc = packs
-        .as_ref()
-        .zip(book.clone())
-        .and_then(|(p, b)| load_calc(p, b));
+    let (mut book, mut calc) = load();
     let mut teams = saved_teams(store.as_ref());
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
@@ -358,6 +355,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                 continue;
             }
         };
+        tell(true, format!("Connecting to the {what}"));
         let mut connected = false;
         let mut frames: u64 = 0;
         while let Some(event) = stream.recv() {
@@ -425,6 +423,10 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         if events.is_empty() {
                             started_at = now_ms();
                             teams = saved_teams(store.as_ref());
+                            // Data that arrived since starting (first run).
+                            if book.is_none() {
+                                (book, calc) = load();
+                            }
                         }
                         events.push(e);
                         changed = true;

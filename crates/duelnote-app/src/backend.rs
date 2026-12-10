@@ -195,6 +195,8 @@ impl Backend for StoreBackend {
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
             return None;
         }
+        // New data comes in the background; the watcher starts with what's cached.
+        self.check_data();
         let (picks, received) = mpsc::channel();
         *self.picks.borrow_mut() = Some(picks);
         Some(crate::live::start(

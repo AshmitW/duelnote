@@ -92,6 +92,12 @@ jobs:
           cargo install cargo-generate-rpm --locked
           mkdir -p dist
           cargo generate-rpm -p crates/duelnote-app -o dist/
+      - name: Check the package carries the models and scrcpy's server
+        if: runner.os == 'Linux'
+        run: |
+          for f in scrcpy-server/scrcpy-server models/pp-ocrv6-small-rec/inference.onnx models/pp-ocrv6-small-det/inference.onnx; do
+            dpkg-deb -c dist/*.deb | grep -q "usr/lib/duelnote/$f" || { echo "the .deb lacks $f"; exit 1; }
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: duelnote-${{ runner.os }}
