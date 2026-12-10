@@ -26,14 +26,14 @@ use duelnote_capture::{
     start_phone, start_window,
 };
 use duelnote_data::packs::{Kind, Packs, Shard, Source};
-use duelnote_infer::{SetBook, panel::panel};
+use duelnote_infer::{SetBook, panel::panel, speed::speed_tiers};
 use duelnote_pipeline::{Config, Output, Pipeline, save};
-use duelnote_ui::model::{LivePanel, LiveUpdate};
+use duelnote_ui::model::{LivePanel, LiveUpdate, SpeedRow};
 use duelnote_vision::Image;
 use jiff::Timestamp;
 
 use crate::{
-    bridge::{live_data, live_panel, preview_data},
+    bridge::{live_data, live_panel, preview_data, speed_rows},
     teams::best_team,
 };
 
@@ -360,6 +360,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     };
     let (mut book, mut calc) = load();
     let mut teams = saved_teams(store.as_ref());
+    type SpeedKey = (Vec<String>, Option<String>);
+    let mut speed_cache: Option<(SpeedKey, Vec<SpeedRow>)> = None;
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -492,12 +494,32 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     }
                     Output::Preview { doubles, slots } => {
                         let team = store.as_ref().and_then(likely_team);
-                        let data = preview_data(
+                        let mut data = preview_data(
                             doubles,
                             &slots,
                             team.as_ref().map(|(n, t)| (n.as_str(), t.as_slice())),
                             book.as_ref(),
                         );
+                        // Speed tiers change only when a slot is named, so
+                        // they are worked out again only then.
+                        let names: Vec<String> =
+                            data.theirs.iter().filter_map(|s| s.name.clone()).collect();
+                        let key = (names.clone(), team.as_ref().map(|(n, _)| n.clone()));
+                        if speed_cache.as_ref().map(|c| &c.0) != Some(&key) {
+                            let rows = calc
+                                .as_ref()
+                                .and_then(|c| {
+                                    let yours = team.as_ref().map_or(&[][..], |t| t.1.as_slice());
+                                    speed_tiers(yours, &names, &c.book, &c.calc).ok()
+                                })
+                                .map(|e| speed_rows(&e))
+                                .unwrap_or_default();
+                            speed_cache = Some((key, rows));
+                        }
+                        data.speed = speed_cache
+                            .as_ref()
+                            .map(|c| c.1.clone())
+                            .unwrap_or_default();
                         let _ = tx.send(LiveUpdate::Preview(Box::new(data)));
                     }
                     Output::Note(_) | Output::Message(_) => {}

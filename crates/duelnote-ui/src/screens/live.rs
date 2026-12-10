@@ -47,6 +47,7 @@ pub struct LiveView {
     waiting: WaitingData,
     /// Team preview, until the battle starts.
     preview: Option<PreviewData>,
+    speed_mode: SpeedMode,
     backend: Option<Rc<dyn Backend>>,
     on_paste_team: Option<Callback>,
 }
@@ -63,6 +64,7 @@ impl LiveView {
             demo: false,
             waiting: WaitingData::default(),
             preview: None,
+            speed_mode: SpeedMode::Normal,
             backend: None,
             on_paste_team: None,
         }
@@ -243,14 +245,26 @@ impl LiveView {
                     .w(space::SPINE_WIDTH)
                     .flex_none()
                     .flex()
-                    .justify_center()
+                    .flex_col()
+                    .items_center()
+                    .gap(space::S5)
                     .child(TurnDial::custom(
                         "Pick",
                         if p.doubles { "4" } else { "3" },
                         "to bring",
                         1.,
                         color::TEXT,
-                    )),
+                    ))
+                    .when(!p.speed.is_empty(), |el| {
+                        let pick = cx.listener(|this: &mut Self, m: &SpeedMode, _, cx| {
+                            this.speed_mode = *m;
+                            cx.notify();
+                        });
+                        el.child(
+                            SpeedPanel::new(p.speed.clone(), self.speed_mode)
+                                .on_mode(move |m, w, cx| pick(&m, w, cx)),
+                        )
+                    }),
             )
             .child(theirs)
             .into_any_element()

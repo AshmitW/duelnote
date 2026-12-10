@@ -248,7 +248,7 @@ pub fn evidence(state: &BattleState, mon: &MonState) -> Evidence {
     }
 }
 
-fn member_mon(m: &TeamMember) -> CalcMon {
+pub(crate) fn member_mon(m: &TeamMember) -> CalcMon {
     CalcMon {
         species: m.species.clone(),
         nature: m.nature.clone(),

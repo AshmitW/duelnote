@@ -503,6 +503,22 @@ pub struct PreviewData {
     /// Which team that is: "Rain, last used".
     pub your_note: String,
     pub theirs: Vec<PreviewSlotData>,
+    /// Everyone in Speed order, fastest first. Empty until the calculator is ready.
+    pub speed: Vec<SpeedRow>,
+}
+
+/// One line of the speed spine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpeedRow {
+    pub yours: bool,
+    pub name: String,
+    /// Equal for an exact value; theirs are ranges.
+    pub low: u16,
+    pub high: u16,
+    /// With a Choice Scarf, already applied.
+    pub scarf: bool,
+    /// Theirs, only if they hold that Scarf.
+    pub maybe: bool,
 }
 
 /// An open window to choose from.

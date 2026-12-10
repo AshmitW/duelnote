@@ -92,6 +92,11 @@ pub struct CalcResult {
     pub ko: String,
     /// The calculator's own one-line summary.
     pub desc: String,
+    /// Each side's Speed stat before stages, items and field effects.
+    #[serde(default)]
+    pub attacker_speed: u16,
+    #[serde(default)]
+    pub defender_speed: u16,
 }
 
 impl CalcResult {
@@ -285,6 +290,8 @@ mod tests {
         assert_eq!((r.min(), r.max(), r.defender_max_hp), (186, 222, 202));
         assert_eq!(r.rolls.len(), 16);
         assert!(r.ko.contains("OHKO"), "{}", r.ko);
+        // Level 50: Jolly with full Speed points, and none with a neutral nature.
+        assert_eq!((r.attacker_speed, r.defender_speed), (169, 80));
 
         // Spread move in doubles: 0.75 damage.
         let mut doubles = garchomp_into_incineroar();

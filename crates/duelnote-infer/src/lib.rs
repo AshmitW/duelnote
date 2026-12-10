@@ -8,6 +8,7 @@
 //! so evidence against a set lowers its weight instead.
 
 pub mod panel;
+pub mod speed;
 
 use std::collections::BTreeMap;
 
@@ -163,7 +164,7 @@ fn key(name: &str) -> String {
         .collect()
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     key(a) == key(b)
 }
 

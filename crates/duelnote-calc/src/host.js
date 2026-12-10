@@ -63,6 +63,8 @@
       defenderMaxHp: defender.maxHP(),
       ko: ko,
       desc: desc,
+      attackerSpeed: attacker.rawStats.spe,
+      defenderSpeed: defender.rawStats.spe,
     });
   };
 })();

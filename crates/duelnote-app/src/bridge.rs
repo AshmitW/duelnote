@@ -22,7 +22,8 @@ use duelnote_pipeline::PreviewSlot;
 use duelnote_ui::model::{
     BattleResult, BattlerData, BenchData, CalcMoment, HealthData, HistoryEntry, KnownData,
     LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PreviewData, PreviewSlotData,
-    ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow, TagTone, TargetData, ThreatData,
+    ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow, SpeedRow, TagTone, TargetData,
+    ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -541,7 +542,23 @@ pub fn preview_data(
             .unwrap_or_default(),
         your_note: team.map(|(n, _)| n.to_string()).unwrap_or_default(),
         theirs,
+        speed: Vec::new(),
     }
+}
+
+/// Speed tiers for the preview's speed spine.
+pub fn speed_rows(entries: &[duelnote_infer::speed::SpeedEntry]) -> Vec<SpeedRow> {
+    entries
+        .iter()
+        .map(|e| SpeedRow {
+            yours: e.yours,
+            name: display_name(&e.name),
+            low: e.low,
+            high: e.high,
+            scarf: e.scarf,
+            maybe: e.maybe,
+        })
+        .collect()
 }
 
 /// "duelnote-2026-12-10-rin.html": the date and the opponent, with anything a
