@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     components::*,
     model::{Backend, RecordRow, StatsData, StatsFilter},
@@ -272,7 +274,7 @@ impl Render for StatsView {
                             .id("stats-body")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .px(edge)
                             .pt(space::S8)
                             .pb(space::S10)

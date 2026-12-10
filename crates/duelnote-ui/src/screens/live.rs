@@ -9,6 +9,8 @@ use std::{
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     assets::Icon,
     components::*,
@@ -302,7 +304,7 @@ impl LiveView {
                     .id("preview-spine")
                     .w(space::SPINE_WIDTH)
                     .flex_none()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .pb(space::S10)
                     .flex()
                     .flex_col()
@@ -929,7 +931,7 @@ impl LiveView {
         let side = |id: &'static str, content: Div| {
             column()
                 .id(id)
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .pb(space::S8)
                 .when_some(side_max, |el, m| el.max_w(m))
                 .child(content.flex().flex_col().gap(space::S9))
@@ -974,7 +976,7 @@ impl LiveView {
             .id("compact")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .px(layout::EDGE)
             .pt(space::S10)
             .pb(space::S10)
@@ -1040,7 +1042,7 @@ impl LiveView {
             .id("narrow")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .px(layout::EDGE_NARROW)
             .pt(space::S8)
             .pb(space::S10)

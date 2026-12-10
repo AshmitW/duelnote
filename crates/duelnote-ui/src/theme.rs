@@ -238,6 +238,16 @@ pub mod glow {
 }
 
 /// Loads the bundled typeface into the app's text system.
+/// Scroll bars everywhere: a thin bar in the hairline colour that shows while
+/// you hover or scroll an area, brighter while grabbed (design README, 1.13.0).
+pub fn apply_scrollbars(cx: &mut App) {
+    let theme = gpui_component::Theme::global_mut(cx);
+    theme.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Hover;
+    theme.colors.scrollbar = with_alpha(WHITE, 0.).into();
+    theme.colors.scrollbar_thumb = color::TRAIL.into();
+    theme.colors.scrollbar_thumb_hover = with_alpha(WHITE, 0.32).into();
+}
+
 pub fn load_fonts(cx: &mut App) {
     let lexend: &'static [u8] = include_bytes!("../../../assets/fonts/Lexend[wght].ttf");
     if let Err(err) = cx.text_system().add_fonts(vec![lexend.into()]) {

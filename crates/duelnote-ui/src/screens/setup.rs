@@ -8,6 +8,8 @@ use gpui_kit::{
     *,
 };
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     assets::{Icon, MARK},
     components::*,
@@ -540,7 +542,7 @@ impl SetupView {
                             .w(HALF)
                             .flex_none()
                             .h(px(380.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .child(read_back),
                     ),
             )
@@ -644,7 +646,7 @@ impl Render for SetupView {
                     .id("setup")
                     .absolute()
                     .inset_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .flex()
                     .flex_col()
                     .items_center()

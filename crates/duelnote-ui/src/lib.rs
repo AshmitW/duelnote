@@ -79,6 +79,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
         .run(|cx| {
             gpui_kit::init(cx);
             theme::load_fonts(cx);
+            theme::apply_scrollbars(cx);
 
             let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
             let options = WindowOptions {

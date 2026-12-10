@@ -3,6 +3,8 @@
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     components::*,
     model::{OptionData, PracticeData, PracticeTurn, SnapshotRow},
@@ -242,7 +244,7 @@ impl Render for PracticeView {
                             .id("practice-body")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .px(edge)
                             .pt(space::S9)
                             .pb(space::S10)

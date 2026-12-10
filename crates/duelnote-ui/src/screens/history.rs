@@ -7,6 +7,8 @@ use gpui_kit::{
     *,
 };
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     components::*,
     model::{BattleResult, HistoryEntry},
@@ -372,7 +374,7 @@ impl Render for HistoryView {
                             .id("history-list")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .px(edge)
                             .pt(space::S7)
                             .pb(space::S10)

@@ -9,6 +9,8 @@ use gpui_kit::{
     *,
 };
 
+use gpui_component::scroll::ScrollableElement;
+
 use crate::{
     components::*,
     model::{Backend, PasteCheck, ScanData, TeamAction, TeamCardData, TeamRef, TeamsData},
@@ -574,7 +576,7 @@ impl TeamsView {
                     .id("read-back")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(read_back),
             )
             .when_some(e.error.clone(), |el, err| {
@@ -760,7 +762,7 @@ impl Render for TeamsView {
                         .id("teams-list")
                         .flex_1()
                         .min_w_0()
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .child(list),
                 )
                 .when_some(panel, |el, p| {
@@ -780,7 +782,7 @@ impl Render for TeamsView {
                 .flex_col()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .gap(space::S5)
                 .px(edge)
                 .pt(space::S7)
