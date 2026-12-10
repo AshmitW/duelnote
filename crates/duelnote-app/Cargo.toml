@@ -13,7 +13,12 @@ path = "src/main.rs"
 
 [dependencies]
 duelnote-battle = { path = "../duelnote-battle" }
+duelnote-calc = { path = "../duelnote-calc" }
+duelnote-capture = { path = "../duelnote-capture" }
+duelnote-data = { path = "../duelnote-data" }
 duelnote-infer = { path = "../duelnote-infer" }
+duelnote-pipeline = { path = "../duelnote-pipeline" }
+duelnote-vision = { path = "../duelnote-vision" }
 dirs = "6"
 jiff = "1.1"
 duelnote-ui.workspace = true

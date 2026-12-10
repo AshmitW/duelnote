@@ -60,7 +60,19 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 let live: AnyView = if demo == "review" {
                     cx.new(|_| screens::review::ReviewView::demo_view()).into()
                 } else {
-                    cx.new(|_| screens::live::LiveView::new()).into()
+                    let updates = if demo.is_empty() {
+                        backend.watch()
+                    } else {
+                        None
+                    };
+                    cx.new(|cx| {
+                        let mut view = screens::live::LiveView::new();
+                        if let Some(rx) = updates {
+                            view.listen(rx, cx);
+                        }
+                        view
+                    })
+                    .into()
                 };
                 let entries = if demo == "history" {
                     screens::history::demo_entries()

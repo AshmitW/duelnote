@@ -1,12 +1,20 @@
 //! The live battle screen: you on the left, the spine in the middle, them on the right.
 //! The arrangement follows the window width (see layout.md).
 
+use std::{
+    sync::mpsc::{Receiver, TryRecvError},
+    time::Duration,
+};
+
 use gpui_kit::{prelude::FluentBuilder, *};
 
 use crate::{
     assets::Icon,
     components::*,
-    model::LivePanel,
+    model::{
+        BattleResult, BattlerData, BenchData, HealthData, KnownData, LineSide, LiveData, LiveLine,
+        LivePanel, LiveTurn, LiveUpdate, SideData, TagTone,
+    },
     theme::{
         color,
         layout::{self, Breakpoint},
@@ -26,8 +34,12 @@ pub struct LiveView {
     /// Bumped to replay the arrival animations.
     epoch: u64,
     open: Open,
-    /// The calc panel from a live battle; the demo is shown until one arrives.
-    panel: Option<LivePanel>,
+    /// The battle being watched; the demo is shown until one arrives.
+    data: Option<LiveData>,
+    status: Option<(bool, String)>,
+    /// The finished battle on screen is in history.
+    saved: bool,
+    listening: Option<Task<()>>,
 }
 
 impl LiveView {
@@ -35,13 +47,64 @@ impl LiveView {
         Self {
             epoch: 0,
             open: Open::default(),
-            panel: None,
+            data: None,
+            status: None,
+            saved: false,
+            listening: None,
         }
     }
 
-    pub fn set_panel(&mut self, panel: LivePanel, cx: &mut Context<Self>) {
-        self.panel = Some(panel);
+    /// Takes updates from the watcher. Only the newest battle reading in each
+    /// batch is drawn; the rest are already out of date.
+    pub fn listen(&mut self, updates: Receiver<LiveUpdate>, cx: &mut Context<Self>) {
+        self.listening = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let mut batch: Vec<LiveUpdate> = Vec::new();
+                loop {
+                    match updates.try_recv() {
+                        Ok(LiveUpdate::Battle(b)) => {
+                            batch.retain(|u| !matches!(u, LiveUpdate::Battle(_)));
+                            batch.push(LiveUpdate::Battle(b));
+                        }
+                        Ok(other) => batch.push(other),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return,
+                    }
+                }
+                let alive = this
+                    .update(cx, |this, cx| {
+                        for u in batch {
+                            this.update(u, cx);
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    return;
+                }
+            }
+        }));
+    }
+
+    pub fn update(&mut self, update: LiveUpdate, cx: &mut Context<Self>) {
+        match update {
+            LiveUpdate::Status { ok, text } => self.status = Some((ok, text)),
+            LiveUpdate::Battle(data) => {
+                if data.result.is_none() {
+                    self.saved = false;
+                }
+                self.data = Some(*data);
+            }
+            LiveUpdate::Saved(_) => self.saved = true,
+        }
         cx.notify();
+    }
+
+    fn shown(&self) -> (LiveData, bool) {
+        match &self.data {
+            Some(d) => (d.clone(), false),
+            None => (demo_data(), true),
+        }
     }
 }
 
@@ -51,60 +114,190 @@ impl Default for LiveView {
     }
 }
 
-const TURN: u32 = 7;
-const SECONDS_LEFT: u32 = 17;
-const TURN_LENGTH: u32 = 45;
+/// How often the watcher's updates are picked up.
+const POLL: Duration = Duration::from_millis(100);
 
-fn you_card(epoch: u64, bp: Breakpoint) -> SideCard {
-    SideCard::new(
-        ("you-active", epoch),
-        Side::You,
-        "You",
-        "Garchomp",
-        HealthFigure::Exact {
-            current: 142,
-            max: 183,
+const DEMO_SECONDS_LEFT: u32 = 17;
+const DEMO_TURN_LENGTH: u32 = 45;
+
+fn line(side: LineSide, text: &str) -> LiveLine {
+    LiveLine {
+        side,
+        text: text.into(),
+        check: false,
+    }
+}
+
+/// The battle the screen shows until a real one arrives.
+fn demo_data() -> LiveData {
+    use LineSide::*;
+    let bench = |name: &str, percent: u8| BenchData {
+        name: Some(name.into()),
+        percent: Some(percent),
+        fainted: false,
+    };
+    LiveData {
+        doubles: false,
+        turn: 7,
+        you: SideData {
+            trainer: None,
+            active: vec![BattlerData {
+                name: "Garchomp".into(),
+                health: HealthData::Exact {
+                    current: 142,
+                    max: 183,
+                },
+                previous: Some(1.),
+                tags: vec![
+                    ("Life Orb".into(), TagTone::Fact),
+                    ("Attack −1".into(), TagTone::Down),
+                    ("Sandstorm, 3 turns".into(), TagTone::Fact),
+                ],
+            }],
+            bench: vec![
+                bench("Pelipper", 64),
+                bench("Archaludon", 100),
+                bench("Sinistcha", 100),
+            ],
         },
-    )
-    .previous(Some(1.))
-    .dense(bp == Breakpoint::Narrow)
-    .tags([
-        Tag::new("Life Orb"),
-        Tag::new("Attack −1").kind(TagKind::Down),
-        Tag::new("Sandstorm, 3 turns"),
-    ])
-    .bench(vec![
-        BenchMate::new("Pelipper", Some(64)),
-        BenchMate::new("Archaludon", Some(100)),
-        BenchMate::new("Sinistcha", Some(100)),
-    ])
+        them: SideData {
+            trainer: Some("Mira".into()),
+            active: vec![BattlerData {
+                name: "Incineroar".into(),
+                health: HealthData::Percent(48),
+                previous: Some(0.62),
+                tags: vec![
+                    ("Intimidate".into(), TagTone::Fact),
+                    ("Sitrus Berry?".into(), TagTone::Maybe),
+                ],
+            }],
+            bench: vec![
+                BenchData {
+                    name: Some("Rillaboom".into()),
+                    percent: None,
+                    fainted: true,
+                },
+                bench("Dragapult", 31),
+                BenchData {
+                    name: None,
+                    percent: None,
+                    fainted: false,
+                },
+            ],
+        },
+        field: Vec::new(),
+        log: vec![
+            LiveTurn {
+                turn: 4,
+                lines: vec![line(You, "Garchomp came in for Pelipper")],
+            },
+            LiveTurn {
+                turn: 5,
+                lines: vec![
+                    line(You, "Rock Slide. Rillaboom lost 41%"),
+                    line(Them, "Rillaboom fainted"),
+                ],
+            },
+            LiveTurn {
+                turn: 6,
+                lines: vec![
+                    line(You, "Earthquake. Incineroar lost 44%"),
+                    LiveLine {
+                        check: true,
+                        ..line(Them, "Fake Out? Check later")
+                    },
+                    line(Neither, "The sandstorm rages"),
+                ],
+            },
+            LiveTurn {
+                turn: 7,
+                lines: vec![
+                    line(Them, "Flare Blitz. Garchomp lost 22%"),
+                    line(You, "Rough Skin hurt Incineroar 8%"),
+                ],
+            },
+        ],
+        known: Some(KnownData {
+            name: "Incineroar".into(),
+            lines: vec![
+                ("Intimidate".into(), None),
+                ("Sitrus Berry".into(), Some(61)),
+                ("Leftovers".into(), Some(24)),
+                ("Bulky spread".into(), Some(70)),
+            ],
+        }),
+        panel: None,
+        result: None,
+    }
 }
 
-fn them_card(epoch: u64, bp: Breakpoint) -> SideCard {
-    SideCard::new(
-        ("them-active", epoch),
-        Side::Them,
-        "Opponent",
-        "Incineroar",
-        HealthFigure::Percent(48),
-    )
-    .previous(Some(0.62))
-    .dense(bp == Breakpoint::Narrow)
-    .tags([
-        Tag::new("Intimidate"),
-        Tag::new("Sitrus Berry?").kind(TagKind::Maybe),
-    ])
-    .bench(vec![
-        BenchMate::new("Rillaboom", None).fainted(),
-        BenchMate::new("Dragapult", Some(31)),
-        BenchMate::unseen(),
-    ])
+fn figure(health: &HealthData) -> HealthFigure {
+    match *health {
+        HealthData::Exact { current, max } => HealthFigure::Exact { current, max },
+        HealthData::Percent(p) => HealthFigure::Percent(p),
+        HealthData::Unknown => HealthFigure::Percent(100),
+    }
 }
 
-fn options(epoch: u64, bp: Breakpoint, panel: Option<&LivePanel>) -> Div {
+fn bench_mates(bench: &[BenchData]) -> Vec<BenchMate> {
+    bench
+        .iter()
+        .map(|b| match &b.name {
+            None => BenchMate::unseen(),
+            Some(name) if b.fainted => BenchMate::new(name.clone(), None).fainted(),
+            Some(name) => BenchMate::new(name.clone(), b.percent),
+        })
+        .collect()
+}
+
+/// The side's cards: one in singles, a pair in doubles.
+fn side_cards(epoch: u64, bp: Breakpoint, data: &LiveData, side: Side) -> Div {
+    let (d, key) = match side {
+        Side::You => (&data.you, "you-active"),
+        Side::Them => (&data.them, "them-active"),
+    };
+    let doubles = data.doubles && d.active.len() > 1;
+    let cards = d.active.iter().enumerate().map(|(slot, b)| {
+        let role = match (side, doubles, slot) {
+            (_, true, 0) => "Left".to_string(),
+            (_, true, _) => "Right".to_string(),
+            (Side::You, false, _) => "You".to_string(),
+            (Side::Them, false, _) => "Opponent".to_string(),
+        };
+        let tones = b.tags.iter().map(|(label, tone)| {
+            Tag::new(label.clone()).kind(match tone {
+                TagTone::Fact => TagKind::Fact,
+                TagTone::Maybe => TagKind::Maybe,
+                TagTone::Down => TagKind::Down,
+            })
+        });
+        let card = SideCard::new(
+            (key, epoch * 2 + slot as u64),
+            side,
+            role,
+            b.name.clone(),
+            figure(&b.health),
+        )
+        .previous(b.previous)
+        .dense(bp == Breakpoint::Narrow)
+        .compact(doubles);
+        let card = if doubles {
+            card
+        } else {
+            card.tags(tones).bench(bench_mates(&d.bench))
+        };
+        div().flex_1().min_w_0().child(card)
+    });
+    div().flex().gap(space::S5).children(cards)
+}
+
+fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
     let row = bp == Breakpoint::Narrow;
-    if let Some(panel) = panel {
+    if let Some(panel) = &data.panel {
         return live_options(epoch, row, panel);
+    }
+    if !demo {
+        return div();
     }
     let cards = [
         OptionCard::new(("opt-eq", epoch), "Earthquake")
@@ -141,11 +334,21 @@ fn options(epoch: u64, bp: Breakpoint, panel: Option<&LivePanel>) -> Div {
         .child(div().grid().grid_cols(2).gap(space::S6).children(cards))
 }
 
-fn watch_label() -> SectionLabel {
-    SectionLabel::new("Watch for")
+fn watch_label(demo: bool) -> SectionLabel {
+    let label = SectionLabel::new("Watch for")
         .icon(Icon::Threat)
-        .note("you can take two more hits")
-        .side(Side::Them)
+        .side(Side::Them);
+    if demo {
+        label.note("you can take two more hits")
+    } else {
+        label
+    }
+}
+
+/// What to watch for: shown with the demo, or when a calc panel exists.
+fn watch(data: &LiveData, demo: bool) -> Option<(SectionLabel, Div)> {
+    let any = data.panel.as_ref().is_some_and(|p| !p.threats.is_empty());
+    (demo || any).then(|| (watch_label(demo), threats(data.panel.as_ref())))
 }
 
 /// Option cards from a live battle's calc panel.
@@ -181,9 +384,10 @@ fn live_options(epoch: u64, row: bool, panel: &LivePanel) -> Div {
         .flat_map(|o| o.targets.iter().map(|t| t.target.as_str()))
         .collect();
     targets.dedup();
-    let label = SectionLabel::new("Your options")
-        .icon(Icon::Options)
-        .note(format!("against {}", targets.join(" and ")));
+    let mut label = SectionLabel::new("Your options").icon(Icon::Options);
+    if !targets.is_empty() {
+        label = label.note(format!("against {}", targets.join(" and ")));
+    }
     let grid = if row {
         div().flex().flex_col().gap(space::S3).children(cards)
     } else {
@@ -232,95 +436,123 @@ fn threats(panel: Option<&LivePanel>) -> Div {
         )
 }
 
-fn known() -> SoFarPanel {
-    SoFarPanel::new(
-        "Incineroar so far",
-        vec![
-            Known::seen("Intimidate"),
-            Known::likely("Sitrus Berry", 61),
-            Known::likely("Leftovers", 24),
-            Known::likely("Bulky spread", 70),
-        ],
-    )
+fn known(data: &LiveData) -> Option<SoFarPanel> {
+    let k = data.known.as_ref()?;
+    let lines = k
+        .lines
+        .iter()
+        .map(|(name, chance)| match chance {
+            None => Known::seen(name.clone()),
+            Some(p) => Known::likely(name.clone(), *p),
+        })
+        .collect();
+    Some(SoFarPanel::new(format!("{} so far", k.name), lines))
 }
 
-/// The demo log, newest first; `newest_turns` keeps only that many turns.
-fn log_items(newest_turns: Option<usize>) -> Vec<SpineItem> {
-    let ev =
-        |side, parts: &[(&str, bool)]| SpineItem::Event(SpineEvent::new(side, Rich::parts(parts)));
-    let newest = |side, parts: &[(&str, bool)]| {
-        SpineItem::Event(SpineEvent::new(side, Rich::parts(parts)).newest())
-    };
-    let all = vec![
-        SpineItem::Turn("Turn 7".into()),
-        newest(
-            Some(Side::Them),
-            &[("Flare Blitz. Garchomp lost ", false), ("22%", true)],
-        ),
-        newest(
-            Some(Side::You),
-            &[("Rough Skin hurt Incineroar ", false), ("8%", true)],
-        ),
-        SpineItem::Turn("Turn 6".into()),
-        ev(
-            Some(Side::You),
-            &[("Earthquake. Incineroar lost ", false), ("44%", true)],
-        ),
-        SpineItem::Event(
-            SpineEvent::new(Some(Side::Them), Rich::plain("Fake Out? Check later")).check(),
-        ),
-        ev(None, &[("The sandstorm rages", false)]),
-        SpineItem::Turn("Turn 5".into()),
-        ev(
-            Some(Side::You),
-            &[("Rock Slide. Rillaboom lost ", false), ("41%", true)],
-        ),
-        ev(Some(Side::Them), &[("Rillaboom fainted", false)]),
-        SpineItem::Turn("Turn 4".into()),
-        ev(Some(Side::You), &[("Garchomp came in for Pelipper", false)]),
-    ];
-    let Some(n) = newest_turns else { return all };
-    let mut turns = 0;
-    all.into_iter()
-        .take_while(|i| {
-            if matches!(i, SpineItem::Turn(_)) {
-                turns += 1;
-            }
-            turns <= n
+/// The log, newest turn first; `newest_turns` keeps only that many turns.
+fn log_items(data: &LiveData, newest_turns: Option<usize>) -> Vec<SpineItem> {
+    let last = data.log.last().map(|t| t.turn);
+    data.log
+        .iter()
+        .rev()
+        .take(newest_turns.unwrap_or(usize::MAX))
+        .flat_map(|t| {
+            let label = if t.turn == 0 {
+                "Start".to_string()
+            } else {
+                format!("Turn {}", t.turn)
+            };
+            let newest = Some(t.turn) == last;
+            std::iter::once(SpineItem::Turn(label.into())).chain(t.lines.iter().map(move |l| {
+                let side = match l.side {
+                    LineSide::You => Some(Side::You),
+                    LineSide::Them => Some(Side::Them),
+                    LineSide::Neither => None,
+                };
+                let mut e = SpineEvent::new(side, Rich::plain(l.text.clone()));
+                if l.check {
+                    e = e.check();
+                }
+                if newest {
+                    e = e.newest();
+                }
+                SpineItem::Event(e)
+            }))
         })
         .collect()
 }
 
-fn dial_block() -> Div {
+fn dial_block(data: &LiveData, demo: bool, saved: bool) -> Div {
+    let dial = match (demo, data.result) {
+        (true, _) => TurnDial::turn(data.turn as u32, DEMO_SECONDS_LEFT, DEMO_TURN_LENGTH),
+        (false, Some(result)) => {
+            let word = match result {
+                BattleResult::Won => "Won",
+                BattleResult::Lost => "Lost",
+                BattleResult::Unfinished => "Ended",
+            };
+            let below = if saved { "saved" } else { "" };
+            TurnDial::custom(&format!("Turn {}", data.turn), word, below, 1., color::TEXT)
+        }
+        (false, None) if data.turn == 0 => TurnDial::custom("", "Start", "", 1., color::TEXT),
+        (false, None) => TurnDial::custom("Turn", &data.turn.to_string(), "", 1., color::TEXT),
+    };
     div()
         .flex()
         .flex_col()
         .items_center()
         .gap(space::S3)
         .flex_none()
-        .child(TurnDial::turn(TURN, SECONDS_LEFT, TURN_LENGTH))
-        .child(Clocks::new("4:12", "3:58"))
+        .child(dial)
+        .when(demo, |el| el.child(Clocks::new("4:12", "3:58")))
+        .when(!data.field.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap(space::S2)
+                    .children(data.field.iter().map(|f| Tag::new(f.clone()))),
+            )
+        })
 }
 
-fn match_info() -> Div {
+fn match_info(data: &LiveData) -> Div {
+    let format = if data.doubles { "Doubles" } else { "Singles" };
+    let them = data.them.trainer.clone();
     div()
         .flex()
         .items_baseline()
         .gap(space::S2)
-        .child("Singles against")
-        .child(
-            div()
-                .type_style(text::LABEL, text::STRONG, color::TEXT)
-                .child("Mira"),
-        )
+        .child(if them.is_some() {
+            format!("{format} against")
+        } else {
+            format.to_string()
+        })
+        .when_some(them, |el, name| {
+            el.child(
+                div()
+                    .type_style(text::LABEL, text::STRONG, color::TEXT)
+                    .child(name),
+            )
+        })
 }
 
 fn column() -> Div {
     div().flex_1().min_w_0().flex().flex_col().gap(space::S9)
 }
 
+/// The right-hand column below their card: what to watch for, then what is known.
+fn them_details(data: &LiveData, demo: bool) -> Div {
+    let mut col = div().flex().flex_col().gap(space::S9);
+    if let Some((label, cards)) = watch(data, demo) {
+        col = col.child(label).child(cards);
+    }
+    col.when_some(known(data), |el, k| el.child(k))
+}
+
 impl LiveView {
-    fn standard(&self, bp: Breakpoint) -> AnyElement {
+    fn standard(&self, bp: Breakpoint, data: &LiveData, demo: bool) -> AnyElement {
         let e = self.epoch;
         let (side_max, spine_w) = if bp == Breakpoint::Wide {
             (Some(layout::SIDE_MAX), layout::SPINE_MAX)
@@ -346,8 +578,8 @@ impl LiveView {
             .child(side(
                 "you-col",
                 div()
-                    .child(you_card(e, bp))
-                    .child(options(e, bp, self.panel.as_ref())),
+                    .child(side_cards(e, bp, data, Side::You))
+                    .child(options(e, bp, data, demo)),
             ))
             .child(
                 div()
@@ -357,21 +589,19 @@ impl LiveView {
                     .flex_col()
                     .items_center()
                     .gap(space::S3)
-                    .child(dial_block())
-                    .child(Spine::new(("spine", e), log_items(None))),
+                    .child(dial_block(data, demo, self.saved))
+                    .child(Spine::new(("spine", e), log_items(data, None))),
             )
             .child(side(
                 "them-col",
                 div()
-                    .child(them_card(e, bp))
-                    .child(watch_label())
-                    .child(threats(self.panel.as_ref()))
-                    .child(known()),
+                    .child(side_cards(e, bp, data, Side::Them))
+                    .child(them_details(data, demo)),
             ))
             .into_any_element()
     }
 
-    fn compact(&self, bp: Breakpoint) -> AnyElement {
+    fn compact(&self, bp: Breakpoint, data: &LiveData, demo: bool) -> AnyElement {
         let e = self.epoch;
         div()
             .id("compact")
@@ -389,31 +619,32 @@ impl LiveView {
                     .flex()
                     .items_center()
                     .gap(space::S6)
-                    .child(column().child(you_card(e, bp)))
-                    .child(dial_block())
-                    .child(column().child(them_card(e, bp))),
+                    .child(column().child(side_cards(e, bp, data, Side::You)))
+                    .child(dial_block(data, demo, self.saved))
+                    .child(column().child(side_cards(e, bp, data, Side::Them))),
             )
             .child(
                 div()
                     .flex()
                     .gap(space::S9)
-                    .child(column().child(options(e, bp, self.panel.as_ref())))
-                    .child(
-                        column()
-                            .child(watch_label())
-                            .child(threats(self.panel.as_ref()))
-                            .child(known()),
-                    ),
+                    .child(column().child(options(e, bp, data, demo)))
+                    .child(column().child(them_details(data, demo))),
             )
             .child(
-                Spine::new(("spine", e), log_items(None))
+                Spine::new(("spine", e), log_items(data, None))
                     .fill(false)
                     .fade(false),
             )
             .into_any_element()
     }
 
-    fn narrow(&self, bp: Breakpoint, cx: &mut Context<Self>) -> AnyElement {
+    fn narrow(
+        &self,
+        bp: Breakpoint,
+        data: &LiveData,
+        demo: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let e = self.epoch;
         let open = self.open;
         let toggle = |f: fn(&mut Open)| {
@@ -427,10 +658,17 @@ impl LiveView {
         let known_toggle = toggle(|o| o.known = !o.known);
         let log = Spine::new(
             ("spine", e),
-            log_items(if open.log { None } else { Some(2) }),
+            log_items(data, if open.log { None } else { Some(2) }),
         )
         .fill(false)
         .fade(!open.log);
+        let watch = watch(data, demo);
+        let known = known(data);
+        let known_title = data
+            .known
+            .as_ref()
+            .map(|k| format!("{} so far", k.name))
+            .unwrap_or_default();
         div()
             .id("narrow")
             .flex_1()
@@ -442,10 +680,12 @@ impl LiveView {
             .flex()
             .flex_col()
             .gap(space::S5)
-            .child(them_card(e, bp))
-            .child(you_card(e, bp))
-            .child(InlineTimer::new(TURN, SECONDS_LEFT))
-            .child(options(e, bp, self.panel.as_ref()))
+            .child(side_cards(e, bp, data, Side::Them))
+            .child(side_cards(e, bp, data, Side::You))
+            .when(demo, |el| {
+                el.child(InlineTimer::new(data.turn as u32, DEMO_SECONDS_LEFT))
+            })
+            .child(options(e, bp, data, demo))
             .child(div().mt(space::S4).child(log))
             .child(
                 div().flex().justify_center().child(
@@ -454,18 +694,22 @@ impl LiveView {
                         .on_click(log_toggle),
                 ),
             )
-            .child(
-                Disclosure::new("watch", "Watch for", open.watch)
-                    .icon(Icon::Threat)
-                    .on_toggle(watch_toggle),
-            )
-            .when(open.watch, |el| el.child(threats(self.panel.as_ref())))
-            .child(
-                Disclosure::new("known", "Incineroar so far", open.known)
-                    .icon(Icon::Known)
-                    .on_toggle(known_toggle),
-            )
-            .when(open.known, |el| el.child(known()))
+            .when_some(watch, |el, (_, cards)| {
+                el.child(
+                    Disclosure::new("watch", "Watch for", open.watch)
+                        .icon(Icon::Threat)
+                        .on_toggle(watch_toggle),
+                )
+                .when(open.watch, |el| el.child(cards))
+            })
+            .when_some(known, |el, k| {
+                el.child(
+                    Disclosure::new("known", known_title, open.known)
+                        .icon(Icon::Known)
+                        .on_toggle(known_toggle),
+                )
+                .when(open.known, |el| el.child(k))
+            })
             .into_any_element()
     }
 }
@@ -473,12 +717,13 @@ impl LiveView {
 impl Render for LiveView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bp = Breakpoint::for_width(window.viewport_size().width);
+        let (data, demo) = self.shown();
         let body = match bp {
-            Breakpoint::Narrow => self.narrow(bp, cx),
-            Breakpoint::Compact => self.compact(bp),
-            Breakpoint::Standard | Breakpoint::Wide => self.standard(bp),
+            Breakpoint::Narrow => self.narrow(bp, &data, demo, cx),
+            Breakpoint::Compact => self.compact(bp, &data, demo),
+            Breakpoint::Standard | Breakpoint::Wide => self.standard(bp, &data, demo),
         };
-        let bar = AppBar::new(Step::Battle, match_info()).narrow(bp == Breakpoint::Narrow);
+        let bar = AppBar::new(Step::Battle, match_info(&data)).narrow(bp == Breakpoint::Narrow);
         backdrop()
             .id("live")
             .font_family(crate::theme::FONT_FAMILY)

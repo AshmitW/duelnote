@@ -157,4 +157,110 @@ pub trait Backend {
     fn review(&self, id: i64) -> Option<ReviewData>;
     /// Applies a fix and returns the battle as it now reads.
     fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData>;
+    /// Starts watching for battles. `None` when there is nothing to watch.
+    fn watch(&self) -> Option<std::sync::mpsc::Receiver<LiveUpdate>> {
+        None
+    }
+}
+
+/// How a battler's health is known.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HealthData {
+    /// Your side: the exact numbers.
+    Exact { current: u16, max: u16 },
+    /// Their side, or yours without a team: a whole percent.
+    Percent(u8),
+    /// Not shown yet: counts as full.
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TagTone {
+    /// Seen in battle.
+    #[default]
+    Fact,
+    /// A guess.
+    Maybe,
+    /// A drop or a problem.
+    Down,
+}
+
+/// A battler on the field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BattlerData {
+    pub name: String,
+    pub health: HealthData,
+    /// Health before the last hit, 0 to 1, for the drain animation.
+    pub previous: Option<f32>,
+    pub tags: Vec<(String, TagTone)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BenchData {
+    /// `None` for a member not seen yet.
+    pub name: Option<String>,
+    pub percent: Option<u8>,
+    pub fainted: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SideData {
+    pub trainer: Option<String>,
+    /// One battler in singles, up to two in doubles, by slot.
+    pub active: Vec<BattlerData>,
+    pub bench: Vec<BenchData>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveLine {
+    pub side: LineSide,
+    pub text: String,
+    /// A reading to check later.
+    pub check: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveTurn {
+    /// 0 for what happened before the first turn.
+    pub turn: u16,
+    pub lines: Vec<LiveLine>,
+}
+
+/// What has been seen of one opposing battler, and what is likely.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KnownData {
+    pub name: String,
+    /// Seen lines (`None`) and likely ones with their chance in percent.
+    pub lines: Vec<(String, Option<u8>)>,
+}
+
+/// The battle on the live screen, as read so far.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveData {
+    pub doubles: bool,
+    pub turn: u16,
+    pub you: SideData,
+    pub them: SideData,
+    /// Weather, terrain and the like, as short tags.
+    pub field: Vec<String>,
+    /// Oldest turn first.
+    pub log: Vec<LiveTurn>,
+    pub known: Option<KnownData>,
+    /// Your options and their threats, when your team is known.
+    pub panel: Option<LivePanel>,
+    /// Set once the battle is over.
+    pub result: Option<BattleResult>,
+}
+
+/// What the live watcher reports.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LiveUpdate {
+    /// Watching, with a short status ("Phone connected", "Can't reach the phone: ...").
+    Status {
+        ok: bool,
+        text: String,
+    },
+    Battle(Box<LiveData>),
+    /// A finished battle was saved to history.
+    Saved(i64),
 }

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use duelnote_battle::message::{Status, Terrain, Weather};
 use duelnote_battle::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
     export::{html_replay, showdown_log, summary as export_summary},
@@ -10,10 +11,15 @@ use duelnote_battle::{
     state::{BattleState, MonState, SideState},
     storage::BattleSummary,
 };
-use duelnote_infer::panel::Panel;
+use duelnote_infer::{
+    SetBook,
+    panel::{Panel, evidence},
+    predict,
+};
 use duelnote_ui::model::{
-    BattleResult, HistoryEntry, LineSide, LivePanel, OptionData, ReviewData, ReviewLine,
-    ReviewTurn, SnapshotRow, TargetData, ThreatData,
+    BattleResult, BattlerData, BenchData, HealthData, HistoryEntry, KnownData, LineSide, LiveData,
+    LiveLine, LivePanel, LiveTurn, OptionData, ReviewData, ReviewLine, ReviewTurn, SideData,
+    SnapshotRow, TagTone, TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -137,14 +143,9 @@ pub fn review_data(
                     let EventKind::Message(m) = &e.kind else {
                         return None;
                     };
-                    let side = match e.side.or_else(|| m.side()) {
-                        Some(Side::Own) => LineSide::You,
-                        Some(Side::Opponent) => LineSide::Them,
-                        None => LineSide::Neither,
-                    };
                     Some(ReviewLine {
                         index: i,
-                        side,
+                        side: line_side(e.side.or_else(|| m.side())),
                         text: e.raw.clone().unwrap_or_else(|| format!("{m:?}")),
                         check: checks[i],
                         crop: crop(i),
@@ -168,6 +169,211 @@ pub fn review_data(
         turns,
         can_undo,
     }
+}
+
+/// The battle so far, for the live screen. `book` adds likely items and
+/// moves for the battler they have out.
+pub fn live_data(events: &[Event], panel: Option<LivePanel>, book: Option<&SetBook>) -> LiveData {
+    let steps = steps(events);
+    let checks = checks(events);
+    let now = BattleState::from_events(events);
+    let before = steps.last().map(|s| &s.before);
+    let side_data = |side: Side| {
+        let s = now.side(side);
+        let old = before.map(|b| b.side(side));
+        let active: Vec<BattlerData> = s
+            .active
+            .iter()
+            .flatten()
+            .map(|&i| battler(&s.team[i], old))
+            .collect();
+        let on_field: Vec<usize> = s.active.iter().flatten().copied().collect();
+        let bench = s
+            .team
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !on_field.contains(i))
+            .map(|(_, m)| BenchData {
+                name: Some(display_name(&m.name)),
+                percent: (!m.fainted).then(|| (health(m) * 100.).round() as u8),
+                fainted: m.fainted,
+            })
+            .collect();
+        SideData {
+            trainer: s.trainer.clone(),
+            active,
+            bench,
+        }
+    };
+    let log = steps
+        .iter()
+        .map(|s| LiveTurn {
+            turn: s.turn,
+            lines: s
+                .events
+                .clone()
+                .filter_map(|i| {
+                    let e = &events[i];
+                    let EventKind::Message(m) = &e.kind else {
+                        return None;
+                    };
+                    Some(LiveLine {
+                        side: line_side(e.side.or_else(|| m.side())),
+                        text: e.raw.clone().unwrap_or_else(|| format!("{m:?}")),
+                        check: checks[i],
+                    })
+                })
+                .collect(),
+        })
+        .filter(|t| !t.lines.is_empty())
+        .collect();
+    LiveData {
+        doubles: now.format == Some(Format::Doubles),
+        turn: now.turn,
+        you: side_data(Side::Own),
+        them: side_data(Side::Opponent),
+        field: field_tags(&now),
+        log,
+        known: known(&now, book),
+        panel,
+        result: now.ended.then(|| result(now.outcome)),
+    }
+}
+
+fn line_side(side: Option<Side>) -> LineSide {
+    match side {
+        Some(Side::Own) => LineSide::You,
+        Some(Side::Opponent) => LineSide::Them,
+        None => LineSide::Neither,
+    }
+}
+
+fn battler(m: &MonState, before: Option<&SideState>) -> BattlerData {
+    let figure = match (m.fainted, m.hp) {
+        (true, Some(Hp::Exact { max, .. })) => HealthData::Exact { current: 0, max },
+        (true, _) => HealthData::Percent(0),
+        (_, Some(Hp::Exact { current, max })) => HealthData::Exact { current, max },
+        (_, Some(Hp::Percent(p))) => HealthData::Percent(p),
+        (_, None) => HealthData::Unknown,
+    };
+    let previous = before
+        .and_then(|b| b.team.iter().find(|o| o.name == m.name))
+        .map(health)
+        .filter(|&p| p > health(m));
+    let mut tags = Vec::new();
+    if let Some(item) = &m.item {
+        tags.push((item.clone(), TagTone::Fact));
+    }
+    if let Some(status) = m.status {
+        tags.push((status_label(status).into(), TagTone::Down));
+    }
+    for (stat, &stage) in &m.stages {
+        if stage != 0 {
+            let tone = if stage < 0 {
+                TagTone::Down
+            } else {
+                TagTone::Fact
+            };
+            let sign = if stage < 0 { "−" } else { "+" };
+            tags.push((format!("{stat} {sign}{}", stage.unsigned_abs()), tone));
+        }
+    }
+    BattlerData {
+        name: display_name(m.mega.as_deref().unwrap_or(&m.name)),
+        health: figure,
+        previous,
+        tags,
+    }
+}
+
+fn status_label(status: Status) -> &'static str {
+    match status {
+        Status::Poison => "Poisoned",
+        Status::BadPoison => "Badly poisoned",
+        Status::Burn => "Burned",
+        Status::Paralysis => "Paralysed",
+        Status::Sleep => "Asleep",
+        Status::Freeze => "Frozen",
+        Status::Confusion => "Confused",
+    }
+}
+
+fn field_tags(state: &BattleState) -> Vec<String> {
+    let mut tags = Vec::new();
+    if let Some(w) = state.field.weather {
+        tags.push(
+            match w {
+                Weather::Rain => "Rain",
+                Weather::Sun => "Harsh sunlight",
+                Weather::Sand => "Sandstorm",
+                Weather::Snow => "Snow",
+            }
+            .to_string(),
+        );
+    }
+    if let Some(t) = state.field.terrain {
+        tags.push(
+            match t {
+                Terrain::Electric => "Electric Terrain",
+                Terrain::Grassy => "Grassy Terrain",
+                Terrain::Misty => "Misty Terrain",
+                Terrain::Psychic => "Psychic Terrain",
+            }
+            .to_string(),
+        );
+    }
+    if state.field.trick_room {
+        tags.push("Trick Room".into());
+    }
+    if state.own.tailwind {
+        tags.push("Your Tailwind".into());
+    }
+    if state.opponent.tailwind {
+        tags.push("Their Tailwind".into());
+    }
+    tags
+}
+
+/// How many likely items or moves to list for their battler.
+const KNOWN_LIKELY: usize = 3;
+
+fn known(state: &BattleState, book: Option<&SetBook>) -> Option<KnownData> {
+    let them = &state.opponent;
+    let m = them
+        .active
+        .iter()
+        .flatten()
+        .map(|&i| &them.team[i])
+        .find(|m| !m.fainted)?;
+    let mut lines: Vec<(String, Option<u8>)> =
+        m.moves.iter().map(|mv| (mv.clone(), None)).collect();
+    if let Some(item) = &m.item {
+        lines.push((item.clone(), None));
+    }
+    let prediction =
+        book.and_then(|b| predict(b.candidates(&m.name), &evidence(state, m), None).ok());
+    if let Some(p) = prediction {
+        let pct = |x: f64| (x * 100.).round().clamp(1., 99.) as u8;
+        if m.item.is_none() {
+            lines.extend(
+                p.items()
+                    .into_iter()
+                    .take(KNOWN_LIKELY)
+                    .map(|(name, chance)| (name, Some(pct(chance)))),
+            );
+        }
+        lines.extend(
+            p.moves()
+                .into_iter()
+                .filter(|(mv, _)| !m.moves.iter().any(|s| s.eq_ignore_ascii_case(mv)))
+                .take(KNOWN_LIKELY)
+                .map(|(name, chance)| (name, Some(pct(chance)))),
+        );
+    }
+    (!lines.is_empty()).then(|| KnownData {
+        name: display_name(&m.name),
+        lines,
+    })
 }
 
 /// "duelnote-2026-12-10-rin.html": the date and the opponent, with anything a
@@ -309,6 +515,31 @@ mod tests {
             store.summary(id).unwrap().unwrap(),
             store.events(id).unwrap(),
         )
+    }
+
+    #[test]
+    fn live_data_follows_the_battle() {
+        let events = battle();
+        let early = live_data(&events[..2], None, None);
+        assert_eq!(early.turn, 0);
+        assert_eq!(early.them.trainer.as_deref(), Some("Rin"));
+        assert_eq!(early.you.active[0].name, "Latias");
+        assert_eq!(early.them.active[0].name, "Garchomp");
+        assert_eq!(early.log.len(), 1);
+        assert!(early.result.is_none());
+
+        let done = live_data(&events, None, None);
+        assert_eq!(done.turn, 1);
+        assert_eq!(done.them.active[0].health, HealthData::Percent(0));
+        let last = done.log.last().unwrap();
+        assert_eq!(last.turn, 1);
+        assert_eq!(last.lines[0].side, LineSide::You);
+        assert!(last.lines[1].check, "an unsure reading is flagged");
+        assert_eq!(done.result, Some(BattleResult::Won));
+        assert!(
+            done.known.is_none(),
+            "nothing left on their side to describe"
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 mod backend;
 mod bridge;
+mod live;
 
 use std::rc::Rc;
 

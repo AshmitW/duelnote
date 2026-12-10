@@ -7,7 +7,7 @@ use duelnote_battle::{
     message::parse,
     storage::{Edit, Store},
 };
-use duelnote_ui::model::{Backend, HistoryEntry, ReviewAction, ReviewData};
+use duelnote_ui::model::{Backend, HistoryEntry, LiveUpdate, ReviewAction, ReviewData};
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::bridge::{history_entry, review_data};
@@ -18,6 +18,8 @@ const CROP_DAYS: i64 = 30;
 
 pub struct StoreBackend {
     store: RefCell<Store>,
+    /// The store's file, for the watcher's own connection.
+    path: Option<PathBuf>,
     /// Crops written out for the review screen to show.
     crops: PathBuf,
 }
@@ -26,6 +28,7 @@ impl StoreBackend {
     pub fn new(store: Store, crops: PathBuf) -> Self {
         Self {
             store: RefCell::new(store),
+            path: None,
             crops,
         }
     }
@@ -41,7 +44,7 @@ impl StoreBackend {
                 fs::create_dir_all(&dir).ok()?;
                 Some(dir.join("battles.db"))
             });
-        let store = path.and_then(|path| match Store::open(&path) {
+        let store = path.as_ref().and_then(|path| match Store::open(path) {
             Ok(store) => Some(store),
             Err(e) => {
                 eprintln!("couldn't open {}: {e}", path.display());
@@ -59,7 +62,9 @@ impl StoreBackend {
         }
         // Crops written out for showing are only a cache of what the store holds.
         let _ = fs::remove_dir_all(&crops);
-        Self::new(store, crops)
+        let mut backend = Self::new(store, crops);
+        backend.path = path;
+        backend
     }
 
     fn crop_file(&self, id: i64, seq: usize) -> Option<PathBuf> {
@@ -79,6 +84,16 @@ fn now_ms() -> i64 {
 }
 
 impl Backend for StoreBackend {
+    fn watch(&self) -> Option<std::sync::mpsc::Receiver<LiveUpdate>> {
+        // DUELNOTE_WATCH=off opens the window without touching the phone.
+        if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
+            return None;
+        }
+        Some(crate::live::start(crate::live::Paths::find(
+            self.path.clone(),
+        )))
+    }
+
     fn history(&self) -> Vec<HistoryEntry> {
         let store = self.store.borrow();
         let now = Timestamp::now();

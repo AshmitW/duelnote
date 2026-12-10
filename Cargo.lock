@@ -1706,8 +1706,13 @@ version = "0.5.0"
 dependencies = [
  "dirs 6.0.0",
  "duelnote-battle",
+ "duelnote-calc",
+ "duelnote-capture",
+ "duelnote-data",
  "duelnote-infer",
+ "duelnote-pipeline",
  "duelnote-ui",
+ "duelnote-vision",
  "jiff 1.1.1",
 ]
 
