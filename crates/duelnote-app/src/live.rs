@@ -381,6 +381,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     type PreviewKey = (Vec<String>, Option<String>);
     let mut preview_cache: Option<(PreviewKey, Vec<SpeedRow>, Advice)> = None;
     let mut history_cache: Option<(String, Option<LastTimeData>)> = None;
+    // Casual or Ranked, from the preview, kept until the battle is saved.
+    let mut battle_mode: Option<String> = None;
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -496,6 +498,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         if let Some(store) = store.as_mut() {
                             match save(store, started_at, what, &done, &crops) {
                                 Ok(id) => {
+                                    let regulation = Packs::open(&pack_source(), &paths.packs)
+                                        .ok()
+                                        .and_then(|p| p.manifest.regulation);
+                                    let _ = store.set_battle_meta(
+                                        id,
+                                        battle_mode.take().as_deref(),
+                                        regulation.as_deref(),
+                                    );
                                     if let Err(e) = store.set_battle_team(id, team) {
                                         tell(
                                             false,
@@ -515,7 +525,11 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         doubles,
                         slots,
                         trainer,
+                        mode,
                     } => {
+                        if mode.is_some() {
+                            battle_mode = mode;
+                        }
                         let team = store.as_ref().and_then(likely_team);
                         let mut data = preview_data(
                             doubles,

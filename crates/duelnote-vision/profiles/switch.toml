@@ -36,6 +36,8 @@ preview_title = { anchor = "top-center", rect = [680, 210, 290, 62] }
 # the phone layout's spacing; not yet checked on Switch footage).
 preview_trainer = { anchor = "top-right", rect = [1535, 96, 320, 46] }
 battle_format = { anchor = "top-center", rect = [975, 12, 210, 70] }
+# Team preview: Casual or Ranked (placed from the phone layout; not yet checked on Switch).
+battle_mode = { anchor = "top-center", rect = [772, 19, 199, 51] }
 switch_tab = { anchor = "top-center", rect = [790, 104, 205, 56] }
 results_continue = { anchor = "bottom-center", rect = [1350, 950, 320, 84] }
 target_battle_info = { anchor = "bottom-center", rect = [960, 975, 150, 56] }

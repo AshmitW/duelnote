@@ -24,7 +24,8 @@ use duelnote_data::{
 use duelnote_infer::SetBook;
 use duelnote_ui::model::{
     Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, SettingAction,
-    SettingsData, SourceKind, TeamAction, TeamsData, WaitingData, WindowChoice,
+    SettingsData, SourceKind, StatsData, StatsFilter, TeamAction, TeamsData, WaitingData,
+    WindowChoice,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -522,6 +523,38 @@ impl Backend for StoreBackend {
             _ => {}
         }
         self.settings()
+    }
+
+    fn stats(&self, filter: &StatsFilter) -> StatsData {
+        let store = self.store.borrow();
+        let summaries = store.list().unwrap_or_default();
+        let events: Vec<Vec<duelnote_battle::event::Event>> = summaries
+            .iter()
+            .map(|s| store.events(s.id).unwrap_or_default())
+            .collect();
+        let teams = store.teams().unwrap_or_default();
+        let links = store.battle_teams().unwrap_or_default();
+        let team_of = |id: i64| {
+            links
+                .iter()
+                .find(|l| l.battle_id == id)
+                .and_then(|l| l.team_id)
+                .and_then(|t| teams.iter().find(|x| x.id == t))
+                .map(|t| t.name.as_str())
+        };
+        let played: Vec<crate::stats::Played> = summaries
+            .iter()
+            .zip(&events)
+            .map(|(summary, events)| crate::stats::Played {
+                summary,
+                events,
+                team: team_of(summary.id),
+            })
+            .collect();
+        let regulation = Packs::open(&pack_source(), &Paths::find(self.path.clone()).packs)
+            .ok()
+            .and_then(|p| p.manifest.regulation);
+        crate::stats::stats(&played, filter, regulation.as_deref())
     }
 
     fn windows(&self) -> Vec<WindowChoice> {

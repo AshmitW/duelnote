@@ -13,6 +13,7 @@ mod setup;
 mod side_card;
 mod speed;
 mod spine;
+mod stats;
 mod teams;
 mod window_list;
 
@@ -34,5 +35,6 @@ pub use setup::{AdbCard, ChoiceCard, step_dots};
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use speed::{SpeedMode, SpeedPanel};
 pub use spine::{Spine, SpineEvent, SpineItem};
+pub use stats::{RecordLine, RecordList, stat_tile};
 pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};
 pub use window_list::{WindowList, screen_recording_note};

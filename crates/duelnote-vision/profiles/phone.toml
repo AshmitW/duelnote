@@ -38,6 +38,8 @@ preview_title = { anchor = "top-center", rect = [1180, 238, 340, 70] }
 # Team preview: the opponent's name on the tag above their six.
 preview_trainer = { anchor = "top-right", rect = [2160, 108, 360, 52] }
 battle_format = { anchor = "top-center", rect = [1500, 12, 240, 74] }
+# Team preview: "Casual Battles" or "Ranked Battles", left of the format.
+battle_mode = { anchor = "top-center", rect = [1270, 20, 225, 58] }
 switch_tab = { anchor = "top-center", rect = [1300, 112, 240, 72] }
 results_continue = { anchor = "bottom-center", rect = [1935, 1078, 375, 100] }
 # Doubles target panel: "Battle Info" moves to the bottom middle.

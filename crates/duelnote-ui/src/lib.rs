@@ -23,6 +23,7 @@ struct Root {
     teams: Entity<screens::teams::TeamsView>,
     settings: Entity<screens::settings::SettingsView>,
     setup: Entity<screens::setup::SetupView>,
+    stats: Entity<screens::stats::StatsView>,
     page: components::Page,
 }
 
@@ -35,6 +36,7 @@ impl Render for Root {
             components::Page::Teams => self.teams.clone().into(),
             components::Page::Settings => self.settings.clone().into(),
             components::Page::Setup => self.setup.clone().into(),
+            components::Page::Stats => self.stats.clone().into(),
         }
     }
 }
@@ -136,6 +138,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     view
                 });
                 let settings = cx.new(|_| screens::settings::SettingsView::new(backend.clone()));
+                let stats = cx.new(|_| screens::stats::StatsView::new(backend.clone()));
                 screens::settings::apply_motion(backend.settings().reduced_motion, cx);
                 // DUELNOTE_PAGE=settings opens Settings; setup[:step] opens setup,
                 // and setup:window its window list.
@@ -158,6 +161,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     components::Page::Teams
                 } else if open_page == "settings" {
                     components::Page::Settings
+                } else if open_page == "stats" {
+                    components::Page::Stats
                 } else if setup_step.is_some() || first_run {
                     components::Page::Setup
                 } else {
@@ -170,6 +175,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     teams: teams.clone(),
                     settings: settings.clone(),
                     setup: setup.clone(),
+                    stats: stats.clone(),
                     page,
                 });
                 let weak = root.downgrade();
@@ -209,6 +215,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     let history = history.downgrade();
                     let teams = teams.downgrade();
                     let settings = settings.downgrade();
+                    let stats = stats.downgrade();
                     let live = live_view.as_ref().map(|l| l.downgrade());
                     cx.set_global(components::Navigate(Rc::new(move |page, _, cx| {
                         // Coming back to History picks up fixes made in review.
@@ -222,6 +229,9 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         }
                         if page == components::Page::Settings {
                             settings.update(cx, |s, cx| s.refresh(cx)).ok();
+                        }
+                        if page == components::Page::Stats {
+                            stats.update(cx, |s, cx| s.refresh(cx)).ok();
                         }
                         if page == components::Page::Live
                             && let Some(l) = &live

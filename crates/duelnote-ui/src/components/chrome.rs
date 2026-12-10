@@ -86,6 +86,7 @@ pub enum Page {
     /// A stored battle, opened from History.
     Review,
     Teams,
+    Stats,
     Settings,
     /// First-run setup.
     Setup,
@@ -118,6 +119,7 @@ fn page_pill(current: Page) -> Div {
         (Page::Live, "Live"),
         (Page::History, "History"),
         (Page::Teams, "Teams"),
+        (Page::Stats, "Stats"),
     ] {
         let on = page == current;
         row = row.child(

@@ -63,6 +63,8 @@ pub enum Output {
         doubles: bool,
         slots: Vec<PreviewSlot>,
         trainer: Option<String>,
+        /// "casual" or "ranked", from the header.
+        mode: Option<String>,
     },
     /// A battle ended. Crops are PNGs by event index, for the flagged ones.
     Finished {
@@ -83,6 +85,8 @@ pub struct Pipeline {
     learned: Vec<IconRgba>,
     /// Readings of their name on the preview screen, with how often each came up.
     trainer_votes: Vec<(String, u32)>,
+    /// Casual or Ranked, from the preview header.
+    mode: Option<String>,
     voter: MessageVoter,
     last: Option<ScreenReading>,
     tracker: Tracker,
@@ -130,6 +134,7 @@ impl Pipeline {
             picks: Default::default(),
             learned,
             trainer_votes: Vec::new(),
+            mode: None,
             voter: MessageVoter::new(),
             last: None,
             tracker: Tracker::new(),
@@ -248,6 +253,18 @@ impl Pipeline {
                     }
                 }
             }
+            if self.mode.is_none()
+                && let Ok(reading) = self.reader.read_named(image, "battle_mode")
+            {
+                let text = reading.text.to_lowercase();
+                self.mode = if text.contains("ranked") {
+                    Some("ranked".into())
+                } else if text.contains("casual") {
+                    Some("casual".into())
+                } else {
+                    None
+                };
+            }
             let slots = self.preview_slots();
             let doubles = now.format == Some(BattleFormat::Doubles);
             let trainer = self
@@ -259,6 +276,7 @@ impl Pipeline {
                 doubles,
                 slots,
                 trainer,
+                mode: self.mode.clone(),
             });
         } else if !in_preview && self.preview_matched.take().is_some() {
             self.end_preview(time, &at, now.format.or(last.and_then(|l| l.format)));
@@ -359,6 +377,7 @@ impl Pipeline {
         let picks = std::mem::take(&mut self.picks);
         self.preview_crops = Default::default();
         self.trainer_votes.clear();
+        self.mode = None;
         for (slot, votes) in std::mem::take(&mut self.preview).iter().enumerate() {
             let ranked = votes.ranked(3);
             let sure = duelnote_vision::is_sure(&ranked);

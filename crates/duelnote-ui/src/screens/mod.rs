@@ -5,4 +5,5 @@ pub mod live;
 pub mod review;
 pub mod settings;
 pub mod setup;
+pub mod stats;
 pub mod teams;

@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -38,6 +38,10 @@ pub struct BattleSummary {
     pub source: String,
     /// Every species seen on either side, for search.
     pub species: Vec<String>,
+    /// "casual" or "ranked", when it was read at team preview.
+    pub mode: Option<String>,
+    /// The regulation the data packs were for, such as "M-C".
+    pub regulation: Option<String>,
 }
 
 /// History filters. Empty parts match everything.
@@ -185,6 +189,12 @@ impl Store {
                 );",
             )?;
         }
+        if version < 6 {
+            self.db.execute_batch(
+                "ALTER TABLE battles ADD COLUMN mode TEXT;
+                 ALTER TABLE battles ADD COLUMN regulation TEXT;",
+            )?;
+        }
         self.db
             .pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
@@ -280,7 +290,8 @@ impl Store {
     /// All battles, newest first.
     pub fn list(&self) -> Result<Vec<BattleSummary>, StoreError> {
         let mut query = self.db.prepare(
-            "SELECT id, started_at, format, opponent, outcome, turns, source, species
+            "SELECT id, started_at, format, opponent, outcome, turns, source, species,
+                    mode, regulation
              FROM battles ORDER BY started_at DESC, id DESC",
         )?;
         let rows = query.query_map([], |r| {
@@ -304,9 +315,25 @@ impl Store {
                     .filter(|l| !l.is_empty())
                     .map(String::from)
                     .collect(),
+                mode: r.get(8)?,
+                regulation: r.get(9)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Notes whether a battle was Casual or Ranked, and its regulation.
+    pub fn set_battle_meta(
+        &mut self,
+        id: i64,
+        mode: Option<&str>,
+        regulation: Option<&str>,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE battles SET mode = ?2, regulation = ?3 WHERE id = ?1",
+            params![id, mode, regulation],
+        )?;
+        Ok(())
     }
 
     /// Battles matching every part of the filter, newest first.
@@ -685,6 +712,20 @@ mod tests {
         assert_eq!(
             store.learned_icons().unwrap(),
             [("volcarona".to_string(), vec![1, 2, 3])]
+        );
+    }
+
+    #[test]
+    fn battles_keep_their_mode_and_regulation() {
+        let mut store = Store::in_memory().unwrap();
+        let id = store.save(1, "test", &[]).unwrap();
+        store
+            .set_battle_meta(id, Some("casual"), Some("M-C"))
+            .unwrap();
+        let b = store.summary(id).unwrap().unwrap();
+        assert_eq!(
+            (b.mode.as_deref(), b.regulation.as_deref()),
+            (Some("casual"), Some("M-C"))
         );
     }
 

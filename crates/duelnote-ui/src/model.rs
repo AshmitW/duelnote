@@ -199,6 +199,10 @@ pub trait Backend {
         let _ = action;
         self.settings()
     }
+    fn stats(&self, filter: &StatsFilter) -> StatsData {
+        let _ = filter;
+        StatsData::default()
+    }
     /// Open windows to read from (empty where the system picks instead).
     fn windows(&self) -> Vec<WindowChoice> {
         Vec::new()
@@ -554,4 +558,48 @@ pub struct LastTimeData {
     pub result: String,
     /// ("They led with", "Incineroar, Rillaboom"), then the sets they showed.
     pub rows: Vec<(String, String)>,
+}
+
+/// Which battles the stats count.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatsFilter {
+    /// `None` for both.
+    pub doubles: Option<bool>,
+    /// "casual" or "ranked"; `None` for both.
+    pub mode: Option<String>,
+    /// Only the current regulation.
+    pub current_regulation: bool,
+}
+
+/// One row: a name and the record with it or against it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordRow {
+    pub name: String,
+    pub wins: u32,
+    pub losses: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DamageRow {
+    pub name: String,
+    /// Share of a battler's health it took from you per battle, 1.0 = 100%.
+    pub per_battle: f32,
+    pub battles: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StatsData {
+    pub wins: u32,
+    pub losses: u32,
+    pub battles: u32,
+    pub average_turns: f32,
+    /// "W3" or "L2".
+    pub streak: String,
+    pub most_played: Option<String>,
+    pub by_team: Vec<RecordRow>,
+    pub by_lead: Vec<RecordRow>,
+    pub against: Vec<RecordRow>,
+    pub most_damaging: Vec<DamageRow>,
+    /// The current regulation's name, for the filter: "Reg M-C".
+    pub regulation: Option<String>,
 }

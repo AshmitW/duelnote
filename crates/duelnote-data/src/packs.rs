@@ -85,6 +85,9 @@ pub struct Shard {
 pub struct Manifest {
     pub schema: u32,
     pub built_at: String,
+    /// The game regulation the usage data is for, such as "M-C".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regulation: Option<String>,
     pub shards: Vec<Shard>,
 }
 
@@ -390,6 +393,7 @@ mod tests {
             let manifest = serde_json::to_vec(&Manifest {
                 schema: 1,
                 built_at: "now".into(),
+                regulation: None,
                 shards,
             })
             .unwrap();
