@@ -20,6 +20,7 @@ struct Root {
     live: AnyView,
     history: Entity<screens::history::HistoryView>,
     review: Entity<screens::review::ReviewView>,
+    teams: Entity<screens::teams::TeamsView>,
     page: components::Page,
 }
 
@@ -29,6 +30,7 @@ impl Render for Root {
             components::Page::Live => self.live.clone(),
             components::Page::History => self.history.clone().into(),
             components::Page::Review => self.review.clone().into(),
+            components::Page::Teams => self.teams.clone().into(),
         }
     }
 }
@@ -109,10 +111,28 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     }
                     view
                 });
+                // DUELNOTE_PAGE=teams opens the Teams page; teams:recent and
+                // teams:paste open its Recent view or a new paste.
+                let open_page = std::env::var("DUELNOTE_PAGE").unwrap_or_default();
+                let teams = cx.new(|cx| {
+                    let mut view = screens::teams::TeamsView::new(backend.clone(), window, cx);
+                    match open_page.as_str() {
+                        "teams:recent" => view.show_recent(cx),
+                        "teams:paste" => view.paste_new(window, cx),
+                        _ => {}
+                    }
+                    view
+                });
+                let page = if open_page.starts_with("teams") {
+                    components::Page::Teams
+                } else {
+                    page
+                };
                 let root = cx.new(|_| Root {
                     live,
                     history: history.clone(),
                     review: review.clone(),
+                    teams: teams.clone(),
                     page,
                 });
                 let weak = root.downgrade();
@@ -128,11 +148,16 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     let show = show.clone();
                     let backend = backend.clone();
                     let history = history.downgrade();
+                    let teams = teams.downgrade();
                     cx.set_global(components::Navigate(Rc::new(move |page, _, cx| {
                         // Coming back to History picks up fixes made in review.
                         if page == components::Page::History {
                             let entries = backend.history();
                             history.update(cx, |h, cx| h.set_entries(entries, cx)).ok();
+                        }
+                        // And Teams picks up battles played since.
+                        if page == components::Page::Teams {
+                            teams.update(cx, |t, cx| t.refresh(cx)).ok();
                         }
                         show(page, cx);
                     })));

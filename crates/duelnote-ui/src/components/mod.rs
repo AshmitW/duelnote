@@ -9,6 +9,7 @@ mod history;
 mod primitives;
 mod side_card;
 mod spine;
+mod teams;
 
 pub use cards::{
     CorrectionCard, EvidenceCrop, Known, LastTimeCard, OptionCard, Outcome, Range, SideSnapshot,
@@ -24,3 +25,4 @@ pub use primitives::{
 };
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use spine::{Spine, SpineEvent, SpineItem};
+pub use teams::{MemberChip, TeamCard, TeamDetail, UnsavedTeamBanner};

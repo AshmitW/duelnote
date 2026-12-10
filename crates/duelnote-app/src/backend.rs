@@ -7,10 +7,20 @@ use duelnote_battle::{
     message::parse,
     storage::{Edit, Store},
 };
-use duelnote_ui::model::{Backend, HistoryEntry, LiveUpdate, ReviewAction, ReviewData};
+use duelnote_battle::{
+    event::Format,
+    state::BattleState,
+    team::{draft, parse_team, write_team},
+};
+use duelnote_ui::model::{
+    Backend, HistoryEntry, LiveUpdate, PasteCheck, ReviewAction, ReviewData, TeamAction, TeamsData,
+};
 use jiff::{Timestamp, tz::TimeZone};
 
-use crate::bridge::{history_entry, review_data};
+use crate::{
+    bridge::{history_entry, review_data},
+    teams::{Played, default_name, members, teams_data},
+};
 
 /// Evidence crops are deleted after this many days (the default until the
 /// settings screen can change it).
@@ -124,6 +134,110 @@ impl Backend for StoreBackend {
             |seq| self.crop_file(id, seq),
             can_undo,
         ))
+    }
+
+    fn teams(&self) -> TeamsData {
+        let store = self.store.borrow();
+        let now = Timestamp::now();
+        let summaries = store.list().unwrap_or_default();
+        let links = store.battle_teams().unwrap_or_default();
+        let events: Vec<Vec<duelnote_battle::event::Event>> = summaries
+            .iter()
+            .map(|b| store.events(b.id).unwrap_or_default())
+            .collect();
+        let played: Vec<Played> = summaries
+            .iter()
+            .zip(&events)
+            .filter_map(|(summary, events)| {
+                let link = *links.iter().find(|l| l.battle_id == summary.id)?;
+                Some(Played {
+                    summary,
+                    events,
+                    link,
+                })
+            })
+            .collect();
+        teams_data(
+            &store.teams().unwrap_or_default(),
+            &played,
+            now,
+            &TimeZone::system(),
+        )
+    }
+
+    fn team_action(&self, action: TeamAction) -> Result<TeamsData, String> {
+        {
+            let mut store = self.store.borrow_mut();
+            let fail = |e: duelnote_battle::storage::StoreError| e.to_string();
+            match action {
+                TeamAction::Create {
+                    name,
+                    doubles,
+                    paste,
+                } => {
+                    let team = parse_team(&paste).map_err(|e| e.to_string())?;
+                    let name = if name.trim().is_empty() {
+                        default_name(&team)
+                    } else {
+                        name.trim().to_string()
+                    };
+                    store
+                        .save_team(&name, doubles, &write_team(&team), now_ms())
+                        .map_err(fail)?;
+                }
+                TeamAction::Update {
+                    id,
+                    name,
+                    doubles,
+                    paste,
+                } => {
+                    let team = parse_team(&paste).map_err(|e| e.to_string())?;
+                    let name = if name.trim().is_empty() {
+                        default_name(&team)
+                    } else {
+                        name.trim().to_string()
+                    };
+                    store
+                        .update_team(id, &name, doubles, &write_team(&team))
+                        .map_err(fail)?;
+                }
+                TeamAction::Favourite { id, on } => {
+                    store.set_favourite(id, on).map_err(fail)?;
+                }
+                TeamAction::Duplicate(id) => {
+                    let t = store.team(id).map_err(fail)?.ok_or("That team is gone")?;
+                    store
+                        .save_team(&format!("{} copy", t.name), t.doubles, &t.paste, now_ms())
+                        .map_err(fail)?;
+                }
+                TeamAction::Delete(id) => {
+                    store.delete_team(id).map_err(fail)?;
+                }
+                TeamAction::SaveUnsaved(battle) => {
+                    let events = store.events(battle).map_err(fail)?;
+                    let state = BattleState::from_events(&events);
+                    let team = draft(&state.own);
+                    if team.is_empty() {
+                        return Err("Nothing of your team was seen in that battle".into());
+                    }
+                    let doubles = state.format == Some(Format::Doubles);
+                    let id = store
+                        .save_team(&default_name(&team), doubles, &write_team(&team), now_ms())
+                        .map_err(fail)?;
+                    store.set_battle_team(battle, Some(id)).map_err(fail)?;
+                }
+                TeamAction::Dismiss(battle) => {
+                    store.dismiss_battle_team(battle).map_err(fail)?;
+                }
+            }
+        }
+        Ok(self.teams())
+    }
+
+    fn check_paste(&self, paste: &str) -> PasteCheck {
+        parse_team(paste)
+            .map(|team| members(&team))
+            .map_err(|e| e.to_string())
     }
 
     fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData> {

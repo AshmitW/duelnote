@@ -3,7 +3,7 @@
 //! Runs on its own thread; the window only sees `LiveUpdate`s.
 
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
     thread,
@@ -12,7 +12,8 @@ use std::{
 
 use duelnote_battle::{
     event::Event,
-    storage::Store,
+    state::BattleState,
+    storage::{Store, StoredTeam},
     team::{TeamMember, parse_team},
 };
 use duelnote_calc::Calculator;
@@ -26,7 +27,10 @@ use duelnote_ui::model::{LivePanel, LiveUpdate};
 use duelnote_vision::Image;
 use jiff::Timestamp;
 
-use crate::bridge::{live_data, live_panel};
+use crate::{
+    bridge::{live_data, live_panel},
+    teams::best_team,
+};
 
 /// How long to wait before trying the phone again.
 const RETRY: Duration = Duration::from_secs(5);
@@ -37,7 +41,6 @@ pub struct Paths {
     pub models: Option<PathBuf>,
     pub icons: Option<PathBuf>,
     pub packs: PathBuf,
-    pub team: Option<PathBuf>,
 }
 
 impl Paths {
@@ -61,18 +64,14 @@ impl Paths {
             models,
             icons,
             packs: data.clone().unwrap_or_else(env::temp_dir).join("packs"),
-            // The Teams page will keep teams in the store; until then a paste
-            // in a file can be named here.
-            team: env::var_os("DUELNOTE_TEAM").map(PathBuf::from),
         }
     }
 }
 
-/// The calculator, sets and team, when all are there.
+/// The calculator and sets, when both are there.
 struct Calc {
     calc: Calculator,
     book: SetBook,
-    team: Vec<TeamMember>,
 }
 
 /// The pack source: the official one, or a local one for development
@@ -98,11 +97,22 @@ fn load_book(paths: &Paths, tell: &dyn Fn(bool, String)) -> Option<(Packs, SetBo
     Some((packs, book))
 }
 
-fn load_calc(packs: &Packs, book: SetBook, paths: &Paths) -> Option<Calc> {
-    let team = parse_team(&fs::read_to_string(paths.team.as_ref()?).ok()?).ok()?;
+fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
     let bundle = packs.first(Kind::Calc).and_then(|s| packs.read(s))?;
     let calc = Calculator::start(bundle).ok()?;
-    Some(Calc { calc, book, team })
+    Some(Calc { calc, book })
+}
+
+/// Your saved teams, read again at the start of each battle.
+fn saved_teams(store: Option<&Store>) -> Vec<StoredTeam> {
+    store.and_then(|s| s.teams().ok()).unwrap_or_default()
+}
+
+/// The saved team this battle is being played with, once enough is seen.
+fn playing(teams: &[StoredTeam], state: &BattleState) -> Option<(i64, Vec<TeamMember>)> {
+    let id = best_team(teams, state)?;
+    let team = teams.iter().find(|t| t.id == id)?;
+    Some((id, parse_team(&team.paste).ok()?))
 }
 
 /// Starts watching. Updates arrive on the returned channel until the window
@@ -153,7 +163,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
     let calc = packs
         .as_ref()
         .zip(book.clone())
-        .and_then(|(p, b)| load_calc(p, b, &paths));
+        .and_then(|(p, b)| load_calc(p, b));
+    let mut teams = saved_teams(store.as_ref());
     let Some(server) = ServerFile::system() else {
         tell(false, "scrcpy isn't installed".into());
         return;
@@ -220,6 +231,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
                     Output::Event(e) => {
                         if events.is_empty() {
                             started_at = now_ms();
+                            teams = saved_teams(store.as_ref());
                         }
                         events.push(e);
                         changed = true;
@@ -233,9 +245,16 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
                             None,
                             book.as_ref(),
                         ))));
+                        let team = playing(&teams, &BattleState::from_events(&done)).map(|t| t.0);
                         if let Some(store) = store.as_mut() {
                             match save(store, started_at, "phone", &done, &crops) {
                                 Ok(id) => {
+                                    if let Err(e) = store.set_battle_team(id, team) {
+                                        tell(
+                                            false,
+                                            format!("Couldn't link the battle to its team: {e}"),
+                                        );
+                                    }
                                     eprintln!("watch: saved battle {id}");
                                     let _ = tx.send(LiveUpdate::Saved(id));
                                 }
@@ -249,7 +268,11 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
                 }
             }
             if changed {
-                let panel = calc.as_ref().and_then(|c| panel_for(c, &pipeline));
+                let team = playing(&teams, pipeline.state());
+                let panel = calc
+                    .as_ref()
+                    .zip(team.as_ref())
+                    .and_then(|(c, (_, t))| panel_for(c, t, &pipeline));
                 let data = live_data(&events, panel, book.as_ref());
                 if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
                     return;
@@ -263,7 +286,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>) {
     }
 }
 
-fn panel_for(c: &Calc, pipeline: &Pipeline) -> Option<LivePanel> {
-    let p = panel(pipeline.state(), &c.team, &c.book, &c.calc, 0).ok()?;
+fn panel_for(c: &Calc, team: &[TeamMember], pipeline: &Pipeline) -> Option<LivePanel> {
+    let p = panel(pipeline.state(), team, &c.book, &c.calc, 0).ok()?;
     (!p.options.is_empty() || !p.threats.is_empty()).then(|| live_panel(&p))
 }

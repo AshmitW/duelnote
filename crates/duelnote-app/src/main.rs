@@ -3,6 +3,7 @@
 mod backend;
 mod bridge;
 mod live;
+mod teams;
 
 use std::rc::Rc;
 

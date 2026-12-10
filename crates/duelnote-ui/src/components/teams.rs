@@ -1,0 +1,455 @@
+//! Team cards, the unsaved-team banner and the team detail panel.
+
+use std::rc::Rc;
+
+use gpui_kit::{prelude::FluentBuilder, *};
+
+use super::primitives::{Button, TextStyleExt};
+use crate::{
+    model::MemberData,
+    theme::{color, radius, space, text},
+};
+
+type Click = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Two letters for a species without a picture: "Garchomp" -> "Ga".
+fn initials(name: &str) -> String {
+    name.chars().take(2).collect()
+}
+
+/// A round member chip: the species' initials, or "?" for one not seen yet.
+#[derive(IntoElement)]
+pub struct MemberChip {
+    name: Option<SharedString>,
+    size: Pixels,
+}
+
+impl MemberChip {
+    pub fn new(name: Option<impl Into<SharedString>>) -> Self {
+        Self {
+            name: name.map(Into::into),
+            size: px(30.),
+        }
+    }
+}
+
+impl RenderOnce for MemberChip {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let chip = div()
+            .size(self.size)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(radius::PILL);
+        match self.name {
+            Some(name) => chip
+                .bg(color::YOU_TINT)
+                .type_style(text::PILL, text::STRONG, color::YOU)
+                .child(initials(&name)),
+            None => chip
+                .border_1()
+                .border_color(color::VEIL_2)
+                .type_style(text::PILL, text::STRONG, color::MUTE)
+                .child("?"),
+        }
+    }
+}
+
+fn star(on: bool) -> Div {
+    div()
+        .type_style(
+            text::NAME_COMPACT,
+            text::REGULAR,
+            if on { color::HP_WARN } else { color::MUTE },
+        )
+        .child(if on { "★" } else { "☆" })
+}
+
+/// One team in a list: name, star or Save, members, format, record and when.
+#[derive(IntoElement)]
+pub struct TeamCard {
+    id: ElementId,
+    name: SharedString,
+    members: Vec<Option<String>>,
+    meta: Vec<SharedString>,
+    record: Option<(u32, u32)>,
+    favourite: bool,
+    saved: bool,
+    selected: bool,
+    on_click: Option<Click>,
+    on_star: Option<Click>,
+    on_save: Option<Click>,
+}
+
+impl TeamCard {
+    pub fn new(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            members: Vec::new(),
+            meta: Vec::new(),
+            record: None,
+            favourite: false,
+            saved: true,
+            selected: false,
+            on_click: None,
+            on_star: None,
+            on_save: None,
+        }
+    }
+
+    pub fn members(mut self, members: Vec<Option<String>>) -> Self {
+        self.members = members;
+        self
+    }
+
+    /// Format, then when it was used.
+    pub fn meta(mut self, format: &str, record: Option<(u32, u32)>, when: &str) -> Self {
+        self.meta = vec![format.to_string().into(), when.to_string().into()];
+        self.record = record;
+        self
+    }
+
+    pub fn favourite(mut self, on: bool) -> Self {
+        self.favourite = on;
+        self
+    }
+
+    /// Not saved: a Save button takes the star's place.
+    pub fn unsaved(mut self) -> Self {
+        self.saved = false;
+        self
+    }
+
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    pub fn on_click(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_star(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_star = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_save(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_save = Some(Rc::new(f));
+        self
+    }
+}
+
+impl RenderOnce for TeamCard {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
+        let corner = if self.saved {
+            let on_star = self.on_star.clone();
+            div()
+                .id(("star", id_hash(&id)))
+                .cursor_pointer()
+                .child(star(self.favourite))
+                .when_some(on_star, |el, f| {
+                    el.on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        f(window, cx)
+                    })
+                })
+                .into_any_element()
+        } else {
+            let on_save = self.on_save.clone();
+            Button::new(("save", id_hash(&id)), "Save")
+                .primary()
+                .compact()
+                .when_some(on_save, |b, f| {
+                    b.on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        f(window, cx)
+                    })
+                })
+                .into_any_element()
+        };
+        let mut meta =
+            div()
+                .flex()
+                .gap(space::S5)
+                .type_style(text::CAPTION, text::REGULAR, color::SOFT);
+        if let Some(format) = self.meta.first() {
+            meta = meta.child(format.clone());
+        }
+        if let Some((w, l)) = self.record.filter(|(w, l)| w + l > 0) {
+            meta = meta.child(
+                div()
+                    .flex()
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::STRONG, color::TEXT)
+                            .child(w.to_string()),
+                    )
+                    .child(format!("–{l}")),
+            );
+        }
+        if let Some(when) = self.meta.get(1) {
+            meta = meta.child(when.clone());
+        }
+        let on_click = self.on_click.clone();
+        div()
+            .id(self.id)
+            .flex()
+            .flex_col()
+            .gap(space::S3)
+            .px(space::S8)
+            .py(space::S6)
+            .rounded(radius::OPTION)
+            .bg(if self.selected {
+                color::VEIL_2
+            } else {
+                color::VEIL
+            })
+            .when(self.selected, |el| el.border_1().border_color(color::YOU))
+            .cursor_pointer()
+            .when_some(on_click, |el, f| {
+                el.on_click(move |_, window, cx| f(window, cx))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .type_style(text::TITLE, text::STRONG, color::TEXT)
+                            .child(self.name),
+                    )
+                    .child(corner),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(space::S2)
+                    .children(self.members.into_iter().map(MemberChip::new)),
+            )
+            .child(meta)
+    }
+}
+
+fn id_hash(id: &ElementId) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{id:?}").hash(&mut h);
+    h.finish()
+}
+
+/// The offer to save a team played without a saved one.
+#[derive(IntoElement)]
+pub struct UnsavedTeamBanner {
+    text: SharedString,
+    members: Vec<Option<String>>,
+    on_save: Option<Click>,
+    on_dismiss: Option<Click>,
+}
+
+impl UnsavedTeamBanner {
+    pub fn new(text: impl Into<SharedString>, members: Vec<Option<String>>) -> Self {
+        Self {
+            text: text.into(),
+            members,
+            on_save: None,
+            on_dismiss: None,
+        }
+    }
+
+    pub fn on_save(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_save = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_dismiss(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_dismiss = Some(Rc::new(f));
+        self
+    }
+}
+
+impl RenderOnce for UnsavedTeamBanner {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let save = self.on_save.clone();
+        let dismiss = self.on_dismiss.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(space::S9)
+            .px(space::S8)
+            .py(space::S6)
+            .rounded(radius::OPTION)
+            .bg(color::CHECK_WASH)
+            .border_1()
+            .border_color(color::CHECK_EDGE)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(space::S2)
+                    .child(
+                        div()
+                            .type_style(text::LABEL, text::STRONG, color::TEXT)
+                            .child("You played a team that isn't saved"),
+                    )
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                            .child(self.text),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(space::S2)
+                            .children(self.members.into_iter().map(MemberChip::new)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(space::S3)
+                    .child(
+                        Button::new("banner-dismiss", "Dismiss")
+                            .compact()
+                            .when_some(dismiss, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
+                    )
+                    .child(
+                        Button::new("banner-save", "Save as a team")
+                            .primary()
+                            .compact()
+                            .when_some(save, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
+                    ),
+            )
+    }
+}
+
+/// The selected team on the right: its sets, record and actions.
+#[derive(IntoElement)]
+pub struct TeamDetail {
+    name: SharedString,
+    favourite: Option<bool>,
+    about: SharedString,
+    sets: Vec<MemberData>,
+    record: Option<(u32, u32)>,
+    actions: Vec<AnyElement>,
+}
+
+impl TeamDetail {
+    pub fn new(name: impl Into<SharedString>, about: impl Into<SharedString>) -> Self {
+        Self {
+            name: name.into(),
+            favourite: None,
+            about: about.into(),
+            sets: Vec::new(),
+            record: None,
+            actions: Vec::new(),
+        }
+    }
+
+    /// Saved teams show their star.
+    pub fn favourite(mut self, on: bool) -> Self {
+        self.favourite = Some(on);
+        self
+    }
+
+    pub fn sets(mut self, sets: Vec<MemberData>) -> Self {
+        self.sets = sets;
+        self
+    }
+
+    pub fn record(mut self, wins: u32, losses: u32) -> Self {
+        self.record = Some((wins, losses));
+        self
+    }
+
+    /// Buttons along the bottom.
+    pub fn action(mut self, button: impl IntoElement) -> Self {
+        self.actions.push(button.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for TeamDetail {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(space::S6)
+            .p(space::S9)
+            .rounded(radius::SIDE_CARD)
+            .bg(color::VEIL)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .type_style(px(22.), text::STRONG, color::TEXT)
+                            .child(self.name),
+                    )
+                    .when_some(self.favourite, |el, on| el.child(star(on))),
+            )
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child(self.about),
+            )
+            .children(self.sets.into_iter().map(|m| {
+                let name = m.title.split(" @ ").next().unwrap_or("").to_string();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space::S5)
+                    .child(MemberChip::new(Some(name)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .type_style(text::SECONDARY, text::STRONG, color::TEXT)
+                                    .child(m.title),
+                            )
+                            .child(
+                                div()
+                                    .type_style(text::PILL, text::REGULAR, color::SOFT)
+                                    .truncate()
+                                    .child(m.line),
+                            ),
+                    )
+            }))
+            .when_some(self.record.filter(|(w, l)| w + l > 0), |el, (w, l)| {
+                el.child(
+                    div()
+                        .flex()
+                        .gap(space::S2)
+                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                        .child("Record")
+                        .child(
+                            div()
+                                .type_style(text::CAPTION, text::STRONG, color::TEXT)
+                                .child(format!("{w}–{l}")),
+                        ),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(space::S3)
+                    .children(self.actions),
+            )
+    }
+}

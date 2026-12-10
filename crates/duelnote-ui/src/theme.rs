@@ -47,6 +47,8 @@ pub mod color {
     pub const HP_LOW: Rgba = hex(0xf06d5b);
 
     pub const YOU_GLOW: Rgba = with_alpha(YOU, 0.22);
+    /// Member chips on team cards.
+    pub const YOU_TINT: Rgba = with_alpha(YOU, 0.16);
     pub const THEM_GLOW: Rgba = with_alpha(THEM, 0.20);
     pub const KO_GLOW: Rgba = with_alpha(KO, 0.22);
     pub const KO_WASH: Rgba = with_alpha(KO, 0.12);

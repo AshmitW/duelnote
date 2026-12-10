@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -153,6 +153,25 @@ impl Store {
                     read TEXT PRIMARY KEY,
                     fixed TEXT NOT NULL,
                     made_at INTEGER NOT NULL
+                );",
+            )?;
+        }
+        if version < 4 {
+            self.db.execute_batch(
+                "CREATE TABLE teams (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    doubles INTEGER NOT NULL,
+                    paste TEXT NOT NULL,
+                    favourite INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+                ALTER TABLE battles ADD COLUMN team_id INTEGER
+                    REFERENCES teams(id) ON DELETE SET NULL;
+                ALTER TABLE battles ADD COLUMN team_dismissed INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 );",
             )?;
         }
@@ -463,8 +482,178 @@ fn outcome_from(text: &str) -> Option<Outcome> {
     }
 }
 
+/// A team the user saved, as its Showdown paste.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredTeam {
+    pub id: i64,
+    pub name: String,
+    pub doubles: bool,
+    pub paste: String,
+    pub favourite: bool,
+    pub created_at: i64,
+}
+
+/// Which saved team a battle was played with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BattleTeam {
+    pub battle_id: i64,
+    pub team_id: Option<i64>,
+    /// The user dismissed the offer to save the team it was played with.
+    pub dismissed: bool,
+}
+
+impl Store {
+    pub fn save_team(
+        &mut self,
+        name: &str,
+        doubles: bool,
+        paste: &str,
+        created_at: i64,
+    ) -> Result<i64, StoreError> {
+        self.db.execute(
+            "INSERT INTO teams (name, doubles, paste, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![name, doubles, paste, created_at],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    /// Changes a team's name, paste or format. Returns false when there is no such team.
+    pub fn update_team(
+        &mut self,
+        id: i64,
+        name: &str,
+        doubles: bool,
+        paste: &str,
+    ) -> Result<bool, StoreError> {
+        let n = self.db.execute(
+            "UPDATE teams SET name = ?2, doubles = ?3, paste = ?4 WHERE id = ?1",
+            params![id, name, doubles, paste],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn set_favourite(&mut self, id: i64, favourite: bool) -> Result<bool, StoreError> {
+        let n = self.db.execute(
+            "UPDATE teams SET favourite = ?2 WHERE id = ?1",
+            params![id, favourite],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Deletes a team; its battles stay, no longer linked to it.
+    pub fn delete_team(&mut self, id: i64) -> Result<bool, StoreError> {
+        Ok(self.db.execute("DELETE FROM teams WHERE id = ?1", [id])? > 0)
+    }
+
+    pub fn teams(&self) -> Result<Vec<StoredTeam>, StoreError> {
+        let mut query = self.db.prepare(
+            "SELECT id, name, doubles, paste, favourite, created_at FROM teams ORDER BY id",
+        )?;
+        let rows = query.query_map([], |r| {
+            Ok(StoredTeam {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                doubles: r.get(2)?,
+                paste: r.get(3)?,
+                favourite: r.get(4)?,
+                created_at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn team(&self, id: i64) -> Result<Option<StoredTeam>, StoreError> {
+        Ok(self.teams()?.into_iter().find(|t| t.id == id))
+    }
+
+    /// Links a battle to the saved team it was played with, or unlinks it.
+    pub fn set_battle_team(
+        &mut self,
+        battle_id: i64,
+        team_id: Option<i64>,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE battles SET team_id = ?2 WHERE id = ?1",
+            params![battle_id, team_id],
+        )?;
+        Ok(())
+    }
+
+    /// Stops offering to save the team a battle was played with.
+    pub fn dismiss_battle_team(&mut self, battle_id: i64) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE battles SET team_dismissed = 1 WHERE id = ?1",
+            [battle_id],
+        )?;
+        Ok(())
+    }
+
+    /// Every battle's team link, by battle id.
+    pub fn battle_teams(&self) -> Result<Vec<BattleTeam>, StoreError> {
+        let mut query = self
+            .db
+            .prepare("SELECT id, team_id, team_dismissed FROM battles ORDER BY id")?;
+        let rows = query.query_map([], |r| {
+            Ok(BattleTeam {
+                battle_id: r.get(0)?,
+                team_id: r.get(1)?,
+                dismissed: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .db
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_setting(&mut self, key: &str, value: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn teams_are_saved_linked_and_deleted() {
+        let mut store = Store::in_memory().unwrap();
+        let team = store
+            .save_team("Rain", true, "Pelipper\n- Hurricane", 5)
+            .unwrap();
+        assert!(store.set_favourite(team, true).unwrap());
+        let battle = store.save(10, "test", &[]).unwrap();
+        store.set_battle_team(battle, Some(team)).unwrap();
+        let links = store.battle_teams().unwrap();
+        assert_eq!(links[0].team_id, Some(team));
+        assert!(store.team(team).unwrap().unwrap().favourite);
+
+        store.delete_team(team).unwrap();
+        assert!(store.teams().unwrap().is_empty());
+        let links = store.battle_teams().unwrap();
+        assert_eq!(links[0].team_id, None, "the battle stays, unlinked");
+        store.dismiss_battle_team(battle).unwrap();
+        assert!(store.battle_teams().unwrap()[0].dismissed);
+    }
+
+    #[test]
+    fn settings_are_kept() {
+        let mut store = Store::in_memory().unwrap();
+        assert_eq!(store.setting("crops").unwrap(), None);
+        store.set_setting("crops", "on").unwrap();
+        store.set_setting("crops", "off").unwrap();
+        assert_eq!(store.setting("crops").unwrap().as_deref(), Some("off"));
+    }
+
     use super::*;
     use crate::{
         event::{EventKind, Hp, Side},

@@ -85,6 +85,7 @@ pub enum Page {
     History,
     /// A stored battle, opened from History.
     Review,
+    Teams,
 }
 
 /// Switches the window to another page. Set once by the app's root.
@@ -101,7 +102,7 @@ fn go(page: Page, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Live | History, with the current page filled.
+/// Live | History | Teams, with the current page filled.
 fn page_pill(current: Page) -> Div {
     let mut row = div()
         .flex()
@@ -110,7 +111,11 @@ fn page_pill(current: Page) -> Div {
         .p(px(5.))
         .rounded(radius::PILL)
         .bg(color::VEIL_2);
-    for (page, label) in [(Page::Live, "Live"), (Page::History, "History")] {
+    for (page, label) in [
+        (Page::Live, "Live"),
+        (Page::History, "History"),
+        (Page::Teams, "Teams"),
+    ] {
         let on = page == current;
         row = row.child(
             div()

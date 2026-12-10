@@ -161,6 +161,18 @@ pub trait Backend {
     fn watch(&self) -> Option<std::sync::mpsc::Receiver<LiveUpdate>> {
         None
     }
+    fn teams(&self) -> TeamsData {
+        TeamsData::default()
+    }
+    /// Applies a change and returns the page as it now reads, or what went wrong.
+    fn team_action(&self, action: TeamAction) -> Result<TeamsData, String> {
+        let _ = action;
+        Err("Teams can't be changed here".into())
+    }
+    fn check_paste(&self, paste: &str) -> PasteCheck {
+        let _ = paste;
+        Err("Pastes can't be read here".into())
+    }
 }
 
 /// How a battler's health is known.
@@ -264,3 +276,83 @@ pub enum LiveUpdate {
     /// A finished battle was saved to history.
     Saved(i64),
 }
+
+/// A team on the Teams page: saved, or played but not saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TeamRef {
+    Saved(i64),
+    /// Played in this battle, not saved.
+    Unsaved(i64),
+}
+
+/// One member as the team detail lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MemberData {
+    /// "Pelipper @ Damp Rock".
+    pub title: String,
+    /// "Drizzle. Hurricane, Weather Ball, Tailwind, Protect".
+    pub line: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TeamCardData {
+    pub team: TeamRef,
+    pub name: String,
+    pub doubles: bool,
+    /// Species, by slot; `None` for one not seen yet.
+    pub members: Vec<Option<String>>,
+    pub favourite: bool,
+    pub wins: u32,
+    pub losses: u32,
+    /// "Used today", "Not played yet", "Today, against Rin".
+    pub when: String,
+    /// "Doubles. Saved 28 Nov, last used today."
+    pub about: String,
+    pub sets: Vec<MemberData>,
+    /// The team as a paste, for copying and editing.
+    pub paste: String,
+}
+
+/// The offer to save a team played without one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnsavedBanner {
+    pub battle: i64,
+    pub text: String,
+    pub members: Vec<Option<String>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TeamsData {
+    /// Favourites first, then by last used.
+    pub saved: Vec<TeamCardData>,
+    /// Teams played lately, saved or not, newest first.
+    pub recent: Vec<TeamCardData>,
+    pub banner: Option<UnsavedBanner>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TeamAction {
+    Create {
+        name: String,
+        doubles: bool,
+        paste: String,
+    },
+    Update {
+        id: i64,
+        name: String,
+        doubles: bool,
+        paste: String,
+    },
+    Favourite {
+        id: i64,
+        on: bool,
+    },
+    Duplicate(i64),
+    Delete(i64),
+    /// Saves the team played in a battle.
+    SaveUnsaved(i64),
+    Dismiss(i64),
+}
+
+/// What a paste reads as, before saving: one line per member, or what is wrong.
+pub type PasteCheck = Result<Vec<MemberData>, String>;

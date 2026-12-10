@@ -215,8 +215,39 @@ pub fn write_team(team: &[TeamMember]) -> String {
     out
 }
 
+/// How well a saved team fits the species seen on your side so far: the
+/// number seen that are in it, or `None` when any seen one is missing.
+pub fn fit(team: &[TeamMember], seen: &[String]) -> Option<usize> {
+    seen.iter()
+        .all(|s| team.iter().any(|m| crate::names::same_mon(s, &m.species)))
+        .then_some(seen.len())
+}
+
+/// A team made from what a battle showed of your side: species, the items
+/// and moves seen. Spreads are unknown, so they are left at zero.
+pub fn draft(side: &crate::state::SideState) -> Vec<TeamMember> {
+    side.team
+        .iter()
+        .filter(|m| m.seen)
+        .map(|m| TeamMember {
+            species: crate::names::display(&m.name),
+            item: m.item.clone(),
+            moves: m.moves.clone(),
+            ..TeamMember::default()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn teams_fit_what_was_seen() {
+        let team = parse_team("Garchomp\n- Earthquake\n\nPelipper\n- Hurricane").unwrap();
+        assert_eq!(fit(&team, &["Garchomp".into()]), Some(1));
+        assert_eq!(fit(&team, &[]), Some(0));
+        assert_eq!(fit(&team, &["Garchomp".into(), "Incineroar".into()]), None);
+    }
+
     use super::*;
 
     const PASTE: &str = "\
