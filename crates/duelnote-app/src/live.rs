@@ -642,17 +642,21 @@ fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan:
     let Ok(Some((Some(species), page))) = pipeline.scan_frame(image, &c.book.species()) else {
         return;
     };
-    let stats = match &page {
-        duelnote_battle::scan::Page::Stats(p) => Some(p.clone()),
-        _ => None,
-    };
+    let shown = page
+        .has_stats()
+        .then_some((page.nature.clone(), page.stats));
     let at = match scan.lock() {
         Ok(mut s) => s.add(&species, page),
         Err(_) => return,
     };
-    if let Some(p) = stats
+    // Stat points the screen didn't print are worked out from the stats.
+    let missing = scan
+        .lock()
+        .is_ok_and(|s| s.members.get(at).is_some_and(|m| m.sps.is_none()));
+    if missing
+        && let Some((nature, stats)) = shown
         && let Ok(sps) =
-            duelnote_infer::spread::stat_points(&species, p.nature.as_deref(), &p.stats, &c.calc)
+            duelnote_infer::spread::stat_points(&species, nature.as_deref(), &stats, &c.calc)
         && let Ok(mut s) = scan.lock()
         && let Some(m) = s.members.get_mut(at)
     {

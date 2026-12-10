@@ -55,7 +55,7 @@ On a phone, turn on **Do Not Disturb** before playing. Notifications cover the s
 - **Live:** the battle as it happens: both sides, the log between them, your options with damage ranges, and what to watch for.
 - **History:** every battle, with filters, a Showdown log, a summary or an HTML replay to save.
 - **Review:** step through a battle turn by turn, with the calc at each step and a quick way to fix any reading Duelnote wasn't sure of.
-- **Teams:** your saved teams, favourites first, and the teams you played lately. Add one by pasting it, or by showing each member's Stats and Moves & More screens in the game.
+- **Teams:** your saved teams, favourites first, and the teams you played lately. Add one by pasting it, or by going through your team's summaries in the game (Box, then Check Summary).
 - **Stats:** your record by team, by lead and against the battlers you meet most, with filters for format, Casual or Ranked, and regulation.
 
 At team preview Duelnote also shows who outspeeds whom, which of theirs threaten your team, what to bring, and what happened last time against the same trainer. After a battle, review points out turns where another move would have done better, and History can replay past turns as practice.

@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use duelnote_battle::scan::{Line, Page, read_page};
+use duelnote_battle::scan::{Line, Summary, read_summary};
 use duelnote_battle::{
     event::{Event, Format, Side},
     fixes::WordFixes,
@@ -351,16 +351,10 @@ impl Pipeline {
             .collect()
     }
 
-    /// Reads a team member's summary page: which page it is, and the member
-    /// it's for. `species` are the names to look for; when several show (the
-    /// member list), the one on the brightest, greenest box is the one chosen.
-    pub fn scan_frame(
-        &mut self,
-        image: &Image,
-        species: &[String],
-    ) -> Result<Option<(Option<String>, Page)>, String> {
+    /// Every line of text on the frame.
+    pub fn scan_lines(&mut self, image: &Image) -> Result<Vec<Line>, String> {
         let read = self.reader.read_all(image).map_err(|e| e.to_string())?;
-        let lines: Vec<Line> = read
+        Ok(read
             .iter()
             .map(|(r, reading)| Line {
                 x: r.x,
@@ -369,8 +363,19 @@ impl Pipeline {
                 height: r.height,
                 text: reading.text.clone(),
             })
-            .collect();
-        let Some(page) = read_page(&lines) else {
+            .collect())
+    }
+
+    /// Reads a team member's summary screen, and the member
+    /// it's for. `species` are the names to look for; when several show (the
+    /// member list), the one on the brightest, greenest box is the one chosen.
+    pub fn scan_frame(
+        &mut self,
+        image: &Image,
+        species: &[String],
+    ) -> Result<Option<(Option<String>, Summary)>, String> {
+        let lines = self.scan_lines(image)?;
+        let Some(page) = read_summary(&lines) else {
             return Ok(None);
         };
         let named: Vec<(&Line, &String)> = lines

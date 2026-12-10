@@ -43,28 +43,31 @@ const STAT_LABELS: [&[&str]; 6] = [
     &["Speed", "Spe"],
 ];
 
-/// What one summary page showed.
+/// What a summary screen showed. The game's own summary shows stats and
+/// moves together; the in-battle one shows one half at a time.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct MovesPage {
+pub struct Summary {
     pub moves: Vec<String>,
     pub ability: Option<String>,
     pub item: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct StatsPage {
     pub nature: Option<String>,
     /// Each stat as shown, HP to Speed.
     pub stats: [Option<u16>; 6],
+    /// Stat points, when the screen prints them.
+    pub sps: [Option<u16>; 6],
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Page {
-    Moves(MovesPage),
-    Stats(StatsPage),
+impl Summary {
+    pub fn has_stats(&self) -> bool {
+        self.stats.iter().filter(|s| s.is_some()).count() >= 4
+    }
+
+    pub fn has_moves(&self) -> bool {
+        !self.moves.is_empty()
+    }
 }
 
-/// "7 /8", "15/16": a move's PP.
+/// "7 /8", "15/16": a move's PP, as the in-battle screen writes it.
 fn is_pp(text: &str) -> bool {
     let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let Some((a, b)) = t.split_once('/') else {
@@ -76,15 +79,33 @@ fn is_pp(text: &str) -> bool {
         && b.chars().all(|c| c.is_ascii_digit())
 }
 
-/// The text beside a label on the same row, to its right.
-fn value_of(lines: &[Line], label: &str) -> Option<String> {
-    let key = normalize(label);
-    let at = lines.iter().find(|l| normalize(&l.text) == key)?;
+fn is_number(text: &str) -> bool {
+    let t = text.trim();
+    !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The line for a label, ignoring icons read as stray characters.
+fn label<'a>(lines: &'a [Line], names: &[&str]) -> Option<&'a Line> {
     lines
         .iter()
+        .find(|l| names.iter().any(|n| normalize(&l.text) == normalize(n)))
+}
+
+/// The value for a label: beside it on the right, or else just under it.
+fn value_of(lines: &[Line], name: &str) -> Option<String> {
+    let at = label(lines, &[name])?;
+    let beside = lines
+        .iter()
         .filter(|l| l.x > at.x && l.beside(at))
-        .min_by_key(|l| l.x)
-        .map(|l| l.text.trim().to_string())
+        .min_by_key(|l| l.x);
+    let under = || {
+        lines
+            .iter()
+            .filter(|l| l.y > at.y && l.y < at.y + at.height * 3)
+            .filter(|l| l.x < at.x + at.width && l.x + l.width > at.x)
+            .min_by_key(|l| l.y)
+    };
+    beside.or_else(under).map(|l| l.text.trim().to_string())
 }
 
 fn first_number(text: &str) -> Option<u16> {
@@ -96,13 +117,60 @@ fn first_number(text: &str) -> Option<u16> {
     digits.parse().ok()
 }
 
-/// What a summary page shows, if it's one of the two.
-pub fn read_page(lines: &[Line]) -> Option<Page> {
-    let has = |label: &str| lines.iter().any(|l| normalize(&l.text) == normalize(label));
-    let pp: Vec<&Line> = lines.iter().filter(|l| is_pp(&l.text)).collect();
-    if !pp.is_empty() || has("Held Item") {
-        let moves = pp
+/// What a summary screen shows, if it is one.
+pub fn read_summary(lines: &[Line]) -> Option<Summary> {
+    let mut out = Summary {
+        ability: value_of(lines, "Ability"),
+        item: value_of(lines, "Held Item"),
+        ..Summary::default()
+    };
+    // Stats: the shown value, then the stat points, to the label's right.
+    for (i, names) in STAT_LABELS.iter().enumerate() {
+        let Some(at) = label(lines, names) else {
+            continue;
+        };
+        let mut row: Vec<&Line> = lines
             .iter()
+            .filter(|l| l.x > at.x && l.beside(at) && first_number(&l.text).is_some())
+            .collect();
+        row.sort_by_key(|l| l.x);
+        out.stats[i] = row.first().and_then(|l| first_number(&l.text));
+        out.sps[i] = row
+            .get(1)
+            .and_then(|l| first_number(&l.text))
+            .filter(|v| *v <= 32);
+    }
+    out.nature = value_of(lines, "Stat Alignment")
+        .and_then(|v| {
+            NATURES
+                .iter()
+                .find(|n| normalize(&v) == normalize(n))
+                .map(|n| n.to_string())
+        })
+        .or_else(|| {
+            lines.iter().find_map(|l| {
+                NATURES
+                    .iter()
+                    .find(|n| normalize(&l.text).contains(&normalize(n)))
+                    .map(|n| n.to_string())
+            })
+        });
+    // Moves: under a "Moves" heading and above "Ability", in its column.
+    if let Some(head) = label(lines, &["Moves"]) {
+        let bottom = label(lines, &["Ability"]).map_or(u32::MAX, |a| a.y);
+        let mut moves: Vec<&Line> = lines
+            .iter()
+            .filter(|l| l.y > head.y + head.height / 2 && l.y < bottom)
+            .filter(|l| l.x + 200 > head.x && l.x < head.x + head.width + 200)
+            .filter(|l| !is_number(&l.text) && !is_pp(&l.text))
+            .collect();
+        moves.sort_by_key(|l| l.y);
+        out.moves = moves.iter().map(|l| l.text.trim().to_string()).collect();
+    } else {
+        // In battle: each move sits on a row with its PP.
+        out.moves = lines
+            .iter()
+            .filter(|l| is_pp(&l.text))
             .filter_map(|p| {
                 lines
                     .iter()
@@ -111,105 +179,109 @@ pub fn read_page(lines: &[Line]) -> Option<Page> {
                     .map(|l| l.text.trim().to_string())
             })
             .collect();
-        return Some(Page::Moves(MovesPage {
-            moves,
-            ability: value_of(lines, "Ability"),
-            item: value_of(lines, "Held Item"),
-        }));
     }
-    let mut stats = [None; 6];
-    for (i, labels) in STAT_LABELS.iter().enumerate() {
-        let label = lines
-            .iter()
-            .find(|l| labels.iter().any(|n| normalize(&l.text) == normalize(n)));
-        if let Some(at) = label {
-            stats[i] = lines
-                .iter()
-                .filter(|l| l.x > at.x && l.beside(at))
-                .min_by_key(|l| l.x)
-                .and_then(|l| first_number(&l.text));
-        }
-    }
-    let nature = lines.iter().find_map(|l| {
-        NATURES
-            .iter()
-            .find(|n| normalize(&l.text).contains(&normalize(n)))
-            .map(|n| n.to_string())
-    });
-    (stats.iter().filter(|s| s.is_some()).count() >= 4)
-        .then_some(Page::Stats(StatsPage { nature, stats }))
+    out.moves.truncate(4);
+    (out.has_stats() || out.has_moves()).then_some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn line(x: u32, y: u32, text: &str) -> Line {
+    fn line(x: u32, y: u32, w: u32, text: &str) -> Line {
         Line {
             x,
             y,
-            width: 200,
-            height: 40,
+            width: w,
+            height: 50,
             text: text.into(),
         }
     }
 
-    #[test]
-    fn reads_the_moves_page() {
-        let lines = [
-            line(1200, 100, "Moves & More"),
-            line(1700, 100, "Stats"),
-            line(1250, 360, "Double Shock"),
-            line(1850, 362, "7 /8"),
-            line(1250, 500, "Ice Punch"),
-            line(1850, 498, "15/16"),
-            line(1250, 900, "Ability"),
-            line(1700, 902, "Iron Fist"),
-            line(1250, 1020, "Held Item"),
-            line(1700, 1018, "Life Orb"),
-        ];
-        let Some(Page::Moves(p)) = read_page(&lines) else {
-            panic!("not read as a moves page");
-        };
-        assert_eq!(p.moves, ["Double Shock", "Ice Punch"]);
-        assert_eq!(p.ability.as_deref(), Some("Iron Fist"));
-        assert_eq!(p.item.as_deref(), Some("Life Orb"));
+    /// Lines as read off the game's summary screen (positions from a real
+    /// 2992x1224 frame).
+    fn summary_screen() -> Vec<Line> {
+        vec![
+            line(722, 22, 255, "Additional Settings"),
+            line(2160, 155, 99, "Moves"),
+            line(493, 239, 236, "Permanently Recruited"),
+            line(2442, 240, 37, "8"),
+            line(2025, 241, 227, "Double Shock"),
+            line(2428, 364, 62, "16"),
+            line(2021, 365, 164, "Ice Punch"),
+            line(817, 398, 93, "147"),
+            line(535, 401, 55, "HP"),
+            line(1095, 404, 26, "2"),
+            line(486, 451, 151, "*Attack"),
+            line(817, 454, 66, "167"),
+            line(1085, 455, 46, "32"),
+            line(2027, 493, 231, "Close Combat"),
+            line(2442, 494, 37, "8"),
+            line(482, 504, 176, "* Defense"),
+            line(831, 507, 54, "90"),
+            line(1096, 513, 26, "0"),
+            line(487, 561, 158, "© Sp. Atk"),
+            line(832, 564, 48, "81"),
+            line(1096, 566, 23, "0"),
+            line(484, 612, 166, "Sp. Def"),
+            line(833, 615, 52, "80"),
+            line(2431, 616, 59, "12"),
+            line(2023, 617, 158, "Fake Out"),
+            line(1096, 622, 23, "0"),
+            line(487, 670, 149, "Speed"),
+            line(771, 670, 114, "172"),
+            line(1082, 672, 51, "32"),
+            line(1063, 719, 76, "Jolly"),
+            line(535, 725, 202, "Stat Alignment"),
+            line(2161, 735, 98, "Ability"),
+            line(2146, 815, 141, "Iron Fist"),
+            line(1426, 982, 139, "Pawmot"),
+            line(869, 1047, 139, "Pawmot"),
+        ]
     }
 
     #[test]
-    fn reads_the_stats_page() {
-        let lines = [
-            line(1200, 100, "Moves & More"),
-            line(1700, 100, "Stats"),
-            line(1250, 300, "HP"),
-            line(1700, 300, "147"),
-            line(1250, 380, "Attack"),
-            line(1700, 380, "137"),
-            line(1250, 460, "Defense"),
-            line(1700, 460, "70"),
-            line(1250, 540, "Sp. Atk"),
-            line(1700, 540, "56"),
-            line(1250, 620, "Sp. Def"),
-            line(1700, 620, "60"),
-            line(1250, 700, "Speed"),
-            line(1700, 700, "172"),
-            line(1250, 800, "Jolly Nature"),
-        ];
-        let Some(Page::Stats(p)) = read_page(&lines) else {
-            panic!("not read as a stats page");
-        };
+    fn reads_the_summary_screen() {
+        let s = read_summary(&summary_screen()).unwrap();
         assert_eq!(
-            p.stats,
+            s.moves,
+            ["Double Shock", "Ice Punch", "Close Combat", "Fake Out"]
+        );
+        assert_eq!(s.ability.as_deref(), Some("Iron Fist"));
+        assert_eq!(s.nature.as_deref(), Some("Jolly"));
+        assert_eq!(
+            s.stats,
             [
                 Some(147),
-                Some(137),
-                Some(70),
-                Some(56),
-                Some(60),
+                Some(167),
+                Some(90),
+                Some(81),
+                Some(80),
                 Some(172)
             ]
         );
-        assert_eq!(p.nature.as_deref(), Some("Jolly"));
-        assert!(read_page(&[line(0, 0, "Battle Info")]).is_none());
+        assert_eq!(
+            s.sps,
+            [Some(2), Some(32), Some(0), Some(0), Some(0), Some(32)]
+        );
+    }
+
+    #[test]
+    fn reads_the_in_battle_moves_tab() {
+        let lines = [
+            line(1250, 360, 200, "Double Shock"),
+            line(1850, 362, 80, "7 /8"),
+            line(1250, 500, 200, "Ice Punch"),
+            line(1850, 498, 80, "15/16"),
+            line(1250, 900, 200, "Ability"),
+            line(1700, 902, 200, "Iron Fist"),
+            line(1250, 1020, 200, "Held Item"),
+            line(1700, 1018, 200, "Life Orb"),
+        ];
+        let s = read_summary(&lines).unwrap();
+        assert_eq!(s.moves, ["Double Shock", "Ice Punch"]);
+        assert_eq!(s.ability.as_deref(), Some("Iron Fist"));
+        assert_eq!(s.item.as_deref(), Some("Life Orb"));
+        assert!(read_summary(&[line(0, 0, 100, "Battle Info")]).is_none());
     }
 }

@@ -675,7 +675,7 @@ impl TeamsView {
             .child(
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                    .child("Open your team in the game and show each member's Stats, then its Moves & More. Duelnote reads them as you go."),
+                    .child("In the game, open Box, pick a member of your team and choose Check Summary. Then use the arrows to go through the rest. Duelnote reads each one as it shows. Held items aren't on that screen: add them in the paste before saving."),
             )
             .children(d.members.iter().map(|m| {
                 div()
