@@ -29,7 +29,7 @@ There are no packaged releases yet. Once there are, they will be:
 
 The builds are not code-signed, so the system warns you the first time:
 
-- **macOS (Gatekeeper):** right-click the app in Finder, choose **Open**, then **Open** again. Or run `xattr -dr com.apple.quarantine /Applications/Duelnote.app`.
+- **macOS (Gatekeeper):** open Duelnote once and close the warning. Then go to **System Settings → Privacy & Security**, scroll down to the message about Duelnote and click **Open Anyway**, then confirm. On macOS 14 and earlier you can instead right-click the app in Finder and choose **Open**. Or, in a terminal: `xattr -dr com.apple.quarantine /Applications/Duelnote.app`.
 - **Windows (SmartScreen):** on the "Windows protected your PC" screen, click **More info**, then **Run anyway**.
 
 ## First run
