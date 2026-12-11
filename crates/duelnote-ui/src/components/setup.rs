@@ -263,3 +263,97 @@ impl RenderOnce for AdbCard {
             )
     }
 }
+
+/// A side's card before anything is read: outlined and dim, saying what will
+/// fill it in, with slots for the rest of the team.
+pub fn waiting_card(role: &str, title: &str, line: &str, theirs: bool, slots: usize) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(space::S2)
+        .px(space::S10)
+        .py(space::S8)
+        .rounded(radius::SIDE_CARD)
+        .border_1()
+        .border_color(color::VEIL_2)
+        .when(theirs, |el| el.items_end())
+        .child(
+            div()
+                .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                .child(role.to_string()),
+        )
+        .child(
+            div()
+                .type_style(text::NAME_COMPACT, text::STRONG, color::MUTE)
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                .child(line.to_string()),
+        )
+        .child(
+            div()
+                .w_full()
+                .mt(space::S4)
+                .h(px(10.))
+                .rounded(radius::PILL)
+                .bg(color::TRACK),
+        )
+        .when(slots > 0, |el| {
+            el.child(
+                div()
+                    .mt(space::S4)
+                    .flex()
+                    .gap(space::S2)
+                    .children((0..slots).map(|i| {
+                        div()
+                            .px(space::S4)
+                            .py(px(3.))
+                            .rounded(radius::PILL)
+                            .border_1()
+                            .border_color(color::VEIL_2)
+                            .type_style(text::PILL, text::REGULAR, color::MUTE)
+                            .child(format!("Slot {}", i + 2))
+                    })),
+            )
+        })
+}
+
+/// One move slot: a move seen, or "Move n · Not seen yet".
+pub fn move_slot(n: usize, name: Option<&str>) -> Div {
+    let seen = name.is_some();
+    div()
+        .flex()
+        .flex_col()
+        .gap(space::S1)
+        .px(space::S8)
+        .py(space::S6)
+        .rounded(radius::OPTION)
+        .when(seen, |el| el.bg(color::VEIL))
+        .when(!seen, |el| el.border_1().border_color(color::VEIL_2))
+        .child(
+            div()
+                .type_style(
+                    text::BODY,
+                    text::STRONG,
+                    if seen { color::TEXT } else { color::MUTE },
+                )
+                .child(name.map_or(format!("Move {n}"), str::to_string)),
+        )
+        .child(
+            div()
+                .type_style(
+                    text::CAPTION,
+                    text::REGULAR,
+                    if seen { color::SOFT } else { color::MUTE },
+                )
+                .child(if seen {
+                    "Seen this battle"
+                } else {
+                    "Not seen yet"
+                }),
+        )
+}

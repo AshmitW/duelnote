@@ -86,6 +86,27 @@ impl LiveView {
         }
     }
 
+    /// A battle where nothing has been read yet, for screenshots.
+    pub fn demo_empty() -> Self {
+        Self {
+            data: Some(LiveData {
+                turn: 1,
+                ..demo_data()
+            })
+            .map(|mut d| {
+                d.you = SideData::default();
+                d.them = SideData::default();
+                d.log.clear();
+                d.field.clear();
+                d.panel = None;
+                d.panels.clear();
+                d.known = None;
+                d
+            }),
+            ..Self::new()
+        }
+    }
+
     /// The sample battle, for screenshots.
     pub fn demo() -> Self {
         Self {
@@ -625,6 +646,7 @@ fn demo_data() -> LiveData {
         panels: Vec::new(),
         chosen: 0,
         speed_cue: None,
+        your_moves: Vec::new(),
         result: None,
     }
 }
@@ -691,7 +713,13 @@ fn side_cards(
         let card = if doubles {
             card
         } else {
-            card.tags(tones).bench(bench_mates(&d.bench))
+            // Unseen members show as empty slots up to the team's size.
+            let size = if side == Side::You { 3 } else { 6 };
+            let mut mates = bench_mates(&d.bench);
+            while mates.len() + 1 < size {
+                mates.push(BenchMate::unseen());
+            }
+            card.tags(tones).bench(mates)
         };
         let picks = doubles && side == Side::You;
         let card = card.selected(picks && slot == data.chosen);
@@ -706,6 +734,40 @@ fn side_cards(
             })
             .child(card)
     });
+    if d.active.is_empty() {
+        let size = match (side, data.doubles) {
+            (Side::You, false) => 3,
+            (Side::You, true) => 4,
+            (Side::Them, _) => 6,
+        };
+        let cards = if data.doubles { 2 } else { 1 };
+        let (role, title, line) = match side {
+            Side::You => (
+                "You",
+                "Waiting for your first Pokémon",
+                "Fills in when it's sent out, or when you open its info in the game",
+            ),
+            Side::Them => (
+                "Opponent",
+                "Waiting for their first Pokémon",
+                "Their team shows at team preview",
+            ),
+        };
+        return div().flex().gap(space::S5).children((0..cards).map(|i| {
+            let role = match (data.doubles, i) {
+                (false, _) => role.to_string(),
+                (true, 0) => "Left".to_string(),
+                (true, _) => "Right".to_string(),
+            };
+            waiting_card(
+                &role,
+                title,
+                line,
+                side == Side::Them,
+                if data.doubles { 0 } else { size - 1 },
+            )
+        }));
+    }
     div().flex().gap(space::S5).children(cards)
 }
 
@@ -715,7 +777,22 @@ fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
         return live_options(epoch, row, data.doubles, panel);
     }
     if !demo {
-        return div();
+        let slots = (0..4).map(|i| move_slot(i + 1, data.your_moves.get(i).map(String::as_str)));
+        return div()
+            .flex()
+            .flex_col()
+            .gap(space::S6)
+            .child(
+                SectionLabel::new("Your options")
+                    .note("from your saved team, or as moves are seen"),
+            )
+            .child(div().grid().grid_cols(2).gap(space::S5).children(slots))
+            .when(data.your_moves.len() < 4, |el| {
+                el.child(NoticeCard::new(
+                    "Opening your Pokémon's info in the game helps",
+                    "Duelnote reads its moves, ability and stats from that screen.",
+                ))
+            });
     }
     let cards = [
         OptionCard::new(("opt-eq", epoch), "Earthquake")
@@ -933,6 +1010,17 @@ fn dial_block(data: &LiveData, demo: bool, saved: bool, review: Option<Div>) -> 
         .flex_none()
         .child(dial)
         .children(review)
+        .when(!demo && data.log.is_empty(), |el| {
+            el.child(
+                div()
+                    .px(space::S6)
+                    .py(space::S3)
+                    .rounded(radius::THREAT)
+                    .bg(color::VEIL)
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child("The log fills in as messages show"),
+            )
+        })
         .when(demo, |el| el.child(Clocks::new("4:12", "3:58")))
         .when(!data.field.is_empty(), |el| {
             el.child(

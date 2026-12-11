@@ -31,7 +31,7 @@ pub use primitives::{
     TagKind, TextStyleExt, TypeChip, icon, picture, progress_bar, veil_panel,
 };
 pub use settings::{SettingGroup, SettingRow, status_tag};
-pub use setup::{AdbCard, ChoiceCard, step_dots};
+pub use setup::{AdbCard, ChoiceCard, move_slot, step_dots, waiting_card};
 pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use speed::{SpeedMode, SpeedPanel};
 pub use spine::{Spine, SpineEvent, SpineItem};

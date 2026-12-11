@@ -108,7 +108,9 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     };
                     let view = cx.new(|cx| {
                         // DUELNOTE_DEMO=live shows the sample battle.
-                        let mut view = if demo == "live" {
+                        let mut view = if demo == "live:empty" {
+                            screens::live::LiveView::demo_empty()
+                        } else if demo == "live" {
                             screens::live::LiveView::demo()
                         } else {
                             screens::live::LiveView::new()

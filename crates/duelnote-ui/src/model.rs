@@ -329,6 +329,9 @@ pub struct LiveData {
     pub chosen: usize,
     /// While Tailwind or Trick Room changes who moves first, a line saying so.
     pub speed_cue: Option<String>,
+    /// Moves your battler (the one choosing) has used so far, for the move
+    /// slots shown before the calc has anything.
+    pub your_moves: Vec<String>,
     /// Set once the battle is over.
     pub result: Option<BattleResult>,
 }

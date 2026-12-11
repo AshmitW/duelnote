@@ -502,6 +502,15 @@ impl RenderOnce for SoFarPanel {
                             .child("how often"),
                     ),
             )
+            .when(self.lines.is_empty(), |el| {
+                el.child(
+                    div()
+                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                        .child(
+                            "Nothing seen yet. Likely moves and items appear once it's recognised.",
+                        ),
+                )
+            })
             .children(self.lines.into_iter().map(|k| {
                 let fact = k.percent.is_none();
                 div()

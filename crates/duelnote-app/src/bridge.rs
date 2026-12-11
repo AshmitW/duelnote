@@ -252,6 +252,14 @@ pub fn live_data(
         panels,
         chosen: 0,
         speed_cue: None,
+        your_moves: now
+            .own
+            .active
+            .iter()
+            .flatten()
+            .next()
+            .map(|&i| now.own.team[i].moves.clone())
+            .unwrap_or_default(),
         result: now.ended.then(|| result(now.outcome)),
     }
 }
