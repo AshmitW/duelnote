@@ -388,7 +388,13 @@ impl Pipeline {
             })
         });
         let enough = labels.count() >= 2;
+        let full = |f: &duelnote_vision::Fit| f.left == 0. && f.width == image.width as f32;
         if let Some(fit) = profile.calibrate(&found, image.width, image.height) {
+            if full(&fit) {
+                self.reader.set_fit(None);
+                self.calibrated = enough;
+                return;
+            }
             self.note(format!(
                 "layout  game area from x {:.0} to {:.0}",
                 fit.left,

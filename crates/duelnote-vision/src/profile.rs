@@ -163,10 +163,23 @@ impl Profile {
         let scale = height as f32 / self.reference[1];
         let mut rights = Vec::new();
         let mut middles = Vec::new();
+        let mut lefts = Vec::new();
+        // The battle clocks ("06:41") have a fixed pattern, on both sides.
+        let is_clock = |t: &str| {
+            let t = t.trim();
+            t.len() == 5
+                && t.as_bytes()[2] == b':'
+                && t.chars().filter(|c| c.is_ascii_digit()).count() == 4
+        };
         for f in found {
             let got = norm(&f.text);
             let fx = f.x + f.width / 2.;
             let fy = f.y + f.height / 2.;
+            let clocks: Vec<&str> = if is_clock(&f.text) {
+                vec!["own_clock", "opp_clock"]
+            } else {
+                Vec::new()
+            };
             let nearest = self
                 .screens
                 .iter()
@@ -178,7 +191,9 @@ impl Profile {
                         got == want
                     }
                 })
-                .filter_map(|check| self.region(&check.region).ok())
+                .map(|check| check.region.as_str())
+                .chain(clocks)
+                .filter_map(|name| self.region(name).ok())
                 // A label can belong to more than one region ("Battle Info"
                 // sits in two places): take the nearest by height.
                 .min_by(|a, b| {
@@ -198,23 +213,32 @@ impl Profile {
                 Anchor::TopCenter | Anchor::Center | Anchor::BottomCenter => {
                     middles.push(fx - from_anchor)
                 }
-                _ => {}
+                Anchor::TopLeft | Anchor::BottomLeft => lefts.push(fx - from_anchor),
             }
         }
         let mean = |v: &[f32]| (!v.is_empty()).then(|| v.iter().sum::<f32>() / v.len() as f32);
-        let (right, middle) = (mean(&rights), mean(&middles));
+        let (left, right, middle) = (mean(&lefts), mean(&rights), mean(&middles));
         let w = width as f32;
-        let (left, right) = match (right, middle) {
-            (Some(r), Some(m)) => (2. * m - r, r),
-            (Some(r), None) => (w - r, r),
-            (None, Some(m)) => {
+        // Measured edges first; a missing one mirrors the other about the
+        // middle, or about the frame's centre when no middle was seen.
+        let (left, right) = match (left, right, middle) {
+            (Some(l), Some(r), _) => (l, r),
+            (None, Some(r), Some(m)) => (2. * m - r, r),
+            (Some(l), None, Some(m)) => (l, 2. * m - l),
+            (None, Some(r), None) => (w - r, r),
+            (Some(l), None, None) => (l, w - l),
+            (None, None, Some(m)) => {
                 let half = (w / 2.).min(m).min(w - m);
                 (m - half, m + half)
             }
-            (None, None) => return None,
+            (None, None, None) => return None,
         };
         // A wild answer means a misread label; keep the layout as it is.
         let span = right - left;
+        // Within reading error of the whole frame: the layout already fits.
+        if left.abs() <= w * 0.005 && (span - w).abs() <= w * 0.005 {
+            return Some(Fit { left: 0., width: w });
+        }
         (span > w * 0.6 && span <= w * 1.05 && left > -w * 0.05)
             .then_some(Fit { left, width: span })
     }
