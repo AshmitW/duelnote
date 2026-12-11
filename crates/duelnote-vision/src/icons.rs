@@ -6,6 +6,7 @@
 //! over small shifts wins. Icons come only from the user's local cache.
 
 use crate::image::Image;
+use rayon::prelude::*;
 
 /// A cached icon, decoded: 8-bit RGBA, row by row.
 #[derive(Clone)]
@@ -239,6 +240,25 @@ impl SlotVotes {
     }
 }
 
+/// Cores picture matching may use: half of them, from 1 to 8, so a small
+/// machine matches as it always did and a large one keeps room for the text
+/// reader and everything else running.
+pub fn matching_threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    (cores / 2).clamp(1, 8)
+}
+
+fn matching_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(matching_threads())
+            .thread_name(|i| format!("duelnote-match-{i}"))
+            .build()
+            .expect("a thread pool")
+    })
+}
+
 pub struct IconMatcher {
     /// Templates per icon, one per scale.
     icons: Vec<(String, Vec<Template>)>,
@@ -276,40 +296,41 @@ impl IconMatcher {
         let w = (slot.width as f32 * self.shrink).round() as u32;
         let h = (slot.height as f32 * self.shrink).round() as u32;
         let edges = colour_edges(&slot.resize(w, h));
-        let mut ranked: Vec<IconMatch> = self
-            .icons
-            .iter()
-            .map(|(name, templates)| {
-                let mut best = f32::MIN;
-                for t in templates {
-                    if t.w > edges.w || t.h > edges.h {
-                        continue;
-                    }
-                    let (max_x, max_y) = (edges.w - t.w, edges.h - t.h);
-                    // Every second shift first, then the neighbours of the best one.
-                    let mut coarse = (f32::MIN, 0, 0);
-                    for oy in (0..=max_y).step_by(2) {
-                        for ox in (0..=max_x).step_by(2) {
-                            let s = t.score(&edges, ox, oy);
-                            if s > coarse.0 {
-                                coarse = (s, ox, oy);
+        let mut ranked: Vec<IconMatch> = matching_pool().install(|| {
+            self.icons
+                .par_iter()
+                .map(|(name, templates)| {
+                    let mut best = f32::MIN;
+                    for t in templates {
+                        if t.w > edges.w || t.h > edges.h {
+                            continue;
+                        }
+                        let (max_x, max_y) = (edges.w - t.w, edges.h - t.h);
+                        // Every second shift first, then the neighbours of the best one.
+                        let mut coarse = (f32::MIN, 0, 0);
+                        for oy in (0..=max_y).step_by(2) {
+                            for ox in (0..=max_x).step_by(2) {
+                                let s = t.score(&edges, ox, oy);
+                                if s > coarse.0 {
+                                    coarse = (s, ox, oy);
+                                }
+                            }
+                        }
+                        best = best.max(coarse.0);
+                        let (cx, cy) = (coarse.1, coarse.2);
+                        for oy in cy.saturating_sub(1)..=(cy + 1).min(max_y) {
+                            for ox in cx.saturating_sub(1)..=(cx + 1).min(max_x) {
+                                best = best.max(t.score(&edges, ox, oy));
                             }
                         }
                     }
-                    best = best.max(coarse.0);
-                    let (cx, cy) = (coarse.1, coarse.2);
-                    for oy in cy.saturating_sub(1)..=(cy + 1).min(max_y) {
-                        for ox in cx.saturating_sub(1)..=(cx + 1).min(max_x) {
-                            best = best.max(t.score(&edges, ox, oy));
-                        }
+                    IconMatch {
+                        name: name.clone(),
+                        score: best,
                     }
-                }
-                IconMatch {
-                    name: name.clone(),
-                    score: best,
-                }
-            })
-            .collect();
+                })
+                .collect()
+        });
         ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
         ranked.truncate(top);
         ranked
