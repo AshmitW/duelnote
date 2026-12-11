@@ -299,7 +299,7 @@ impl ReviewView {
                     .inset_0()
                     .flex()
                     .flex_col()
-                    .child(AppBar::new(Step::Review, match_info()))
+                    .child(AppBar::new(Step::Review, match_info()).back(Page::History))
                     .child(
                         div()
                             .flex()
@@ -624,7 +624,7 @@ impl Render for ReviewView {
                     .inset_0()
                     .flex()
                     .flex_col()
-                    .child(AppBar::new(Step::Review, review_info(&data)))
+                    .child(AppBar::new(Step::Review, review_info(&data)).back(Page::History))
                     .child(body),
             )
     }

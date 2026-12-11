@@ -237,6 +237,7 @@ impl Render for PracticeView {
                     .child(
                         AppBar::new(Step::Review, div().children(info))
                             .page(Page::History)
+                            .back(Page::History)
                             .narrow(narrow),
                     )
                     .child(

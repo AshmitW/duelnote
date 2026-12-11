@@ -1,7 +1,7 @@
 use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::primitives::{Backing, Pressable};
-use super::primitives::{TextStyleExt, icon};
+use super::primitives::{Button, TextStyleExt, icon};
 use crate::{
     assets::{Icon, MARK},
     theme::{color, radius, space, text},
@@ -157,8 +157,11 @@ pub struct AppBar {
     step: Step,
     info: AnyElement,
     narrow: bool,
-    /// Show the Live | History switch instead of the journey pill.
+    /// The page this is; without one, the page tabs light the page the step
+    /// belongs to (Live while battling, History while reviewing).
     page: Option<Page>,
+    /// A back button to this page, beside the logo.
+    back: Option<Page>,
 }
 
 impl AppBar {
@@ -166,6 +169,7 @@ impl AppBar {
         Self {
             step,
             info: info.into_any_element(),
+            back: None,
             narrow: false,
             page: None,
         }
@@ -184,8 +188,25 @@ impl AppBar {
     }
 }
 
+impl AppBar {
+    /// Adds "← History" (or another page) beside the logo.
+    pub fn back(mut self, page: Page) -> Self {
+        self.back = Some(page);
+        self
+    }
+
+    /// The page the tabs light up.
+    fn tab(&self) -> Page {
+        self.page.unwrap_or(match self.step {
+            Step::Review => Page::History,
+            _ => Page::Live,
+        })
+    }
+}
+
 impl RenderOnce for AppBar {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let tab = self.tab();
         if self.narrow {
             return div()
                 .flex()
@@ -195,10 +216,7 @@ impl RenderOnce for AppBar {
                 .px(px(18.))
                 .pt(space::S8)
                 .child(img(MARK).size(px(26.)).rounded(px(7.)))
-                .child(match self.page {
-                    Some(page) => page_pill(page).into_any_element(),
-                    None => JourneyPill::new(self.step).into_any_element(),
-                })
+                .child(page_pill(tab))
                 .into_any_element();
         }
         let brand = div()
@@ -215,31 +233,24 @@ impl RenderOnce for AppBar {
             .w_full()
             .px(px(28.))
             .pt(px(18.))
-            .child(corner(div()).child(brand))
-            .child(match self.page {
-                Some(page) => page_pill(page).into_any_element(),
-                None => JourneyPill::new(self.step).into_any_element(),
-            })
+            .child(corner(div()).child(brand).when_some(self.back, |el, page| {
+                let label = match page {
+                    Page::History => "← History",
+                    Page::Teams => "← Teams",
+                    _ => "← Back",
+                };
+                el.child(
+                    Button::new("back", label)
+                        .compact()
+                        .on_click(move |_, window, cx| go(page, window, cx)),
+                )
+            }))
+            .child(page_pill(tab))
             .child(
                 corner(div())
                     .justify_end()
                     .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
                     .child(self.info)
-                    .when(self.page.is_none(), |el| {
-                        el.child(
-                            div()
-                                .id("history")
-                                .size(px(34.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(radius::PILL)
-                                .bg(color::VEIL_2)
-                                .pressable(Backing::Raised)
-                                .on_click(|_, window, cx| go(Page::History, window, cx))
-                                .child(icon(Icon::History, px(16.), color::SOFT)),
-                        )
-                    })
                     .child(
                         div()
                             .id("settings")
