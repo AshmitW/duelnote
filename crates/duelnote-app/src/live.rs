@@ -232,14 +232,22 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
             .and_then(|s| packs.read(s))
             .and_then(|text| UsageBook::from_json(&text).ok())
     });
-    // Both formats' usage tell which preview icon a nickname is: a move
-    // either one has seen on a species counts.
+    // Which preview icon a nickname is: learnsets rule a species out for
+    // sure; without them, a move nobody runs on it in either format counts.
+    let learnsets = packs
+        .first(Kind::Learnsets)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| duelnote_infer::learnsets::Learnsets::from_json(&t).ok());
     if let Ok(mut known) = KNOWN_MOVES.write() {
-        *known = usage.iter().flatten().cloned().collect();
+        *known = (learnsets, usage.iter().flatten().cloned().collect());
     }
     duelnote_battle::names::set_move_check(Box::new(|species, mv| {
         let known = KNOWN_MOVES.read().ok()?;
+        if let Some(answer) = known.0.as_ref().and_then(|l| l.could_know(species, mv)) {
+            return Some(answer);
+        }
         let answers: Vec<bool> = known
+            .1
             .iter()
             .filter_map(|b| b.could_know(species, mv))
             .collect();
@@ -248,8 +256,9 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
     Some(Calc { calc, book, usage })
 }
 
-/// The usage books the nickname move check reads.
-static KNOWN_MOVES: std::sync::RwLock<Vec<UsageBook>> = std::sync::RwLock::new(Vec::new());
+/// What the nickname move check reads: learnsets, then usage.
+type KnownMoves = (Option<duelnote_infer::learnsets::Learnsets>, Vec<UsageBook>);
+static KNOWN_MOVES: std::sync::RwLock<KnownMoves> = std::sync::RwLock::new((None, Vec::new()));
 
 /// Your saved teams, read again at the start of each battle.
 fn saved_teams(store: Option<&Store>) -> Vec<StoredTeam> {

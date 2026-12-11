@@ -60,6 +60,8 @@ pub enum Kind {
     Usage,
     Profile,
     Corrections,
+    /// Every move each species can learn.
+    Learnsets,
     #[serde(other)]
     Other,
 }

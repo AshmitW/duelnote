@@ -8,6 +8,7 @@
 //! so evidence against a set lowers its weight instead.
 
 pub mod advisor;
+pub mod learnsets;
 pub mod panel;
 pub mod speed;
 pub mod spread;
