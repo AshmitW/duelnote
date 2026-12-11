@@ -54,6 +54,7 @@ impl Filters {
 }
 
 type Open = Rc<dyn Fn(i64, &mut Window, &mut App)>;
+type Log = Rc<dyn Fn(&str)>;
 
 pub struct HistoryView {
     entries: Vec<HistoryEntry>,
@@ -62,6 +63,7 @@ pub struct HistoryView {
     selected: Option<i64>,
     on_open: Option<Open>,
     on_practice: Option<Open>,
+    on_log: Option<Log>,
     _subscription: Subscription,
 }
 
@@ -83,6 +85,7 @@ impl HistoryView {
             selected: None,
             on_open: None,
             on_practice: None,
+            on_log: None,
             _subscription,
         }
     }
@@ -104,6 +107,11 @@ impl HistoryView {
 
     pub fn on_open(&mut self, f: impl Fn(i64, &mut Window, &mut App) + 'static) {
         self.on_open = Some(Rc::new(f));
+    }
+
+    /// Called with a line for the diagnostic log, such as how a save went.
+    pub fn on_log(&mut self, f: impl Fn(&str) + 'static) {
+        self.on_log = Some(Rc::new(f));
     }
 
     fn filter_row(&self, cx: &mut Context<Self>) -> Div {
@@ -195,6 +203,7 @@ impl HistoryView {
         let summary = entry.summary.clone();
         let html = entry.html_replay.clone();
         let file_name = entry.file_name.clone();
+        let log_line = self.on_log.clone();
         div()
             .flex()
             .flex_col()
@@ -237,7 +246,7 @@ impl HistoryView {
             .child(
                 Button::new("save-html", "Save HTML replay")
                     .compact()
-                    .on_click(move |_, _, cx| save_html(&html, &file_name, cx)),
+                    .on_click(move |_, _, cx| save_html(&html, &file_name, log_line.clone(), cx)),
             )
     }
 
@@ -322,19 +331,36 @@ impl HistoryView {
     }
 }
 
-/// Asks where to save the replay page, then writes it.
-fn save_html(html: &str, file_name: &str, cx: &mut App) {
+/// Asks where to save the replay page, then writes it. Each outcome goes to
+/// the diagnostic log, without the path, which can hold names.
+fn save_html(html: &str, file_name: &str, log: Option<Log>, cx: &mut App) {
+    let note = move |line: String| match &log {
+        Some(log) => log(&line),
+        None => eprintln!("{line}"),
+    };
+    note("save HTML replay: asking where".into());
     let dir = std::env::home_dir().unwrap_or_else(|| ".".into());
     let chosen = cx.prompt_for_new_path(&dir, Some(file_name));
     let html = html.to_string();
-    cx.spawn(async move |_| {
-        if let Ok(Ok(Some(path))) = chosen.await
-            && let Err(e) = std::fs::write(&path, html)
-        {
-            eprintln!("couldn't save {}: {e}", path.display());
-        }
-    })
-    .detach();
+    cx.spawn(async move |_| note(save_outcome(chosen.await, &html)))
+        .detach();
+}
+
+/// Writes the page where the user chose, and says how it went in a line
+/// for the diagnostic log.
+fn save_outcome<E: std::fmt::Display, C>(
+    chosen: Result<Result<Option<std::path::PathBuf>, E>, C>,
+    html: &str,
+) -> String {
+    match chosen {
+        Ok(Ok(Some(path))) => match std::fs::write(&path, html) {
+            Ok(()) => format!("save HTML replay: saved {} bytes", html.len()),
+            Err(e) => format!("problem: save HTML replay: couldn't write the file: {e}"),
+        },
+        Ok(Ok(None)) => "save HTML replay: cancelled".into(),
+        Ok(Err(e)) => format!("problem: save HTML replay: the file picker failed: {e}"),
+        Err(_) => "problem: save HTML replay: the file picker closed without an answer".into(),
+    }
 }
 
 fn count(n: usize) -> Div {
@@ -492,6 +518,36 @@ pub fn demo_entries() -> Vec<HistoryEntry> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn saving_a_replay_says_how_it_went() {
+        use super::save_outcome;
+        type Chosen = Result<Result<Option<std::path::PathBuf>, String>, ()>;
+        let dir = std::env::temp_dir().join(format!("duelnote-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("replay.html");
+        let saved: Chosen = Ok(Ok(Some(file.clone())));
+        assert_eq!(
+            save_outcome(saved, "<html>"),
+            "save HTML replay: saved 6 bytes"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "<html>");
+        let missing: Chosen = Ok(Ok(Some(dir.join("no-such-folder/replay.html"))));
+        let line = save_outcome(missing, "<html>");
+        assert!(
+            line.starts_with("problem: save HTML replay: couldn't write"),
+            "{line}"
+        );
+        assert!(
+            !line.contains("no-such-folder"),
+            "the path stays out: {line}"
+        );
+        let cancelled: Chosen = Ok(Ok(None));
+        assert_eq!(save_outcome(cancelled, ""), "save HTML replay: cancelled");
+        let failed: Chosen = Ok(Err("no portal".into()));
+        assert!(save_outcome(failed, "").contains("the file picker failed: no portal"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::{Filters, demo_entries};
 
     #[test]

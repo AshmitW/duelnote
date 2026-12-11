@@ -336,6 +336,10 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                 }
                 {
                     let backend = backend.clone();
+                    history.update(cx, |h, _| h.on_log(move |line| backend.log(line)));
+                }
+                {
+                    let backend = backend.clone();
                     let weak_review = review.downgrade();
                     history.update(cx, |h, _| {
                         h.on_open(move |id, _, cx| {

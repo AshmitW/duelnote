@@ -34,23 +34,31 @@ pub fn apply_motion(reduced: bool, cx: &mut App) {
     }));
 }
 
-/// Asks for a recording, then hands its path to `then` on the view.
+/// Asks for a recording, then hands its path to `then` on the view. A
+/// cancelled or failed picker goes to the diagnostic log.
 pub fn pick_recording<V: 'static>(
+    backend: Rc<dyn Backend>,
     cx: &mut Context<V>,
     then: impl FnOnce(&mut V, std::path::PathBuf, &mut Context<V>) + 'static,
 ) {
+    backend.log("pick recording: asking which");
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,
         multiple: false,
         prompt: Some("Read this recording".into()),
     });
-    cx.spawn(async move |this, cx| {
-        if let Ok(Ok(Some(paths))) = chosen.await
-            && let Some(path) = paths.into_iter().next()
-        {
-            this.update(cx, |view, cx| then(view, path, cx)).ok();
+    cx.spawn(async move |this, cx| match chosen.await {
+        Ok(Ok(Some(paths))) => {
+            if let Some(path) = paths.into_iter().next() {
+                this.update(cx, |view, cx| then(view, path, cx)).ok();
+            }
         }
+        Ok(Ok(None)) => backend.log("pick recording: cancelled"),
+        Ok(Err(e)) => backend.log(&format!(
+            "problem: pick recording: the file picker failed: {e}"
+        )),
+        Err(_) => backend.log("problem: pick recording: the file picker closed without an answer"),
     })
     .detach();
 }
@@ -141,7 +149,7 @@ impl Render for SettingsView {
                 1 => SourceKind::Card,
                 2 => SourceKind::Window,
                 3 => {
-                    pick_recording(cx, |this, path, cx| {
+                    pick_recording(this.backend.clone(), cx, |this, path, cx| {
                         this.act(SettingAction::Recording(path), cx)
                     });
                     return;

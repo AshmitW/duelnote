@@ -92,7 +92,7 @@ impl SetupView {
 
     fn choose(&mut self, kind: SourceKind, cx: &mut Context<Self>) {
         if kind == SourceKind::Recording {
-            pick_recording(cx, |this, path, cx| {
+            pick_recording(self.backend.clone(), cx, |this, path, cx| {
                 this.backend.setting_action(SettingAction::Recording(path));
                 this.source = SourceKind::Recording;
                 this.found = this.backend.probe(SourceKind::Recording);

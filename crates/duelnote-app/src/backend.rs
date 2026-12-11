@@ -247,7 +247,10 @@ fn now_ms() -> i64 {
 
 impl Backend for StoreBackend {
     fn log(&self, text: &str) {
-        crate::diag::line(text);
+        match text.strip_prefix("problem: ") {
+            Some(problem) => crate::diag::warn(problem),
+            None => crate::diag::line(text),
+        }
     }
 
     fn watch(&self) -> Option<std::sync::mpsc::Receiver<LiveUpdate>> {
