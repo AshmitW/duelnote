@@ -75,27 +75,33 @@ impl Grey {
             px,
         }
     }
+}
 
-    /// Four-neighbour Laplacian, absolute, zero on the border.
-    fn laplacian(&self) -> Grey {
-        let mut out = vec![0f32; self.w * self.h];
-        for y in 1..self.h.saturating_sub(1) {
-            for x in 1..self.w.saturating_sub(1) {
-                let i = y * self.w + x;
-                let v = 4. * self.px[i]
-                    - self.px[i - 1]
-                    - self.px[i + 1]
-                    - self.px[i - self.w]
-                    - self.px[i + self.w];
-                out[i] = v.abs();
-            }
-        }
-        Grey {
-            w: self.w,
-            h: self.h,
-            px: out,
+/// Edge strength from colour, not only brightness: each channel's absolute
+/// Laplacian, added up. A blue battler on a purple box has hardly any
+/// brightness edge, but a clear one in red and green.
+fn colour_edges(image: &Image) -> Grey {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let mut out = vec![0f32; w * h];
+    let px = image.rgb.as_chunks::<3>().0;
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            let i = y * w + x;
+            let (c, l, r, u, d) = (px[i], px[i - 1], px[i + 1], px[i - w], px[i + w]);
+            out[i] = (0..3)
+                .map(|k| {
+                    let v = 4. * f32::from(c[k])
+                        - f32::from(l[k])
+                        - f32::from(r[k])
+                        - f32::from(u[k])
+                        - f32::from(d[k]);
+                    v.abs()
+                })
+                .sum::<f32>()
+                / 3.;
         }
     }
+    Grey { w, h, px: out }
 }
 
 /// One icon at one scale: its edge values where the icon is solid.
@@ -129,7 +135,7 @@ impl Template {
             .collect();
         let image = Image::new(icon.width, icon.height, rgb).resize(size, size);
         let mask = Image::new(icon.width, icon.height, alpha).resize(size, size);
-        let edges = Grey::from_rgb(&image).laplacian();
+        let edges = colour_edges(&image);
         // Keep the solid part plus a rim, where the outline edge lies.
         let solid = Grey::from_rgb(&mask);
         let (w, h) = (size as usize, size as usize);
@@ -269,7 +275,7 @@ impl IconMatcher {
     pub fn rank(&self, slot: &Image, top: usize) -> Vec<IconMatch> {
         let w = (slot.width as f32 * self.shrink).round() as u32;
         let h = (slot.height as f32 * self.shrink).round() as u32;
-        let edges = Grey::from_rgb(&slot.resize(w, h)).laplacian();
+        let edges = colour_edges(&slot.resize(w, h));
         let mut ranked: Vec<IconMatch> = self
             .icons
             .iter()

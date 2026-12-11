@@ -39,7 +39,8 @@ struct Recordings {
 }
 
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
-[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle]\n\
+[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle] [--team A,B,..]\n\
+--team: your saved team's species, as the app passes them, to match your own pictures against\n\
 phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
 card[:N]: watches capture card N (default 0) until --end SECONDS, default 5\n\
 window: shares a window through the system picker until --end SECONDS, default 20\n\
@@ -53,6 +54,7 @@ struct Args {
     end: Option<Duration>,
     save_every: Option<u64>,
     hud_icons: bool,
+    team: Vec<String>,
     vision: bool,
     battle: bool,
 }
@@ -66,6 +68,7 @@ fn parse_args() -> Result<Args, String> {
         end: None,
         save_every: None,
         hud_icons: false,
+        team: Vec::new(),
         vision: false,
         battle: false,
     };
@@ -89,6 +92,10 @@ fn parse_args() -> Result<Args, String> {
                 args.battle = true;
             }
             "--start" => args.start = secs(it.next())?,
+            "--team" => {
+                let list = it.next().ok_or(USAGE)?;
+                args.team = list.split(',').map(|s| s.trim().to_string()).collect();
+            }
             "--end" => args.end = Some(secs(it.next())?),
             "--save-every" => {
                 args.save_every = Some(it.next().and_then(|v| v.parse().ok()).ok_or(USAGE)?)
@@ -234,6 +241,11 @@ fn report_with(
         )?),
         false => None,
     };
+    if !args.team.is_empty()
+        && let Some(v) = vision.as_mut()
+    {
+        v.pipeline.set_own_species(args.team.clone());
+    }
     if args.hud_icons
         && let Some(v) = vision.as_mut()
     {

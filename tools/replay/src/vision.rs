@@ -12,7 +12,7 @@ use duelnote_pipeline::{Config, Output, Pipeline};
 use duelnote_vision::{Image, Voted};
 
 pub struct VisionLog {
-    pipeline: Pipeline,
+    pub pipeline: Pipeline,
     /// In battle mode, finished battles are saved here and read back.
     store: Option<Store>,
     /// Print only the battle log, not every reading.
