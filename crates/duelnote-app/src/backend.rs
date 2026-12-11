@@ -97,7 +97,7 @@ impl StoreBackend {
         let store = path.as_ref().and_then(|path| match Store::open(path) {
             Ok(store) => Some(store),
             Err(e) => {
-                eprintln!("couldn't open {}: {e}", path.display());
+                crate::diag::warn(&format!("couldn't open {}: {e}", path.display()));
                 None
             }
         });
@@ -108,7 +108,7 @@ impl StoreBackend {
         let mut store = store.unwrap_or_else(|| Store::in_memory().expect("in-memory store"));
         let cutoff = now_ms() - CROP_DAYS * 24 * 60 * 60 * 1000;
         if let Err(e) = store.prune_crops(cutoff) {
-            eprintln!("couldn't delete old evidence crops: {e}");
+            crate::diag::warn(&format!("couldn't delete old evidence crops: {e}"));
         }
         // Crops written out for showing are only a cache of what the store holds.
         let _ = fs::remove_dir_all(&crops);
@@ -148,6 +148,7 @@ impl StoreBackend {
     }
 
     fn check_data(&self) {
+        crate::diag::line("data: checking for new packs");
         let paths = Paths::find(self.path.clone());
         let smogon = flag(&self.store.borrow(), keys::SMOGON, true);
         let jobs = self.jobs.clone();
@@ -160,6 +161,10 @@ impl StoreBackend {
         }
         thread::spawn(move || {
             let result = packs::update(&pack_source(), &paths.packs, &skip(smogon));
+            crate::diag::line(&match &result {
+                Ok(r) => format!("data: update done: {r:?}"),
+                Err(e) => format!("problem: data update failed: {e}"),
+            });
             if let Ok(mut j) = jobs.lock() {
                 j.data_busy = false;
                 j.data_error = result.err().map(|e| format!("Couldn't update: {e}"));
@@ -168,6 +173,7 @@ impl StoreBackend {
     }
 
     fn get_adb(&self) {
+        crate::diag::line("adb: download asked for");
         let dir = Paths::find(self.path.clone()).adb_dir;
         let jobs = self.jobs.clone();
         if let Ok(mut j) = jobs.lock() {
@@ -179,6 +185,10 @@ impl StoreBackend {
         }
         thread::spawn(move || {
             let result = duelnote_data::adb::download(&dir);
+            crate::diag::line(&match &result {
+                Ok(_) => "adb: downloaded".to_string(),
+                Err(e) => format!("problem: adb download failed: {e}"),
+            });
             if let Ok(mut j) = jobs.lock() {
                 j.adb_busy = false;
                 j.adb_error = result.err().map(|e| e.to_string());
@@ -187,6 +197,7 @@ impl StoreBackend {
     }
 
     fn download_pictures(&self) {
+        crate::diag::line("pictures: download asked for");
         let dir = Paths::find(self.path.clone()).icon_dir;
         let jobs = self.jobs.clone();
         if let Ok(mut j) = jobs.lock() {
@@ -203,6 +214,10 @@ impl StoreBackend {
                     j.pictures = Some((done, total));
                 }
             });
+            crate::diag::line(&match &result {
+                Ok(_) => "pictures: downloaded".to_string(),
+                Err(e) => format!("problem: picture download failed: {e}"),
+            });
             if let Ok(mut j) = jobs.lock() {
                 j.pictures = None;
                 j.pictures_error = result.err().map(|e| format!("Couldn't download: {e}"));
@@ -211,11 +226,30 @@ impl StoreBackend {
     }
 }
 
+/// A setting change for the log, without paths or window titles, which can
+/// carry the user's name.
+fn setting_note(action: &SettingAction) -> String {
+    match action {
+        SettingAction::Recording(path) => format!(
+            "recording chosen ({})",
+            path.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("no extension")
+        ),
+        SettingAction::Window(w) => format!("window chosen from {}", w.app),
+        other => format!("{other:?}"),
+    }
+}
+
 fn now_ms() -> i64 {
     Timestamp::now().as_millisecond()
 }
 
 impl Backend for StoreBackend {
+    fn log(&self, text: &str) {
+        crate::diag::line(text);
+    }
+
     fn watch(&self) -> Option<std::sync::mpsc::Receiver<LiveUpdate>> {
         // DUELNOTE_WATCH=off opens the window without touching the phone.
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
@@ -250,6 +284,7 @@ impl Backend for StoreBackend {
     }
 
     fn review(&self, id: i64) -> Option<ReviewData> {
+        crate::diag::line(&format!("review: opened battle {id}"));
         let (summary, events, can_undo, team) = {
             let store = self.store.borrow();
             let team_id = store
@@ -315,6 +350,7 @@ impl Backend for StoreBackend {
     }
 
     fn team_action(&self, action: TeamAction) -> Result<TeamsData, String> {
+        crate::diag::line(&format!("teams: {}", crate::diag::kind(&action)));
         {
             let mut store = self.store.borrow_mut();
             let fail = |e: duelnote_battle::storage::StoreError| e.to_string();
@@ -502,6 +538,7 @@ impl Backend for StoreBackend {
     }
 
     fn setting_action(&self, action: SettingAction) -> SettingsData {
+        crate::diag::line(&format!("settings: {}", setting_note(&action)));
         let on = |b: bool| if b { "on" } else { "off" };
         let saved = {
             let mut store = self.store.borrow_mut();
@@ -536,7 +573,7 @@ impl Backend for StoreBackend {
             }
         };
         if let Err(e) = saved {
-            eprintln!("couldn't save the setting: {e}");
+            crate::diag::warn(&format!("couldn't save the setting: {e}"));
         }
         match action {
             SettingAction::CheckData => self.check_data(),
@@ -548,6 +585,10 @@ impl Backend for StoreBackend {
     }
 
     fn scan(&self, on: bool) -> ScanData {
+        crate::diag::line(&format!(
+            "team scan: {}",
+            if on { "started" } else { "stopped" }
+        ));
         let Ok(mut s) = self.scan.lock() else {
             return ScanData::default();
         };
@@ -563,6 +604,7 @@ impl Backend for StoreBackend {
     }
 
     fn practice(&self, id: i64) -> Option<PracticeData> {
+        crate::diag::line(&format!("practice: opened battle {id}"));
         let (summary, events, team) = {
             let store = self.store.borrow();
             let team_id = store
@@ -627,6 +669,7 @@ impl Backend for StoreBackend {
     }
 
     fn preview_pick(&self, slot: usize, species: &str) {
+        crate::diag::line(&format!("preview: slot {} picked as {species}", slot + 1));
         if let Some(tx) = self.picks.borrow().as_ref() {
             let _ = tx.send(crate::live::Pick::Preview(slot, species.to_string()));
         }
@@ -661,6 +704,9 @@ impl Backend for StoreBackend {
     }
 
     fn name_battler(&self, theirs: bool, shown: &str, species: &str) {
+        let _ = shown;
+        let side = if theirs { "their" } else { "your" };
+        crate::diag::line(&format!("battle: {side} <nickname> named as {species}"));
         if let Some(tx) = self.picks.borrow().as_ref() {
             let _ = tx.send(crate::live::Pick::Battler {
                 theirs,
@@ -760,6 +806,10 @@ impl Backend for StoreBackend {
     }
 
     fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData> {
+        crate::diag::line(&format!(
+            "review: battle {id}, {}",
+            crate::diag::kind(&action)
+        ));
         {
             let mut store = self.store.borrow_mut();
             let events = store.events(id).ok()?;
@@ -775,7 +825,7 @@ impl Backend for StoreBackend {
                     if let Some(read) = &event.raw
                         && let Err(e) = store.learn_fix(read, &text, now_ms())
                     {
-                        eprintln!("couldn't remember the fix: {e}");
+                        crate::diag::warn(&format!("couldn't remember the fix: {e}"));
                     }
                     event.kind = EventKind::Message(parse(&text));
                     event.raw = Some(text);
@@ -789,7 +839,7 @@ impl Backend for StoreBackend {
                 None => store.undo(id).map(|_| ()),
             };
             if let Err(e) = done {
-                eprintln!("couldn't save the fix: {e}");
+                crate::diag::warn(&format!("couldn't save the fix: {e}"));
             }
         }
         self.review(id)

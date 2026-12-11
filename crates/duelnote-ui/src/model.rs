@@ -173,6 +173,8 @@ pub enum ReviewAction {
 pub trait Backend {
     /// Stored battles, newest first.
     fn history(&self) -> Vec<HistoryEntry>;
+    /// Adds a line to the diagnostic log, when it is on.
+    fn log(&self, _text: &str) {}
     fn review(&self, id: i64) -> Option<ReviewData>;
     /// Applies a fix and returns the battle as it now reads.
     fn apply(&self, id: i64, action: ReviewAction) -> Option<ReviewData>;

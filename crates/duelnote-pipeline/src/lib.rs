@@ -425,16 +425,30 @@ impl Pipeline {
             .collect();
         let mut profile = self.reader.profile().clone();
         profile.fit = None;
-        let labels = profile.screens.iter().filter(|c| {
-            found.iter().any(|f| {
-                let n = |t: &str| t.to_lowercase().replace(' ', "");
-                n(&f.text).starts_with(&n(&c.text))
+        let labels: Vec<String> = profile
+            .screens
+            .iter()
+            .filter(|c| {
+                found.iter().any(|f| {
+                    let n = |t: &str| t.to_lowercase().replace(' ', "");
+                    n(&f.text).starts_with(&n(&c.text))
+                })
             })
-        });
-        let enough = labels.count() >= 2;
+            .map(|c| c.text.clone())
+            .collect();
+        let enough = labels.len() >= 2;
+        self.note(format!(
+            "layout  {}x{}: {} known labels on screen{}{}",
+            image.width,
+            image.height,
+            labels.len(),
+            if labels.is_empty() { "" } else { ": " },
+            labels.join(", ")
+        ));
         let full = |f: &duelnote_vision::Fit| f.left == 0. && f.width == image.width as f32;
         if let Some(fit) = profile.calibrate(&found, image.width, image.height) {
             if full(&fit) {
+                self.note("layout  fits the whole frame".into());
                 self.reader.set_fit(None);
                 self.calibrated = enough;
                 return;

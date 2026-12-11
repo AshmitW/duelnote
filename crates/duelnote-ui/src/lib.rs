@@ -30,6 +30,7 @@ struct Root {
     /// page plays the page transition once.
     shown: Option<components::Page>,
     changes: u64,
+    backend: Rc<dyn model::Backend>,
 }
 
 impl Render for Root {
@@ -38,6 +39,7 @@ impl Render for Root {
             if self.shown.is_some() {
                 self.changes += 1;
             }
+            self.backend.log(&format!("page: {:?}", self.page));
             self.shown = Some(self.page);
         }
         let view: AnyView = match self.page {
@@ -242,6 +244,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     page,
                     shown: None,
                     changes: 0,
+                    backend: backend.clone(),
                 });
                 let weak = root.downgrade();
                 let show = move |page, cx: &mut App| {

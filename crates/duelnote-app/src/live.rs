@@ -606,12 +606,38 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     let load = || match load_book(&paths) {
         Some((packs, book)) => {
             let calc = load_calc(&packs, book.clone());
+            crate::diag::line(&format!(
+                "data: packs built {}, regulation {}, {} species with sets, calculator {}, usage {}, learnsets {}",
+                packs.manifest.built_at,
+                packs.manifest.regulation.as_deref().unwrap_or("unknown"),
+                book.species().len(),
+                if calc.is_some() { "loaded" } else { "missing" },
+                calc.as_ref().map_or("none".to_string(), |c| {
+                    format!("{}/2 formats", c.usage.iter().flatten().count())
+                }),
+                if packs.first(Kind::Learnsets).is_some() {
+                    "present"
+                } else {
+                    "missing"
+                },
+            ));
             (Some(book), calc)
         }
-        None => (None, None),
+        None => {
+            crate::diag::line("data: no packs cached yet");
+            (None, None)
+        }
     };
     let (mut book, mut calc) = load();
     let mut teams = saved_teams(store.as_ref());
+    crate::diag::line(&format!(
+        "start: {} saved teams, {} downloaded pictures",
+        teams.len(),
+        paths
+            .icons()
+            .and_then(|d| std::fs::read_dir(d).ok())
+            .map_or(0, |d| d.count())
+    ));
     pipeline.set_own_species(saved_species(&teams));
     type PreviewKey = (Vec<String>, Option<String>);
     let mut preview_cache: Option<(PreviewKey, Vec<SpeedRow>, Advice)> = None;
@@ -807,6 +833,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             for out in outputs {
                 match out {
                     Output::Event(e) => {
+                        crate::diag::line(&format!("battle: {}", crate::diag::event(&e)));
                         if events.is_empty() {
                             started_at = now_ms();
                             teams = saved_teams(store.as_ref());
@@ -847,6 +874,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                                         );
                                     }
                                     eprintln!("watch: saved battle {id}");
+                                    crate::diag::line(&format!("battle: saved as battle {id}"));
                                     let _ = tx.send(LiveUpdate::Saved(id));
                                 }
                                 Err(e) => tell(false, format!("Couldn't save the battle: {e}")),
@@ -909,10 +937,29 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         data.trainer = trainer;
                         let _ = tx.send(LiveUpdate::Preview(Box::new(data)));
                     }
-                    Output::Note(n) if n.starts_with("layout") => {
-                        crate::diag::line(n.trim());
+                    Output::Note(n) => {
+                        let n = n.trim();
+                        if let Some((_, labels)) = n.split_once("known labels on screen") {
+                            // Checked every few frames until it settles: summed up
+                            // in the periodic line instead.
+                            tally.layout_checks += 1;
+                            let labels = labels.trim_start_matches(':').trim();
+                            if labels.split(", ").count() > tally.best_labels.split(", ").count()
+                                || tally.best_labels.is_empty()
+                            {
+                                tally.best_labels = labels.to_string();
+                            }
+                        } else if n.starts_with("layout") {
+                            crate::diag::changed("layout", n);
+                        } else if n.contains("  icon ") {
+                            crate::diag::line(n);
+                        } else if let Some((_, species)) = n.split_once(" is ")
+                            && n.contains("  picture ")
+                        {
+                            crate::diag::line(&format!("picture: a battler's box shows {species}"));
+                        }
                     }
-                    Output::Note(_) | Output::Message(_) => {}
+                    Output::Message(_) => {}
                 }
             }
             if changed || seen_more {
@@ -1007,6 +1054,9 @@ struct Tally {
     events: u64,
     previews: u64,
     recognised: usize,
+    /// Layout checks against the screen's labels, and the most labels one found.
+    layout_checks: u64,
+    best_labels: String,
 }
 
 impl Default for Tally {
@@ -1021,6 +1071,8 @@ impl Default for Tally {
             events: 0,
             previews: 0,
             recognised: 0,
+            layout_checks: 0,
+            best_labels: String::new(),
         }
     }
 }
@@ -1029,7 +1081,7 @@ impl Tally {
     fn summary(&self, source: &str) -> String {
         let per_frame = self.ms / u128::from(self.frames.max(1));
         format!(
-            "{source} {}x{}: {} frames, {per_frame} ms each; {} messages, {} health readings, {} other events; team preview seen {} times ({} of 6 recognised)",
+            "{source} {}x{}: {} frames, {per_frame} ms each; {} messages, {} health readings, {} other events; team preview seen {} times ({} of 6 recognised); {} layout checks{}",
             self.size.0,
             self.size.1,
             self.frames,
@@ -1037,8 +1089,35 @@ impl Tally {
             self.health,
             self.events,
             self.previews,
-            self.recognised
+            self.recognised,
+            self.layout_checks,
+            if self.best_labels.is_empty() {
+                String::new()
+            } else {
+                format!(", most labels found: {}", self.best_labels)
+            }
         )
+    }
+}
+
+/// What a team scan made of one frame, for the log: no names but species.
+fn scan_note(
+    read: &Result<Option<(Option<String>, duelnote_battle::scan::Summary)>, String>,
+) -> String {
+    match read {
+        Err(e) => format!("problem: team scan couldn't read the frame: {e}"),
+        Ok(None) => "team scan: not a summary screen".into(),
+        Ok(Some((None, _))) => {
+            "team scan: a summary screen, but no known species name on it".into()
+        }
+        Ok(Some((Some(species), p))) => format!(
+            "team scan: {species}: {} moves, ability {}, nature {}, stats {}, stat points {}",
+            p.moves.len(),
+            p.ability.as_deref().unwrap_or("not read"),
+            p.nature.as_deref().unwrap_or("not read"),
+            p.stats.iter().filter(|v| v.is_some()).count(),
+            p.sps.iter().filter(|v| v.is_some()).count(),
+        ),
     }
 }
 
@@ -1047,13 +1126,21 @@ const SCAN_EVERY: u64 = 8;
 
 /// Reads a team member's summary page into the scan.
 fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan: &Scan) {
-    let Some(c) = calc else { return };
+    let Some(c) = calc else {
+        crate::diag::changed(
+            "scan",
+            "team scan: can't read yet, the game data isn't loaded",
+        );
+        return;
+    };
     scan_names(pipeline, image, c, scan, &c.scan_names);
 }
 
 /// Reads a summary into `scan`, for a member named in `names`.
 fn scan_names(pipeline: &mut Pipeline, image: &Image, c: &Calc, scan: &Scan, names: &[String]) {
-    let Ok(Some((Some(species), page))) = pipeline.scan_frame(image, names) else {
+    let read = pipeline.scan_frame(image, names);
+    crate::diag::changed("scan", &scan_note(&read));
+    let Ok(Some((Some(species), page))) = read else {
         return;
     };
     let shown = page

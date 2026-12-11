@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 duelnote-battle = { path = "../duelnote-battle" }
+regex = "1"
 duelnote-calc = { path = "../duelnote-calc" }
 duelnote-capture = { path = "../duelnote-capture" }
 duelnote-data = { path = "../duelnote-data" }
