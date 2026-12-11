@@ -56,7 +56,9 @@ impl Render for Root {
         let length = level.scale(motion::duration::BASE);
         let rise = level.allows_movement();
         let page = gpui_kit::div().size_full().child(view);
-        match (length, self.changes) {
+        // The backdrop stays put behind the fading page, so the window's own
+        // colour never shows through.
+        let page = match (length, self.changes) {
             (Some(length), n) if n > 0 => page
                 .with_animation(("page", n), motion::settle(length), move |el, t| {
                     let el = el.opacity(t);
@@ -68,7 +70,8 @@ impl Render for Root {
                 })
                 .into_any_element(),
             _ => page.into_any_element(),
-        }
+        };
+        components::backdrop().child(page)
     }
 }
 
