@@ -31,8 +31,12 @@ const HUD_ICON_EVERY: u32 = 3;
 /// And against every cached picture only this often, as that is slow.
 const HUD_ALL_EVERY: u32 = 30;
 
-/// Until calibrated, the layout's labels are looked for this often (frames).
+/// Until the layout settles, its labels are looked for this often (frames),
+/// doubling up to `CALIBRATE_MOST` while checks find nothing new.
 const CALIBRATE_EVERY: u32 = 20;
+const CALIBRATE_MOST: u32 = 80;
+/// Checks in a row that must agree on the layout before it is settled.
+const CALIBRATE_AGREE: u8 = 3;
 
 /// How often preview icons are matched while a preview is up.
 const ICON_EVERY: Duration = Duration::from_millis(500);
@@ -95,8 +99,16 @@ pub struct Pipeline {
     preview_crops: [Option<Image>; 6],
     picks: [Option<String>; 6],
     learned: Vec<IconRgba>,
-    /// The layout has been checked against labels on this screen.
+    /// The layout has been checked against labels on this screen often
+    /// enough (see `CALIBRATE_AGREE`) to stop checking.
     calibrated: bool,
+    /// Checks in a row that agreed on the layout, each with enough labels.
+    agreeing: u8,
+    /// Frames between checks, and the frame of the next one.
+    check_gap: u32,
+    next_check: u32,
+    /// The frame size the layout was checked for.
+    frame_size: (u32, u32),
     /// The game's scale the picture matchers were built for.
     icons_scale: f32,
     /// Battle messages read, and frames with a health box read, since the
@@ -180,6 +192,10 @@ impl Pipeline {
             learned,
             trainer_votes: Vec::new(),
             calibrated: false,
+            agreeing: 0,
+            check_gap: CALIBRATE_EVERY,
+            next_check: 0,
+            frame_size: (0, 0),
             icons_scale: 1.,
             messages_seen: 0,
             health_seen: 0,
@@ -232,17 +248,21 @@ impl Pipeline {
             let beta = if shape.beta { " (beta)" } else { "" };
             self.note(format!("layout  {}{beta}", shape.name));
             self.reader.set_profile(shape);
-            self.calibrated = false;
+        }
+        if (image.width, image.height) != self.frame_size {
+            self.frame_size = (image.width, image.height);
+            self.recheck_layout();
             self.messages_seen = 0;
             self.health_seen = 0;
             self.scale_tries = 0;
         }
         self.size_pictures(image);
-        // Until the layout lines up with this screen, look for its labels now
+        // Until the layout settles on this screen, look for its labels now
         // and then, and correct every region from where they are.
-        if !self.calibrated && self.frames.is_multiple_of(CALIBRATE_EVERY) {
+        if !self.calibrated && self.frames >= self.next_check {
             self.calibrate(image);
             self.size_pictures(image);
+            self.next_check = self.frames + self.check_gap;
         }
         let t = Instant::now();
         let now = self.reader.read(image).map_err(|e| e.to_string())?;
@@ -464,7 +484,7 @@ impl Pipeline {
         ));
         self.reader.set_scale(by);
         self.reader.set_fit(None);
-        self.calibrated = false;
+        self.recheck_layout();
         self.messages_seen = 0;
         self.health_seen = 0;
     }
@@ -488,7 +508,17 @@ impl Pipeline {
         self.hud_all = None;
     }
 
+    /// Starts checking the layout again from the beginning.
+    fn recheck_layout(&mut self) {
+        self.calibrated = false;
+        self.agreeing = 0;
+        self.check_gap = CALIBRATE_EVERY;
+        self.next_check = self.frames;
+    }
+
     fn calibrate(&mut self, image: &Image) {
+        // Each check that changes nothing waits longer for the next.
+        self.check_gap = (self.check_gap * 2).min(CALIBRATE_MOST);
         let Ok(lines) = self.scan_lines(image) else {
             return;
         };
@@ -575,6 +605,24 @@ impl Pipeline {
             None => 0,
         };
         let (by, fit, _) = scored[chosen];
+        // Labels far from every layout (menus that sit elsewhere, such as the
+        // switch screen's) or a game area past the frame's edges: a misread,
+        // so the layout stays as it is.
+        let off = error(chosen).is_some_and(|e| e > LABELS_TOO_FAR);
+        let outside = fit.is_some_and(|f| {
+            let (w, h) = (image.width as f32, image.height as f32);
+            f.left < -w * 0.01
+                || f.left + f.width > w * 1.01
+                || f.vertical
+                    .is_some_and(|(top, ht)| top < -h * 0.01 || top + ht > h * 1.01)
+        });
+        if off || outside {
+            self.note(format!(
+                "layout  labels don't fit any layout (off by {:.1}%): keeping this one",
+                error(chosen).unwrap_or(0.) * 100.
+            ));
+            return;
+        }
         if by != profile.scale_by {
             self.note(format!(
                 "layout  menus sized by the screen's {}: labels off by {:.1}% against {:.1}%",
@@ -599,11 +647,22 @@ impl Pipeline {
                 Some((top, h)) => format!("layout  game area from y {:.0} to {:.0}", top, top + h),
             }),
         }
-        let moved = fit != profile.fit || by != profile.scale_by;
+        let moved = !same_layout(
+            (profile.scale_by, profile.fit),
+            (by, fit),
+            image.width,
+            image.height,
+        );
         self.reader.set_fit(fit);
-        self.calibrated = enough;
-        // Preview icons cropped where the old layout put them are no use.
+        self.agreeing = match (moved, enough) {
+            (_, false) => 0,
+            (true, true) => 1,
+            (false, true) => self.agreeing + 1,
+        };
+        self.calibrated = self.agreeing >= CALIBRATE_AGREE;
         if moved {
+            self.check_gap = CALIBRATE_EVERY;
+            // Preview icons cropped where the old layout put them are no use.
             self.preview = Default::default();
             self.preview_crops = Default::default();
         }
@@ -861,12 +920,42 @@ impl Pipeline {
 /// A possible layout, with how far off the labels are on it and how many.
 type Scored = (ScaleBy, Option<Fit>, Option<(f32, usize)>);
 
+/// Labels further than this (share of the frame's height) from where the best
+/// layout puts them are a misread, not a layout to use.
+const LABELS_TOO_FAR: f32 = 0.03;
+
 /// How far off (share of the frame's height) the usual layout must be before
 /// a single label may switch it.
 const ONE_LABEL_OFF: f32 = 0.015;
 
 /// Battle messages read with no health box before the layout is doubted.
 const HEALTH_CHECK_MESSAGES: u32 = 15;
+
+/// Whether two layouts put things in the same place, give or take reading
+/// error (half a percent of the frame).
+fn same_layout(
+    a: (ScaleBy, Option<Fit>),
+    b: (ScaleBy, Option<Fit>),
+    width: u32,
+    height: u32,
+) -> bool {
+    let (w, h) = (width as f32, height as f32);
+    let near = |x: f32, y: f32, of: f32| (x - y).abs() <= of * 0.005;
+    a.0 == b.0
+        && match (a.1, b.1) {
+            (None, None) => true,
+            (Some(f), Some(g)) => {
+                near(f.left, g.left, w)
+                    && near(f.width, g.width, w)
+                    && match (f.vertical, g.vertical) {
+                        (None, None) => true,
+                        (Some((ft, fh)), Some((gt, gh))) => near(ft, gt, h) && near(fh, gh, h),
+                        _ => false,
+                    }
+            }
+            _ => false,
+        }
+}
 
 fn scale_name(by: ScaleBy) -> &'static str {
     match by {
@@ -963,6 +1052,36 @@ fn load_icon_list(dir: &Path) -> Option<Vec<IconRgba>> {
 mod tests {
     use super::*;
     use duelnote_battle::{event::EventKind, message::parse};
+
+    #[test]
+    fn layouts_a_pixel_apart_are_the_same_layout() {
+        let bars = |left: f32| Some(Fit::across(left, 2992.));
+        let (w, h) = (3200, 1224);
+        assert!(same_layout(
+            (ScaleBy::Height, bars(90.)),
+            (ScaleBy::Height, bars(91.)),
+            w,
+            h
+        ));
+        assert!(!same_layout(
+            (ScaleBy::Height, bars(90.)),
+            (ScaleBy::Height, bars(140.)),
+            w,
+            h
+        ));
+        assert!(!same_layout(
+            (ScaleBy::Height, bars(90.)),
+            (ScaleBy::Width, bars(90.)),
+            w,
+            h
+        ));
+        assert!(!same_layout(
+            (ScaleBy::Height, None),
+            (ScaleBy::Height, bars(90.)),
+            w,
+            h
+        ));
+    }
 
     #[test]
     fn saves_battles_with_their_crops() {
