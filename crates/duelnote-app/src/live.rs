@@ -61,6 +61,8 @@ pub mod keys {
     pub const RECORDING: &str = "recording";
     pub const SETUP_DONE: &str = "setup_done";
     pub const DIAGNOSTIC_LOG: &str = "diagnostic_log";
+    /// The phone's wireless adb address, kept to reconnect after adb restarts.
+    pub const PHONE_ADDRESS: &str = "phone_address";
     /// Windows and macOS: the window to read, by its app and title.
     pub const WINDOW_APP: &str = "window_app";
     pub const WINDOW_TITLE: &str = "window_title";
@@ -257,6 +259,20 @@ fn now_ms() -> i64 {
 }
 
 /// Starts the source the user picked. Phone needs scrcpy's server.
+/// The phones adb can see now, by serial ("192.168.1.7:5555" when wireless).
+fn adb_devices(adb: &Path) -> Vec<String> {
+    let mut cmd = std::process::Command::new(adb);
+    duelnote_capture::quiet(&mut cmd);
+    let Ok(out) = cmd.arg("devices").output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.strip_suffix("\tdevice").map(str::to_string))
+        .collect()
+}
+
 fn source_setting(store: Option<&Store>) -> String {
     store
         .and_then(|s| s.setting(keys::SOURCE).ok().flatten())
@@ -329,9 +345,36 @@ fn open_source(
                 .and_then(ServerFile::bundled)
                 .or_else(ServerFile::system)
                 .ok_or("Duelnote's phone helper is missing: reinstall Duelnote")?;
+            let adb = paths.adb().ok_or("adb wasn't found: get it in Settings")?;
+            // Wireless adb forgets the phone when adb restarts; reconnect to
+            // the address that worked last time.
+            if adb_devices(&adb).is_empty()
+                && let Some(address) =
+                    store.and_then(|s| s.setting(keys::PHONE_ADDRESS).ok().flatten())
+            {
+                let mut cmd = std::process::Command::new(&adb);
+                duelnote_capture::quiet(&mut cmd);
+                let _ = cmd.args(["connect", &address]).output();
+                if adb_devices(&adb).is_empty() {
+                    return Err(format!(
+                        "No phone found. Couldn't reconnect to {address}: check wireless debugging is on"
+                    ));
+                }
+            }
             let mut options = PhoneOptions::new(server);
-            options.adb = Some(paths.adb().ok_or("adb wasn't found: get it in Settings")?);
-            options.serial = env::var("DUELNOTE_PHONE").ok();
+            options.adb = Some(adb);
+            // adb refuses unnamed commands when it sees more than one device,
+            // as when one phone is on both USB and wireless: name one.
+            options.serial = env::var("DUELNOTE_PHONE").ok().or_else(|| {
+                let devices = adb_devices(options.adb.as_deref()?);
+                if devices.len() < 2 {
+                    return None;
+                }
+                let saved = store.and_then(|s| s.setting(keys::PHONE_ADDRESS).ok().flatten());
+                saved
+                    .filter(|a| devices.contains(a))
+                    .or_else(|| devices.into_iter().next())
+            });
             options.display_id = env::var("DUELNOTE_PHONE_DISPLAY")
                 .ok()
                 .and_then(|d| d.parse().ok());
@@ -456,6 +499,14 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             }
             if !connected {
                 connected = true;
+                // Remember a wireless phone's address for reconnecting later.
+                if what == "phone"
+                    && let Some(adb) = paths.adb()
+                    && let Some(address) = adb_devices(&adb).into_iter().find(|d| d.contains(':'))
+                    && let Some(store) = store.as_mut()
+                {
+                    let _ = store.set_setting(keys::PHONE_ADDRESS, &address);
+                }
                 let text = match what {
                     "recording" => "Playing a recording".to_string(),
                     "phone" => "Phone connected".to_string(),
