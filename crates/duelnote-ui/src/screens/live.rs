@@ -22,7 +22,7 @@ use crate::{
     theme::{
         color,
         layout::{self, Breakpoint},
-        space, text,
+        radius, space, text,
     },
 };
 
@@ -392,6 +392,29 @@ impl LiveView {
             SourceKind::Recording => "in the recording",
         };
         let paste = self.on_paste_team.clone();
+        let step = |n: &str, text: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(space::S5)
+                .child(
+                    div()
+                        .size(px(26.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(radius::PILL)
+                        .bg(color::VEIL_2)
+                        .type_style(text::CAPTION, text::STRONG, color::TEXT)
+                        .child(n.to_string()),
+                )
+                .child(
+                    div()
+                        .type_style(text::BODY, text::REGULAR, color::TEXT)
+                        .child(text),
+                )
+        };
         let mut col = div()
             .w(px(560.))
             .flex()
@@ -407,9 +430,14 @@ impl LiveView {
             )
             .child(
                 div()
-                    .type_style(text::BODY, text::REGULAR, color::SOFT)
-                    .child(format!(
-                        "Start a battle {place}. Duelnote picks it up at team preview."
+                    .mt(space::S3)
+                    .flex()
+                    .flex_col()
+                    .gap(space::S4)
+                    .child(step("1", format!("Start a battle {place}.")))
+                    .child(step(
+                        "2",
+                        "Duelnote takes over at team preview: nothing to press here.".to_string(),
                     )),
             )
             .child(
@@ -990,8 +1018,18 @@ impl LiveView {
                     .flex_col()
                     .items_center()
                     .gap(space::S3)
+                    .min_h_0()
                     .child(dial_block(data, demo, self.saved, self.review_button()))
-                    .child(Spine::new(("spine", e), log_items(data, None))),
+                    // The log scrolls on its own, under the dial.
+                    .child(
+                        div()
+                            .id("spine-scroll")
+                            .w_full()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .child(Spine::new(("spine", e), log_items(data, None)).fill(false)),
+                    ),
             )
             .child(side(
                 "them-col",
