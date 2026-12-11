@@ -205,8 +205,91 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
     (out.has_stats() || out.has_moves()).then_some(out)
 }
 
+/// The species a line names, from `species`. Forms count: a form word on
+/// the same row ("Floette", then "Eternal Flower") picks that form, and a
+/// base name whose only form in `species` (Megas aside) is one form means
+/// that form ("Floette" when only Floette-Eternal is in the game).
+pub fn species_on_line(line: &Line, lines: &[Line], species: &[String]) -> Option<String> {
+    use crate::names::similarity;
+    let direct = species.iter().find(|s| similarity(&line.text, s) >= 0.9);
+    let base = |s: &str| s.split('-').next().unwrap_or(s).to_string();
+    let forms: Vec<&String> = species
+        .iter()
+        .filter(|s| s.contains('-') && !s.contains("-Mega") && !s.contains("-Gmax"))
+        .filter(|s| similarity(&line.text, &base(s)) >= 0.9)
+        .collect();
+    // Words to the right on the same row, where the summary names the form.
+    let row: Vec<String> = lines
+        .iter()
+        .filter(|l| l.x > line.x && l.y.abs_diff(line.y) < line.height.max(1))
+        .flat_map(|l| {
+            l.text
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let by_word = forms.iter().find(|f| {
+        f.split('-')
+            .skip(1)
+            .any(|w| row.iter().any(|r| r == &w.to_lowercase()))
+    });
+    by_word
+        .copied()
+        .or(direct)
+        .or_else(|| (forms.len() == 1).then(|| forms[0]))
+        .cloned()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn form_names_come_from_the_row_or_the_only_form() {
+        use super::{Line, species_on_line};
+        let at = |x: u32, y: u32, text: &str| Line {
+            x,
+            y,
+            width: 160,
+            height: 50,
+            text: text.into(),
+        };
+        let species: Vec<String> = [
+            "Floette-Eternal",
+            "Floette-Mega",
+            "Rotom",
+            "Rotom-Wash",
+            "Rotom-Heat",
+            "Latias",
+        ]
+        .map(String::from)
+        .into();
+        let floette = [at(870, 1049, "Floette"), at(1007, 1052, "Eternal Flower")];
+        assert_eq!(
+            species_on_line(&floette[0], &floette, &species).as_deref(),
+            Some("Floette-Eternal")
+        );
+        // Without the form line: still the only form besides the Mega.
+        assert_eq!(
+            species_on_line(&floette[0], &floette[..1], &species).as_deref(),
+            Some("Floette-Eternal")
+        );
+        let rotom = [at(870, 1049, "Rotom"), at(1040, 1050, "Wash Rotom")];
+        assert_eq!(
+            species_on_line(&rotom[0], &rotom, &species).as_deref(),
+            Some("Rotom-Wash")
+        );
+        assert_eq!(
+            species_on_line(&rotom[0], &rotom[..1], &species).as_deref(),
+            Some("Rotom")
+        );
+        let latias = [at(870, 1049, "Latias")];
+        assert_eq!(
+            species_on_line(&latias[0], &latias, &species).as_deref(),
+            Some("Latias")
+        );
+        let nothing = [at(870, 1049, "No.670")];
+        assert_eq!(species_on_line(&nothing[0], &nothing, &species), None);
+    }
     use super::*;
 
     fn line(x: u32, y: u32, w: u32, text: &str) -> Line {

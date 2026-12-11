@@ -617,13 +617,10 @@ impl Pipeline {
         let Some(page) = read_summary(&lines) else {
             return Ok(None);
         };
-        let named: Vec<(&Line, &String)> = lines
+        let named: Vec<(&Line, String)> = lines
             .iter()
             .filter_map(|l| {
-                species
-                    .iter()
-                    .find(|s| duelnote_battle::names::similarity(&l.text, s) >= 0.9)
-                    .map(|s| (l, s))
+                duelnote_battle::scan::species_on_line(l, &lines, species).map(|s| (l, s))
             })
             .collect();
         // Behind a chosen member's name the box is lit: green well above blue.
@@ -643,7 +640,7 @@ impl Pipeline {
         let member = named
             .iter()
             .max_by_key(|(l, _)| lit(l))
-            .map(|(_, s)| (*s).clone());
+            .map(|(_, s)| s.clone());
         Ok(Some((member, page)))
     }
 
