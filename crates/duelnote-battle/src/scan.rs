@@ -79,6 +79,13 @@ fn is_pp(text: &str) -> bool {
         && b.chars().all(|c| c.is_ascii_digit())
 }
 
+/// "/12": the maximum PP, which the move menu writes under the current PP.
+fn is_max_pp(text: &str) -> bool {
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    t.strip_prefix('/')
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
 fn is_number(text: &str) -> bool {
     let t = text.trim();
     !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
@@ -167,8 +174,9 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
         moves.sort_by_key(|l| l.y);
         out.moves = moves.iter().map(|l| l.text.trim().to_string()).collect();
     } else {
-        // In battle: each move sits on a row with its PP.
-        out.moves = lines
+        // In battle: each move sits on a row with its PP ("7 /8"), or, in the
+        // move menu, just above-left of its maximum PP ("/12").
+        let mut found: Vec<&Line> = lines
             .iter()
             .filter(|l| is_pp(&l.text))
             .filter_map(|p| {
@@ -176,9 +184,22 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
                     .iter()
                     .filter(|l| l.x < p.x && l.beside(p) && !is_pp(&l.text))
                     .max_by_key(|l| l.x)
-                    .map(|l| l.text.trim().to_string())
             })
             .collect();
+        for p in lines.iter().filter(|l| is_max_pp(&l.text)) {
+            let near = lines
+                .iter()
+                .filter(|l| l.x < p.x && !is_number(&l.text) && !is_max_pp(&l.text))
+                .filter(|l| l.y + l.height / 2 <= p.y + p.height && l.y + 2 * p.height >= p.y)
+                .max_by_key(|l| (l.y, l.x));
+            if let Some(name) = near
+                && !found.contains(&name)
+            {
+                found.push(name);
+            }
+        }
+        found.sort_by_key(|l| l.y);
+        out.moves = found.iter().map(|l| l.text.trim().to_string()).collect();
     }
     out.moves.truncate(4);
     (out.has_stats() || out.has_moves()).then_some(out)
@@ -263,6 +284,36 @@ mod tests {
         assert_eq!(
             s.sps,
             [Some(2), Some(32), Some(0), Some(0), Some(0), Some(32)]
+        );
+    }
+
+    #[test]
+    fn reads_the_move_menu() {
+        // Lines as read off the move menu (positions from a real frame).
+        let lines = [
+            line(2576, 388, 145, "Battle Info"),
+            line(2745, 569, 82, "12"),
+            line(2412, 591, 180, "Meteor Mash"),
+            line(2778, 617, 73, "/12"),
+            line(2387, 650, 246, "△ Not very effective"),
+            line(2745, 717, 78, "16"),
+            line(2412, 737, 135, "Ice Punch"),
+            line(2780, 762, 71, "/16"),
+            line(2410, 792, 122, "Effective"),
+            line(2738, 861, 86, "20"),
+            line(2408, 877, 106, "Agility"),
+            line(2784, 909, 64, "/20"),
+            line(2745, 1008, 79, "12"),
+            line(2411, 1029, 156, "Earthquake"),
+            line(2779, 1052, 74, "/12"),
+            line(264, 1086, 160, "Metagross"),
+            line(2383, 1087, 149, "O Effective"),
+            line(2610, 1155, 77, "Back"),
+        ];
+        let s = read_summary(&lines).unwrap();
+        assert_eq!(
+            s.moves,
+            ["Meteor Mash", "Ice Punch", "Agility", "Earthquake"]
         );
     }
 

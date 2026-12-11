@@ -435,6 +435,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     // Casual or Ranked, from the preview, kept until the battle is saved.
     let mut battle_mode: Option<String> = None;
     let mut tally = Tally::default();
+    // Your team as read off info screens during battles.
+    let live_scan = Scan::default();
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -526,6 +528,27 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             let read_started = std::time::Instant::now();
             if frames.is_multiple_of(SCAN_EVERY) && scan.lock().is_ok_and(|s| s.active) {
                 scan_frame(&mut pipeline, &image, calc.as_ref(), &scan);
+            }
+            // During a battle, now and then read the whole screen: an info
+            // screen you open shows your moves, ability, item and stats.
+            let mut seen_more = false;
+            if !events.is_empty() && frames.is_multiple_of(LIVE_SCAN_EVERY) {
+                let before = live_scan.lock().map(|s| s.members.len()).unwrap_or(0);
+                // Only your own side's names, so their Pokémon on the same
+                // screen can't take your moves.
+                let yours: Vec<String> = pipeline
+                    .state()
+                    .own
+                    .team
+                    .iter()
+                    .map(|m| m.name.clone())
+                    .collect();
+                if let Some(c) = calc.as_ref().filter(|_| !yours.is_empty()) {
+                    scan_names(&mut pipeline, &image, c, &live_scan, &yours);
+                }
+                seen_more = live_scan
+                    .lock()
+                    .is_ok_and(|s| s.members.len() != before || s.last.is_some());
             }
             let outputs = match pipeline.frame(frame.time, &image) {
                 Ok(o) => o,
@@ -675,14 +698,29 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     Output::Note(_) | Output::Message(_) => {}
                 }
             }
-            if changed {
-                let team = playing(&teams, pipeline.state());
+            if changed || seen_more {
+                // A saved team, or else what the info screens have shown.
+                let team = playing(&teams, pipeline.state()).or_else(|| {
+                    let read = live_scan.lock().ok()?.team();
+                    (!read.is_empty()).then_some((0, read))
+                });
                 let panels = calc
                     .as_ref()
                     .zip(team.as_ref())
                     .map(|(c, (_, t))| panels_for(c, t, &pipeline))
                     .unwrap_or_default();
                 let mut data = live_data(&events, panels, book.as_ref());
+                // Moves read off an info screen count as seen too.
+                if let Some(active) = data.you.active.first()
+                    && let Ok(s) = live_scan.lock()
+                    && let Some(m) = s
+                        .members
+                        .iter()
+                        .find(|m| duelnote_battle::names::same_mon(&active.name, &m.species))
+                    && m.moves.len() > data.your_moves.len()
+                {
+                    data.your_moves = m.moves.clone();
+                }
                 data.speed_cue = calc
                     .as_ref()
                     .zip(team.as_ref())
@@ -725,6 +763,10 @@ fn met_before(store: &Store, trainer: &str) -> Option<LastTimeData> {
         &jiff::tz::TimeZone::system(),
     )
 }
+
+/// During a battle, the whole screen is read this often (in frames), to
+/// pick up info screens.
+const LIVE_SCAN_EVERY: u64 = 12;
 
 /// How often the diagnostic log gets a summary.
 const DIAG_EVERY: Duration = Duration::from_secs(10);
@@ -781,7 +823,12 @@ const SCAN_EVERY: u64 = 8;
 /// Reads a team member's summary page into the scan.
 fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan: &Scan) {
     let Some(c) = calc else { return };
-    let Ok(Some((Some(species), page))) = pipeline.scan_frame(image, &c.book.species()) else {
+    scan_names(pipeline, image, c, scan, &c.book.species());
+}
+
+/// Reads a summary into `scan`, for a member named in `names`.
+fn scan_names(pipeline: &mut Pipeline, image: &Image, c: &Calc, scan: &Scan, names: &[String]) {
+    let Ok(Some((Some(species), page))) = pipeline.scan_frame(image, names) else {
         return;
     };
     let shown = page
