@@ -2,6 +2,7 @@
 //! source and reports what came out. Recordings are listed in the git-ignored
 //! `tools/local.toml`; nothing read from them is ever written into the repo.
 
+mod ffdecode;
 mod hudicons;
 mod vision;
 
@@ -39,7 +40,9 @@ struct Recordings {
 }
 
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
-[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle] [--saved] [--team A,B,..]\n\
+[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle] [--saved] [--team A,B,..] [--app-decoder] [--compare-decoders]\n\
+Files are decoded with ffmpeg on every core when it gives the app's exact frames;\n\
+--app-decoder uses the app's own decoder instead, --compare-decoders checks they agree\n\
 Several recordings with --vision run side by side, one process each, and print in order.\n\
 --battle: keeps each recording's battles in target/replay-frames/NAME.db (fresh each run) and, for a\n\
 whole recording, what was read in NAME.observations.json\n\
@@ -63,6 +66,8 @@ struct Args {
     vision: bool,
     battle: bool,
     saved: bool,
+    app_decoder: bool,
+    compare_decoders: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -78,6 +83,8 @@ fn parse_args() -> Result<Args, String> {
         vision: false,
         battle: false,
         saved: false,
+        app_decoder: false,
+        compare_decoders: false,
     };
     let mut it = std::env::args().skip(1);
     let secs = |v: Option<String>| -> Result<Duration, String> {
@@ -99,6 +106,8 @@ fn parse_args() -> Result<Args, String> {
                 args.battle = true;
             }
             "--saved" => args.saved = true,
+            "--app-decoder" => args.app_decoder = true,
+            "--compare-decoders" => args.compare_decoders = true,
             "--start" => args.start = secs(it.next())?,
             "--team" => {
                 let list = it.next().ok_or(USAGE)?;
@@ -171,7 +180,12 @@ fn replay(path: &Path, args: &Args) -> Result<(), String> {
         start: args.start,
         end: args.end,
     };
-    report(&name, play_file(options), args, None)
+    let stream = if args.pace == Pace::Fastest && !args.app_decoder && ffdecode::usable(path) {
+        ffdecode::play(options)
+    } else {
+        play_file(options)
+    };
+    report(&name, stream, args, None)
 }
 
 fn watch_phone(args: &Args) -> Result<(), String> {
@@ -413,6 +427,9 @@ fn main() -> ExitCode {
             return watch_card(index, &args);
         }
         let paths = files(&args.target)?;
+        if args.compare_decoders {
+            return paths.iter().try_for_each(|p| ffdecode::compare(p));
+        }
         if paths.len() > 1 && args.vision && !args.saved {
             return side_by_side(&paths, &args.target);
         }
