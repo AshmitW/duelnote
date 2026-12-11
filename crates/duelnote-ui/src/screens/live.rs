@@ -744,12 +744,12 @@ fn side_cards(
         let (role, title, line) = match side {
             Side::You => (
                 "You",
-                "Waiting for your first Pokémon",
+                "Waiting for your first battler",
                 "Fills in when it's sent out, or when you open its info in the game",
             ),
             Side::Them => (
                 "Opponent",
-                "Waiting for their first Pokémon",
+                "Waiting for their first battler",
                 "Their team shows at team preview",
             ),
         };
@@ -789,7 +789,7 @@ fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
             .child(div().grid().grid_cols(2).gap(space::S5).children(slots))
             .when(data.your_moves.len() < 4, |el| {
                 el.child(NoticeCard::new(
-                    "Opening your Pokémon's info in the game helps",
+                    "Opening your team's info in the game helps",
                     "Duelnote reads its moves, ability and stats from that screen.",
                 ))
             });
