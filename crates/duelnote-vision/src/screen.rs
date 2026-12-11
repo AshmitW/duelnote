@@ -235,16 +235,7 @@ impl ScreenReader {
             if reading.confidence < MIN_CONFIDENCE {
                 continue;
             }
-            let seen = if check.prefix {
-                reading
-                    .text
-                    .chars()
-                    .take(check.text.chars().count())
-                    .collect::<String>()
-            } else {
-                reading.text.clone()
-            };
-            if text::similarity(&seen, &check.text) >= check.min_similarity {
+            if shows(&check, &reading.text) {
                 return Ok(check.screen);
             }
         }
@@ -361,6 +352,18 @@ impl ScreenReader {
 
 /// An empty HUD slot shows only background, which reads as a few stray
 /// symbols at best. Names are at least three letters, nearly all letters.
+/// Whether a region's reading is the label a screen check looks for.
+fn shows(check: &crate::profile::ScreenCheck, text: &str) -> bool {
+    let seen = if check.prefix {
+        text.chars()
+            .take(check.text.chars().count())
+            .collect::<String>()
+    } else {
+        text.to_string()
+    };
+    text::similarity(&seen, &check.text) >= check.min_similarity
+}
+
 fn plausible_name(reading: &Reading) -> bool {
     let letters = reading.text.chars().filter(|c| c.is_alphabetic()).count();
     let total = reading.text.chars().filter(|c| !c.is_whitespace()).count();
@@ -401,6 +404,21 @@ fn unchanged(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_label_is_not_the_preview_title() {
+        let profile = crate::profile::Profile::phone();
+        let previews: Vec<_> = profile
+            .screens
+            .iter()
+            .filter(|c| c.screen == ScreenType::TeamPreview)
+            .collect();
+        let any = |text: &str| previews.iter().any(|c| shows(c, text));
+        assert!(any("Select 3 for battle"));
+        assert!(any("Select 4 for battle"));
+        assert!(!any("SELECTRIC"));
+        assert!(!any("ELECTRIC"));
+    }
 
     #[test]
     fn thumbnails_spot_changes() {

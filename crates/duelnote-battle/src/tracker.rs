@@ -150,8 +150,12 @@ impl Tracker {
             }
             Observation::Message { text, confidence } => {
                 let parsed = message::parse(&text);
-                // Unrecognised one-word readings are scenery, not messages.
-                if matches!(parsed, Message::Unknown(_)) && text.split_whitespace().count() < 2 {
+                // Unrecognised short readings ("N WAW" off the edge of a bar)
+                // are scenery, not messages: one would start a turn of its own.
+                let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+                if matches!(parsed, Message::Unknown(_))
+                    && (text.split_whitespace().count() < 3 || letters < 8)
+                {
                     return out;
                 }
                 if !self.active {
@@ -358,6 +362,25 @@ mod tests {
             phase,
             format: None,
         }
+    }
+
+    #[test]
+    fn a_stray_reading_while_choosing_does_not_start_a_turn() {
+        let mut t = Tracker::new();
+        t.observe(
+            s(0),
+            Observation::Preview {
+                format: Format::Singles,
+                opponents: vec![Some("aggron".into())],
+            },
+        );
+        t.observe(s(1), msg("Teo sent out Aggron!"));
+        t.observe(s(2), screen(Phase::Choosing));
+        assert!(t.observe(s(3), msg("N WAW")).is_empty());
+        t.observe(s(4), screen(Phase::Choosing));
+        let e = t.observe(s(5), msg("The opposing Aggron used Iron Head!"));
+        assert_eq!(e[0].kind, EventKind::TurnStarted);
+        assert_eq!(e[0].turn, 1);
     }
 
     #[test]

@@ -47,6 +47,8 @@ battle_mode = { anchor = "top-center", rect = [772, 19, 199, 51] }
 switch_tab = { anchor = "top-center", rect = [790, 104, 205, 56] }
 results_continue = { anchor = "bottom-center", rect = [1350, 950, 320, 84] }
 target_battle_info = { anchor = "bottom-center", rect = [960, 975, 150, 56] }
+# The battle log's header, placed from the phone layout.
+log_turn = { anchor = "top-center", rect = [866, 55, 194, 67] }
 
 opp_icon_1 = { anchor = "top-right", rect = [1590, 152, 160, 130] }
 opp_icon_2 = { anchor = "top-right", rect = [1590, 278, 160, 130] }
@@ -59,6 +61,12 @@ opp_icon_6 = { anchor = "top-right", rect = [1590, 782, 160, 130] }
 screen = "results"
 region = "results_continue"
 text = "Continue Battling"
+
+[[screens]]
+screen = "battle-log"
+region = "log_turn"
+text = "Turn"
+prefix = true
 
 [[screens]]
 screen = "target-panel"

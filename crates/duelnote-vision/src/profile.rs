@@ -50,6 +50,8 @@ pub enum ScreenType {
     TargetPanel,
     Switch,
     BattleInfo,
+    /// The battle log, opened mid-turn: its lines are old messages.
+    BattleLog,
     Results,
     /// Anything else: animations, menus, loading.
     Other,

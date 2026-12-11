@@ -44,6 +44,8 @@ switch_tab = { anchor = "top-center", rect = [1300, 112, 240, 72] }
 results_continue = { anchor = "bottom-center", rect = [1935, 1078, 375, 100] }
 # Doubles target panel: "Battle Info" moves to the bottom middle.
 target_battle_info = { anchor = "bottom-center", rect = [1500, 1115, 170, 64] }
+# The battle log's header, "Turn 4" between two arrows.
+log_turn = { anchor = "top-center", rect = [1390, 62, 220, 76] }
 
 # The picture in each health box, with room around it for the matcher.
 opp_hud_icon_right = { anchor = "top-right", rect = [2340, 20, 260, 200] }
@@ -66,6 +68,13 @@ screen = "results"
 region = "results_continue"
 text = "Continue Battling"
 
+# Lines in the battle log were said on earlier turns: none start a new one.
+[[screens]]
+screen = "battle-log"
+region = "log_turn"
+text = "Turn"
+prefix = true
+
 [[screens]]
 screen = "target-panel"
 region = "target_battle_info"
@@ -74,8 +83,18 @@ text = "Battle Info"
 [[screens]]
 screen = "team-preview"
 region = "preview_title"
-text = "Select"
+text = "Select 3"
 prefix = true
+min_similarity = 0.85
+
+# The digit and the stricter match matter: the switch screen's "ELECTRIC"
+# type, with its lightning icon in front, can read as "SELECTRIC".
+[[screens]]
+screen = "team-preview"
+region = "preview_title"
+text = "Select 4"
+prefix = true
+min_similarity = 0.85
 
 [[screens]]
 screen = "switch"
