@@ -45,6 +45,12 @@ pub enum Observation {
     },
     /// A message that has finished showing.
     Message { text: String, confidence: f32 },
+    /// A health box's picture says which species the shown name is.
+    Identified {
+        side: Side,
+        name: String,
+        species: String,
+    },
 }
 
 #[derive(Default)]
@@ -125,6 +131,21 @@ impl Tracker {
             } => {
                 if let Some(event) = self.hud(time, side, name, hp, confidence) {
                     out.push(event);
+                }
+            }
+            Observation::Identified {
+                side,
+                name,
+                species,
+            } => {
+                if self.active {
+                    out.push(self.push(
+                        time,
+                        Some(side),
+                        EventKind::Identified { mon: name, species },
+                        None,
+                        1.,
+                    ));
                 }
             }
             Observation::Message { text, confidence } => {

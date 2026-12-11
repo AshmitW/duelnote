@@ -45,6 +45,12 @@ results_continue = { anchor = "bottom-center", rect = [1935, 1078, 375, 100] }
 # Doubles target panel: "Battle Info" moves to the bottom middle.
 target_battle_info = { anchor = "bottom-center", rect = [1500, 1115, 170, 64] }
 
+# The picture in each health box, with room around it for the matcher.
+opp_hud_icon_right = { anchor = "top-right", rect = [2340, 20, 260, 200] }
+opp_hud_icon_left = { anchor = "top-right", rect = [1890, 20, 260, 200] }
+own_hud_icon_a = { anchor = "bottom-left", rect = [40, 1024, 260, 200] }
+own_hud_icon_b = { anchor = "bottom-left", rect = [490, 1024, 260, 200] }
+
 # Team preview: the opponent's six icons, top to bottom.
 opp_icon_1 = { anchor = "top-right", rect = [2222, 168, 160, 142] }
 opp_icon_2 = { anchor = "top-right", rect = [2222, 309, 160, 142] }

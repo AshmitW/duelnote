@@ -25,7 +25,7 @@ pub use chrome::{AppBar, JourneyPill, Navigate, Page, Step, backdrop};
 pub use dial::{Clocks, InlineTimer, TurnDial, waiting_ring};
 pub use health::{HealthBar, HealthCurve};
 pub use history::{HistoryRow, Segmented, day_pill};
-pub use preview::{PreviewRow, TagStyle};
+pub use preview::{AskBox, PreviewRow, TagStyle};
 pub use primitives::{
     Backing, Button, ButtonKind, Disclosure, Pressable, Rich, SectionLabel, Side, Switch, Tag,
     TagKind, TextStyleExt, TypeChip, icon, picture, progress_bar, veil_panel,

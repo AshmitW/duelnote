@@ -119,6 +119,7 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
                     }
                 }
             }
+            EventKind::Identified { .. } => {}
             EventKind::Ended { outcome } => match outcome {
                 Some(Outcome::Won) => lines.push(format!("|win|{you}")),
                 Some(Outcome::Lost) => {
@@ -135,7 +136,7 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
                 }
                 state.apply(e);
                 let before = lines.len();
-                message_lines(&state, m, &mut last_target, &mut lines);
+                message_lines(&state, &end, m, &mut last_target, &mut lines);
                 match m {
                     Message::UsedMove { mon, .. } => {
                         let foe = mon.side.other();
@@ -175,6 +176,7 @@ fn foe(state: &BattleState, side: Side) -> Option<String> {
 
 fn message_lines(
     state: &BattleState,
+    end: &BattleState,
     m: &Message,
     last_target: &mut Option<String>,
     out: &mut Vec<String>,
@@ -193,8 +195,13 @@ fn message_lines(
                     .mon(*side, name)
                     .and_then(|m| m.hp)
                     .map_or("100/100".into(), hp_text);
+                // A nickname stays the name; the species, known by the end
+                // of the battle, goes in the details as Showdown expects.
+                let species = end
+                    .mon(*side, name)
+                    .map_or_else(|| name.clone(), |m| display(&m.name));
                 out.push(format!(
-                    "|switch|{}|{name}, L50|{hp}",
+                    "|switch|{}|{species}, L50|{hp}",
                     ident(state, *side, name)
                 ));
             }
@@ -471,6 +478,48 @@ mod tests {
         assert!(log.contains(
             "|move|p1a: Metagross|Meteor Mash|p2a: Tatsugiri\n|-resisted|p2a: Tatsugiri\n"
         ));
+    }
+
+    #[test]
+    fn nicknames_keep_their_name_and_show_their_species() {
+        let at = |turn, side: Option<Side>, kind| Event {
+            turn,
+            time_ms: 0,
+            side,
+            kind,
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let msg =
+            |turn, text: &str| at(turn, None, EventKind::Message(crate::message::parse(text)));
+        let events = [
+            at(
+                0,
+                None,
+                EventKind::Preview {
+                    format: Format::Singles,
+                    opponents: vec![Some("charizard".into())],
+                },
+            ),
+            msg(0, "Teo sent out Pikachu!"),
+            msg(1, "The opposing Pikachu used Heat Wave!"),
+            at(
+                1,
+                Some(Side::Opponent),
+                EventKind::Identified {
+                    mon: "Pikachu".into(),
+                    species: "charizard".into(),
+                },
+            ),
+        ];
+        let log = showdown_log(&events, "Rin");
+        assert!(
+            log.contains("|switch|p2a: Pikachu|Charizard, L50|100/100"),
+            "{log}"
+        );
+        assert!(log.contains("|move|p2a: Pikachu|Heat Wave|"), "{log}");
     }
 
     #[test]

@@ -17,6 +17,7 @@ pub struct VisionLog {
     store: Option<Store>,
     /// Print only the battle log, not every reading.
     battle_only: bool,
+    hud: Option<crate::hudicons::HudIcons>,
 }
 
 impl VisionLog {
@@ -47,12 +48,17 @@ impl VisionLog {
             pipeline,
             store,
             battle_only,
+            hud: None,
         })
     }
 
     pub fn frame(&mut self, frame: &Frame) -> Result<(), String> {
         let image = Image::new(frame.width, frame.height, frame.rgb.to_vec());
         let out = self.pipeline.frame(frame.time, &image)?;
+        if let Some(h) = self.hud.as_mut() {
+            h.frame(frame.time, &image, &mut self.pipeline, &out);
+            return Ok(());
+        }
         self.report(out);
         Ok(())
     }
@@ -93,7 +99,15 @@ impl VisionLog {
         }
     }
 
+    /// Checks health-box pictures instead of printing readings.
+    pub fn check_hud_icons(&mut self, cache: &Path) {
+        self.hud = Some(crate::hudicons::HudIcons::new(cache));
+    }
+
     pub fn summary(&mut self) -> String {
+        if let Some(h) = &self.hud {
+            return h.summary();
+        }
         let out = self.pipeline.finish();
         self.report(out);
         let (frames, ms) = self.pipeline.stats();
@@ -118,6 +132,7 @@ fn print_event(e: &Event) {
         EventKind::TurnStarted => format!("--- turn {}", e.turn),
         EventKind::Message(m) => format!("{m:?}"),
         EventKind::Hp { mon, hp } => format!("{mon} HP {:?} -> {hp:?}", e.hp_before),
+        EventKind::Identified { mon, species } => format!("{mon} is {species}, by its picture"),
         EventKind::Ended { outcome } => {
             format!("ended: {}", outcome.map(|o| o.label()).unwrap_or("unknown"))
         }

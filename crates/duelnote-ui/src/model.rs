@@ -227,6 +227,14 @@ pub trait Backend {
     fn preview_pick(&self, slot: usize, species: &str) {
         let _ = (slot, species);
     }
+    /// Every species as (value, label), most used first, for searching.
+    fn species_list(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// The user said which species a battler shown by `shown` is.
+    fn name_battler(&self, theirs: bool, shown: &str, species: &str) {
+        let _ = (theirs, shown, species);
+    }
     fn waiting(&self) -> WaitingData {
         WaitingData::default()
     }
@@ -267,6 +275,22 @@ pub struct BattlerData {
     /// Health before the last hit, 0 to 1, for the drain animation.
     pub previous: Option<f32>,
     pub tags: Vec<(String, TagTone)>,
+    /// A small line under the name: "Shown as <nickname>", or that the
+    /// species isn't known yet.
+    pub shown: Option<String>,
+    /// Asks which species a nicknamed battler is.
+    pub ask: Option<AskData>,
+}
+
+/// "Which one is <nickname>?", with the likely species.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskData {
+    pub theirs: bool,
+    /// The name the game shows.
+    pub shown: String,
+    /// (species value, label), best guess first. Empty when nothing was
+    /// recognised: the search opens straight away.
+    pub choices: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

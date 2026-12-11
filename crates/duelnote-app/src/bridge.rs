@@ -20,10 +20,10 @@ use duelnote_infer::{
 };
 use duelnote_pipeline::PreviewSlot;
 use duelnote_ui::model::{
-    BattleResult, BattlerData, BenchData, BetterMove, CalcMoment, HealthData, HistoryEntry,
-    KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData, PracticeTurn,
-    PreviewData, PreviewSlotData, ReviewData, ReviewLine, ReviewTurn, SideData, SnapshotRow,
-    SpeedRow, TagTone, TargetData, ThreatData,
+    AskData, BattleResult, BattlerData, BenchData, BetterMove, CalcMoment, HealthData,
+    HistoryEntry, KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData,
+    PracticeTurn, PreviewData, PreviewSlotData, ReviewData, ReviewLine, ReviewTurn, SideData,
+    SnapshotRow, SpeedRow, TagTone, TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -198,7 +198,7 @@ pub fn live_data(
             .active
             .iter()
             .flatten()
-            .map(|&i| battler(&s.team[i], old))
+            .map(|&i| battler(&s.team[i], old, s, side == Side::Opponent))
             .collect();
         let on_field: Vec<usize> = s.active.iter().flatten().copied().collect();
         let bench = s
@@ -272,7 +272,12 @@ fn line_side(side: Option<Side>) -> LineSide {
     }
 }
 
-fn battler(m: &MonState, before: Option<&SideState>) -> BattlerData {
+fn battler(
+    m: &MonState,
+    before: Option<&SideState>,
+    side: &SideState,
+    theirs: bool,
+) -> BattlerData {
     let figure = match (m.fainted, m.hp) {
         (true, Some(Hp::Exact { max, .. })) => HealthData::Exact { current: 0, max },
         (true, _) => HealthData::Percent(0),
@@ -302,11 +307,41 @@ fn battler(m: &MonState, before: Option<&SideState>) -> BattlerData {
             tags.push((format!("{stat} {sign}{}", stage.unsigned_abs()), tone));
         }
     }
+    let (shown, ask) = if m.pending {
+        // Their preview species not seen yet, those that could know every
+        // move it has used first.
+        let mut open: Vec<&MonState> = side
+            .team
+            .iter()
+            .filter(|o| o.previewed && !o.seen && o.nickname.is_none())
+            .collect();
+        open.sort_by_key(|o| {
+            !m.moves
+                .iter()
+                .all(|mv| duelnote_battle::names::could_know(&o.name, mv))
+        });
+        let choices = open
+            .iter()
+            .map(|o| (o.name.clone(), display_name(&o.name)))
+            .collect();
+        (
+            Some("Nickname, species not known yet".to_string()),
+            Some(AskData {
+                theirs,
+                shown: m.name.clone(),
+                choices,
+            }),
+        )
+    } else {
+        (m.nickname.as_ref().map(|n| format!("Shown as {n}")), None)
+    };
     BattlerData {
         name: display_name(m.mega.as_deref().unwrap_or(&m.name)),
         health: figure,
         previous,
         tags,
+        shown,
+        ask,
     }
 }
 

@@ -628,7 +628,45 @@ impl Backend for StoreBackend {
 
     fn preview_pick(&self, slot: usize, species: &str) {
         if let Some(tx) = self.picks.borrow().as_ref() {
-            let _ = tx.send((slot, species.to_string()));
+            let _ = tx.send(crate::live::Pick::Preview(slot, species.to_string()));
+        }
+    }
+
+    fn species_list(&self) -> Vec<(String, String)> {
+        let Ok(packs) = Packs::open(&pack_source(), &Paths::find(self.path.clone()).packs) else {
+            return Vec::new();
+        };
+        let Some(book) = packs
+            .first(Kind::Sets)
+            .and_then(|s| packs.read(s))
+            .and_then(|sets| SetBook::from_published(&sets).ok())
+        else {
+            return Vec::new();
+        };
+        let usage: Vec<duelnote_infer::usage::UsageBook> = ["singles", "doubles"]
+            .iter()
+            .filter_map(|f| packs.usage(f, 1500).and_then(|s| packs.read(s)))
+            .filter_map(|t| duelnote_infer::usage::UsageBook::from_json(&t).ok())
+            .collect();
+        let used = |name: &str| {
+            usage
+                .iter()
+                .filter_map(|u| u.usage(name))
+                .fold(0., f64::max)
+        };
+        let mut all = book.species();
+        all.sort();
+        all.sort_by(|a, b| used(b).total_cmp(&used(a)));
+        all.into_iter().map(|n| (n.clone(), n)).collect()
+    }
+
+    fn name_battler(&self, theirs: bool, shown: &str, species: &str) {
+        if let Some(tx) = self.picks.borrow().as_ref() {
+            let _ = tx.send(crate::live::Pick::Battler {
+                theirs,
+                shown: shown.to_string(),
+                species: species.to_string(),
+            });
         }
     }
 

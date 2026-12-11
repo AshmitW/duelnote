@@ -32,6 +32,12 @@ own_clock = { anchor = "bottom-left", rect = [324, 862, 110, 54] }
 message = { anchor = "center", rect = [280, 772, 1350, 100] }
 
 preview_title = { anchor = "top-center", rect = [680, 210, 290, 62] }
+# The picture in each health box (placed from the phone layout, unchecked).
+opp_hud_icon_right = { anchor = "top-right", rect = [1393, 26, 260, 200] }
+opp_hud_icon_left = { anchor = "top-right", rect = [996, 26, 260, 200] }
+own_hud_icon_a = { anchor = "bottom-left", rect = [0, 874, 188, 200] }
+own_hud_icon_b = { anchor = "bottom-left", rect = [325, 874, 260, 200] }
+
 # Team preview: the opponent's name on the tag above their six (placed from
 # the phone layout's spacing; not yet checked on Switch footage).
 preview_trainer = { anchor = "top-right", rect = [1535, 96, 320, 46] }

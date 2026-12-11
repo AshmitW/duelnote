@@ -7,7 +7,11 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{prelude::FluentBuilder, *};
+use gpui_kit::{
+    component::input::{InputEvent, InputState},
+    prelude::FluentBuilder,
+    *,
+};
 
 use gpui_component::scroll::ScrollableElement;
 
@@ -58,6 +62,14 @@ pub struct LiveView {
     /// Picks `choosing`; set on each render, where the view's context is at hand.
     chooser: Choose,
     backend: Option<Rc<dyn Backend>>,
+    /// Answers "Which one is <nickname>?"; set on each render.
+    asker: Asker,
+    /// What a species search in progress will name.
+    searching: Option<SearchFor>,
+    search: Option<Entity<InputState>>,
+    _search_changes: Option<Subscription>,
+    /// Every species, most used first, for the search.
+    species: Option<Rc<Vec<(String, String)>>>,
     on_paste_team: Option<Callback>,
     /// Re-reads the waiting page while downloads run.
     download_poll: Option<Task<()>>,
@@ -81,6 +93,11 @@ impl LiveView {
             choosing: 0,
             chooser: Rc::new(|_, _, _| {}),
             backend: None,
+            asker: Asker::default(),
+            searching: None,
+            search: None,
+            _search_changes: None,
+            species: None,
             on_paste_team: None,
             download_poll: None,
         }
@@ -103,6 +120,34 @@ impl LiveView {
                 d.known = None;
                 d
             }),
+            ..Self::new()
+        }
+    }
+
+    /// The sample battle with nicknames: yours placed by its picture, theirs
+    /// not yet, for screenshots.
+    pub fn demo_nickname() -> Self {
+        let mut d = demo_data();
+        if let Some(b) = d.you.active.first_mut() {
+            b.shown = Some("Shown as Sir Chomps".into());
+        }
+        if let Some(b) = d.them.active.first_mut() {
+            b.name = "Sparky".into();
+            b.tags.clear();
+            b.shown = Some("Nickname, species not known yet".into());
+            b.ask = Some(crate::model::AskData {
+                theirs: true,
+                shown: "Sparky".into(),
+                choices: vec![
+                    ("rotom-wash".into(), "Rotom-Wash".into()),
+                    ("raichu".into(), "Raichu".into()),
+                    ("kingambit".into(), "Kingambit".into()),
+                ],
+            });
+        }
+        Self {
+            data: Some(d),
+            demo: true,
             ..Self::new()
         }
     }
@@ -253,7 +298,83 @@ impl LiveView {
         }
     }
 
+    fn make_asker(&mut self, cx: &mut Context<Self>) -> Asker {
+        let pick = cx.listener(|this: &mut Self, a: &(bool, String, String), _, cx| {
+            if let Some(b) = &this.backend {
+                b.name_battler(a.0, &a.1, &a.2);
+            }
+            this.searching = None;
+            cx.notify();
+        });
+        let other = cx.listener(|this: &mut Self, a: &(bool, String), window, cx| {
+            this.open_search(SearchFor::Battler(a.0, a.1.clone()), window, cx)
+        });
+        let close = cx.listener(|this: &mut Self, _: &(), _, cx| {
+            this.searching = None;
+            cx.notify();
+        });
+        let search = self
+            .searching
+            .clone()
+            .zip(self.search.clone())
+            .map(|(target, input)| {
+                let query = input.read(cx).value().trim().to_lowercase();
+                let found = self
+                    .species
+                    .as_deref()
+                    .map(|all| {
+                        all.iter()
+                            .filter(|(_, label)| {
+                                query.is_empty() || label.to_lowercase().contains(&query)
+                            })
+                            .take(8)
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (target, input, found)
+            });
+        Asker {
+            pick: Rc::new(move |t, s, sp, w, cx| pick(&(t, s, sp), w, cx)),
+            other: Rc::new(move |t, s, w, cx| other(&(t, s), w, cx)),
+            close: Rc::new(move |w, cx| close(&(), w, cx)),
+            search,
+        }
+    }
+
+    /// Opens the search over every species for one battler.
+    fn open_search(&mut self, target: SearchFor, window: &mut Window, cx: &mut Context<Self>) {
+        if self.species.is_none() {
+            let all = self
+                .backend
+                .as_ref()
+                .map(|b| b.species_list())
+                .unwrap_or_default();
+            self.species = Some(Rc::new(all));
+        }
+        let input = self
+            .search
+            .get_or_insert_with(|| {
+                cx.new(|cx| InputState::new(window, cx).placeholder("Type a species"))
+            })
+            .clone();
+        if self._search_changes.is_none() {
+            self._search_changes = Some(cx.subscribe(&input, |_, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    cx.notify();
+                }
+            }));
+        }
+        input.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.focus(window, cx);
+        });
+        self.searching = Some(target);
+        cx.notify();
+    }
+
     fn pick(&mut self, slot: usize, species: String, cx: &mut Context<Self>) {
+        self.searching = None;
         if let Some(b) = &self.backend {
             b.preview_pick(slot, &species);
         }
@@ -330,6 +451,23 @@ impl LiveView {
                 )
                 .choices(s.choices.clone())
                 .on_pick(move |species, w, cx| pick(&species, w, cx));
+                // Unnamed slots offer the full list too.
+                let row = if s.name.is_some() {
+                    row
+                } else {
+                    match &self.asker.search {
+                        Some((SearchFor::Slot(n), input, found)) if *n == slot => {
+                            let close = self.asker.close.clone();
+                            row.search(input.clone(), found.clone(), move |w, cx| close(w, cx))
+                        }
+                        _ => {
+                            let open = cx.listener(move |this: &mut Self, _: &(), window, cx| {
+                                this.open_search(SearchFor::Slot(slot), window, cx)
+                            });
+                            row.on_other(move |w, cx| open(&(), w, cx))
+                        }
+                    }
+                };
                 match &s.tag {
                     Some((label, true)) => row.tag(label.clone(), TagStyle::Threat),
                     Some((label, false)) => row.tag(label.clone(), TagStyle::Note),
@@ -569,6 +707,8 @@ fn demo_data() -> LiveData {
                     ("Attack −1".into(), TagTone::Down),
                     ("Sandstorm, 3 turns".into(), TagTone::Fact),
                 ],
+                shown: None,
+                ask: None,
             }],
             bench: vec![
                 bench("Pelipper", 64),
@@ -586,6 +726,8 @@ fn demo_data() -> LiveData {
                     ("Intimidate".into(), TagTone::Fact),
                     ("Sitrus Berry?".into(), TagTone::Maybe),
                 ],
+                shown: None,
+                ask: None,
             }],
             bench: vec![
                 BenchData {
@@ -673,13 +815,86 @@ fn bench_mates(bench: &[BenchData]) -> Vec<BenchMate> {
 /// The side's cards: one in singles, a pair in doubles.
 /// Chooses which of your battlers the options are for (doubles).
 type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type AskPick = Rc<dyn Fn(bool, String, String, &mut Window, &mut App)>;
+type AskOther = Rc<dyn Fn(bool, String, &mut Window, &mut App)>;
+type AskClose = Rc<dyn Fn(&mut Window, &mut App)>;
+/// A search in progress: what it's for, its box, the matches so far.
+type AskSearch = (SearchFor, Entity<InputState>, Vec<(String, String)>);
 
+/// What a species search will name.
+#[derive(Clone, Debug, PartialEq)]
+enum SearchFor {
+    /// A battler, by side (theirs) and shown name.
+    Battler(bool, String),
+    /// One of their preview slots.
+    Slot(usize),
+}
+
+/// What the "Which one is <nickname>?" box can do.
+#[derive(Clone)]
+struct Asker {
+    pick: AskPick,
+    other: AskOther,
+    close: AskClose,
+    search: Option<AskSearch>,
+}
+
+impl Default for Asker {
+    fn default() -> Self {
+        Asker {
+            pick: Rc::new(|_, _, _, _, _| {}),
+            other: Rc::new(|_, _, _, _| {}),
+            close: Rc::new(|_, _| {}),
+            search: None,
+        }
+    }
+}
+
+/// The question box for a battler whose species isn't known.
+fn ask_box(id: ElementId, ask: &crate::model::AskData, asker: &Asker) -> AnyElement {
+    let line = if ask.choices.is_empty() {
+        "Its picture wasn't clear. Search every species:"
+    } else {
+        "Its picture wasn't clear. From their team, not seen yet:"
+    };
+    let (theirs, shown) = (ask.theirs, ask.shown.clone());
+    let pick = asker.pick.clone();
+    let shown_pick = shown.clone();
+    let mut b = AskBox::new(
+        id,
+        theirs,
+        format!("Which one is {shown}?"),
+        line,
+        ask.choices.clone(),
+    )
+    .on_pick(Rc::new(move |species, w, cx| {
+        pick(theirs, shown_pick.clone(), species, w, cx)
+    }));
+    match &asker.search {
+        Some((SearchFor::Battler(t, s), input, found)) if *t == theirs && *s == shown => {
+            let close = asker.close.clone();
+            b = b.search(
+                input.clone(),
+                found.clone(),
+                Rc::new(move |w, cx| close(w, cx)),
+            );
+        }
+        _ => {
+            let other = asker.other.clone();
+            b = b.on_other(Rc::new(move |w, cx| other(theirs, shown.clone(), w, cx)));
+        }
+    }
+    b.into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn side_cards(
     epoch: u64,
     bp: Breakpoint,
     data: &LiveData,
     side: Side,
     choose: Option<&Choose>,
+    asker: &Asker,
 ) -> Div {
     let (d, key) = match side {
         Side::You => (&data.you, "you-active"),
@@ -708,6 +923,12 @@ fn side_cards(
             figure(&b.health),
         )
         .previous(b.previous)
+        .shown(b.shown.clone())
+        .extra(
+            b.ask
+                .as_ref()
+                .map(|a| ask_box((key, 100 + slot).into(), a, asker)),
+        )
         .dense(bp == Breakpoint::Narrow)
         .compact(doubles);
         let card = if doubles {
@@ -1095,7 +1316,14 @@ impl LiveView {
             .child(side(
                 "you-col",
                 div()
-                    .child(side_cards(e, bp, data, Side::You, Some(&self.chooser)))
+                    .child(side_cards(
+                        e,
+                        bp,
+                        data,
+                        Side::You,
+                        Some(&self.chooser),
+                        &self.asker,
+                    ))
                     .child(options(e, bp, data, demo)),
             ))
             .child(
@@ -1122,7 +1350,7 @@ impl LiveView {
             .child(side(
                 "them-col",
                 div()
-                    .child(side_cards(e, bp, data, Side::Them, None))
+                    .child(side_cards(e, bp, data, Side::Them, None, &self.asker))
                     .child(them_details(data, demo)),
             ))
             .into_any_element()
@@ -1146,9 +1374,16 @@ impl LiveView {
                     .flex()
                     .items_center()
                     .gap(space::S6)
-                    .child(column().child(side_cards(e, bp, data, Side::You, Some(&self.chooser))))
+                    .child(column().child(side_cards(
+                        e,
+                        bp,
+                        data,
+                        Side::You,
+                        Some(&self.chooser),
+                        &self.asker,
+                    )))
                     .child(dial_block(data, demo, self.saved, self.review_button()))
-                    .child(column().child(side_cards(e, bp, data, Side::Them, None))),
+                    .child(column().child(side_cards(e, bp, data, Side::Them, None, &self.asker))),
             )
             .child(
                 div()
@@ -1207,8 +1442,15 @@ impl LiveView {
             .flex()
             .flex_col()
             .gap(space::S5)
-            .child(side_cards(e, bp, data, Side::Them, None))
-            .child(side_cards(e, bp, data, Side::You, Some(&self.chooser)))
+            .child(side_cards(e, bp, data, Side::Them, None, &self.asker))
+            .child(side_cards(
+                e,
+                bp,
+                data,
+                Side::You,
+                Some(&self.chooser),
+                &self.asker,
+            ))
             .when(demo, |el| {
                 el.child(InlineTimer::new(data.turn as u32, DEMO_SECONDS_LEFT))
             })
@@ -1248,6 +1490,7 @@ impl Render for LiveView {
             cx.notify();
         });
         self.chooser = Rc::new(move |slot, w, cx| pick(&slot, w, cx));
+        self.asker = self.make_asker(cx);
         let bp = Breakpoint::for_width(window.viewport_size().width);
         let (body, bar) = if let Some(p) = self.preview.clone() {
             let format = if p.doubles { "Doubles" } else { "Singles" };

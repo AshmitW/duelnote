@@ -4,7 +4,11 @@
 use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
-use gpui_kit::{prelude::FluentBuilder, *};
+use gpui_kit::{
+    component::input::{Input, InputState},
+    prelude::FluentBuilder,
+    *,
+};
 
 use super::{
     primitives::{Side, TextStyleExt},
@@ -13,6 +17,180 @@ use super::{
 use crate::theme::{color, radius, space, text};
 
 type Pick = Rc<dyn Fn(String, &mut Window, &mut App)>;
+type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+/// A species search: its box, the matches so far, and what closes it.
+type Search = (Entity<InputState>, Vec<(String, String)>, Action);
+
+/// Species chips, the best guess first and filled, then "Something else…"
+/// when the full list is offered.
+fn choice_chips(choices: Vec<(String, String)>, pick: Option<Pick>, other: Option<Action>) -> Div {
+    let chip = |id: ElementId, label: SharedString, first: bool| {
+        div()
+            .id(id)
+            .px(space::S5)
+            .py(px(5.))
+            .rounded(radius::PILL)
+            .bg(if first { color::CHECK } else { color::VEIL_2 })
+            .type_style(
+                text::CAPTION,
+                if first { text::STRONG } else { text::REGULAR },
+                if first { color::NIGHT } else { color::TEXT },
+            )
+            .map(|el| {
+                if first {
+                    el.pressable_tint()
+                } else {
+                    el.pressable(Backing::Raised)
+                }
+            })
+            .child(label)
+    };
+    div()
+        .flex_1()
+        .flex()
+        .flex_wrap()
+        .gap(space::S2)
+        .children(choices.into_iter().enumerate().map(|(i, (value, label))| {
+            let pick = pick.clone();
+            chip(("choice", i).into(), label.into(), i == 0).when_some(pick, move |el, f| {
+                el.on_click(move |_, w, cx| f(value.clone(), w, cx))
+            })
+        }))
+        .when_some(other, |el, f| {
+            el.child(
+                chip("choice-other".into(), "Something else…".into(), false)
+                    .on_click(move |_, w, cx| f(w, cx)),
+            )
+        })
+}
+
+/// The search over every species: its box, the matches so far, and Cancel.
+fn search_body(
+    input: Entity<InputState>,
+    found: Vec<(String, String)>,
+    pick: Option<Pick>,
+    close: Action,
+    theirs: bool,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .gap(space::S3)
+        .child(
+            div()
+                .rounded(radius::PILL)
+                .bg(color::VEIL_2)
+                .px(space::S5)
+                .child(Input::new(&input).appearance(false).cleanable(true)),
+        )
+        .child(
+            choice_chips(found, pick, None)
+                .when(theirs, |el| el.justify_end())
+                .child(
+                    div()
+                        .id("choice-cancel")
+                        .px(space::S5)
+                        .py(px(5.))
+                        .rounded(radius::PILL)
+                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                        .pressable(Backing::Clear)
+                        .on_click(move |_, w, cx| close(w, cx))
+                        .child("Cancel"),
+                ),
+        )
+}
+
+/// "Which one is <nickname>?": a battler whose species isn't known, with
+/// chips for the likely ones, or a search over every species.
+#[derive(IntoElement)]
+pub struct AskBox {
+    id: ElementId,
+    theirs: bool,
+    title: SharedString,
+    line: SharedString,
+    choices: Vec<(String, String)>,
+    on_pick: Option<Pick>,
+    on_other: Option<Action>,
+    search: Option<Search>,
+}
+
+impl AskBox {
+    pub fn new(
+        id: impl Into<ElementId>,
+        theirs: bool,
+        title: impl Into<SharedString>,
+        line: impl Into<SharedString>,
+        choices: Vec<(String, String)>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            theirs,
+            title: title.into(),
+            line: line.into(),
+            choices,
+            on_pick: None,
+            on_other: None,
+            search: None,
+        }
+    }
+
+    pub fn on_pick(mut self, f: Pick) -> Self {
+        self.on_pick = Some(f);
+        self
+    }
+
+    pub fn on_other(mut self, f: Action) -> Self {
+        self.on_other = Some(f);
+        self
+    }
+
+    /// Shows the search instead of the chips: its box, the species that
+    /// match so far, and what closes it.
+    pub fn search(
+        mut self,
+        input: Entity<InputState>,
+        found: Vec<(String, String)>,
+        close: Action,
+    ) -> Self {
+        self.search = Some((input, found, close));
+        self
+    }
+}
+
+impl RenderOnce for AskBox {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let body = match self.search {
+            Some((input, found, close)) => {
+                search_body(input, found, self.on_pick, close, self.theirs)
+            }
+            None => choice_chips(self.choices, self.on_pick, self.on_other)
+                .when(self.theirs, |el| el.justify_end()),
+        };
+        div()
+            .id(self.id)
+            .mt(space::S6)
+            .px(space::S7)
+            .py(space::S6)
+            .rounded(radius::OPTION)
+            .bg(color::CHECK_WASH)
+            .border_1()
+            .border_color(color::CHECK_EDGE)
+            .when(self.theirs, |el| el.text_right())
+            .child(
+                div()
+                    .type_style(text::TITLE, text::STRONG, color::TEXT)
+                    .child(self.title),
+            )
+            .child(
+                div()
+                    .mb(space::S4)
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child(self.line),
+            )
+            .child(body)
+    }
+}
 
 /// One preview row. Yours read left to right, theirs right to left.
 #[derive(IntoElement)]
@@ -23,6 +201,8 @@ pub struct PreviewRow {
     line: SharedString,
     choices: Vec<(String, String)>,
     on_pick: Option<Pick>,
+    on_other: Option<Action>,
+    search: Option<Search>,
     tag: Option<(SharedString, TagStyle)>,
 }
 
@@ -51,6 +231,8 @@ impl PreviewRow {
             line: line.into(),
             choices: Vec::new(),
             on_pick: None,
+            on_other: None,
+            search: None,
             tag: None,
         }
     }
@@ -70,12 +252,30 @@ impl PreviewRow {
         self.on_pick = Some(Rc::new(f));
         self
     }
+
+    /// Adds a "Something else…" chip that opens the full list.
+    pub fn on_other(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_other = Some(Rc::new(f));
+        self
+    }
+
+    /// Shows the search over every species in place of the chips.
+    pub fn search(
+        mut self,
+        input: Entity<InputState>,
+        found: Vec<(String, String)>,
+        close: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.search = Some((input, found, Rc::new(close)));
+        self
+    }
 }
 
 impl RenderOnce for PreviewRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let theirs = self.side == Side::Them;
-        let asking = self.name.is_none() && !self.choices.is_empty();
+        let asking = self.name.is_none()
+            && (!self.choices.is_empty() || self.on_other.is_some() || self.search.is_some());
         let initials = self.name.clone().map(|n| n.to_string());
         let title = self.name.clone().unwrap_or_else(|| {
             if asking {
@@ -116,37 +316,12 @@ impl RenderOnce for PreviewRow {
                         .child(label),
                 )
             });
-        let pick = self.on_pick.clone();
-        let chips = div().flex_1().flex().flex_wrap().gap(space::S2).children(
-            self.choices
-                .into_iter()
-                .enumerate()
-                .map(|(i, (value, label))| {
-                    let pick = pick.clone();
-                    div()
-                        .id(("choice", i))
-                        .px(space::S5)
-                        .py(px(5.))
-                        .rounded(radius::PILL)
-                        .bg(if i == 0 { color::CHECK } else { color::VEIL_2 })
-                        .type_style(
-                            text::CAPTION,
-                            if i == 0 { text::STRONG } else { text::REGULAR },
-                            if i == 0 { color::NIGHT } else { color::TEXT },
-                        )
-                        .map(|el| {
-                            if i == 0 {
-                                el.pressable_tint()
-                            } else {
-                                el.pressable(Backing::Raised)
-                            }
-                        })
-                        .when_some(pick, move |el, f| {
-                            el.on_click(move |_, w, cx| f(value.clone(), w, cx))
-                        })
-                        .child(label)
-                }),
-        );
+        let chips = match self.search {
+            Some((input, found, close)) => {
+                search_body(input, found, self.on_pick.clone(), close, theirs)
+            }
+            None => choice_chips(self.choices, self.on_pick.clone(), self.on_other.clone()),
+        };
         let chip = MemberChip::new(initials).side(self.side);
         let mut row = div()
             .id(self.id)

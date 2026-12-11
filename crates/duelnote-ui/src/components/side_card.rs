@@ -124,6 +124,10 @@ pub struct SideCard {
     tags: Vec<Tag>,
     bench: Vec<BenchMate>,
     picture: Option<PathBuf>,
+    /// A small line under the name ("Shown as Sparky").
+    shown: Option<SharedString>,
+    /// Shown under the health bar: the question about a nickname.
+    extra: Option<AnyElement>,
     selected: bool,
     compact: bool,
     dense: bool,
@@ -148,6 +152,8 @@ impl SideCard {
             tags: Vec::new(),
             bench: Vec::new(),
             picture: None,
+            shown: None,
+            extra: None,
             selected: false,
             compact: false,
             dense: false,
@@ -177,6 +183,16 @@ impl SideCard {
 
     pub fn picture(mut self, picture: Option<PathBuf>) -> Self {
         self.picture = picture;
+        self
+    }
+
+    pub fn shown(mut self, line: Option<impl Into<SharedString>>) -> Self {
+        self.shown = line.map(Into::into);
+        self
+    }
+
+    pub fn extra(mut self, element: Option<AnyElement>) -> Self {
+        self.extra = element;
         self
     }
 
@@ -367,6 +383,13 @@ impl RenderOnce for SideCard {
                         .mt(px(2.))
                         .child(self.name),
                 )
+                .when_some(self.shown, |el, line| {
+                    el.child(
+                        div()
+                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                            .child(line),
+                    )
+                })
                 .child(health_row)
                 .child(
                     div().mt(space::S5).child(
@@ -376,6 +399,7 @@ impl RenderOnce for SideCard {
                             .motion(self.motion),
                     ),
                 )
+                .when_some(self.extra, |el, extra| el.child(extra))
                 .when(!tags.is_empty(), |el| el.child(rows(tags)))
                 .when(!bench.is_empty(), |el| el.child(rows(bench).mt(space::S3))),
         )

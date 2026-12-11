@@ -78,7 +78,16 @@ pub fn flag(store: &Store, key: &str, default: bool) -> bool {
 }
 
 /// A preview slot the user named: (slot, species).
-pub type Pick = (usize, String);
+/// Something the user named: a preview slot, or a battler shown by a name
+/// whose species couldn't be told.
+pub enum Pick {
+    Preview(usize, String),
+    Battler {
+        theirs: bool,
+        shown: String,
+        species: String,
+    },
+}
 
 /// The saved team you most likely brought: the one from your last battle,
 /// else a favourite, else the newest. Returns it with a note saying which.
@@ -245,6 +254,16 @@ static KNOWN_MOVES: std::sync::RwLock<Vec<UsageBook>> = std::sync::RwLock::new(V
 /// Your saved teams, read again at the start of each battle.
 fn saved_teams(store: Option<&Store>) -> Vec<StoredTeam> {
     store.and_then(|s| s.teams().ok()).unwrap_or_default()
+}
+
+/// Every species in your saved teams.
+fn saved_species(teams: &[StoredTeam]) -> Vec<String> {
+    teams
+        .iter()
+        .filter_map(|t| parse_team(&t.paste).ok())
+        .flatten()
+        .map(|m| m.species)
+        .collect()
 }
 
 /// The saved team this battle is being played with, once enough is seen.
@@ -445,6 +464,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     };
     let (mut book, mut calc) = load();
     let mut teams = saved_teams(store.as_ref());
+    pipeline.set_own_species(saved_species(&teams));
     type PreviewKey = (Vec<String>, Option<String>);
     let mut preview_cache: Option<(PreviewKey, Vec<SpeedRow>, Advice)> = None;
     let mut history_cache: Option<(String, Option<LastTimeData>)> = None;
@@ -532,8 +552,22 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                 };
                 tell(true, text);
             }
-            while let Ok((slot, species)) = picks.try_recv() {
-                if let Some(png) = pipeline.pick(slot, &species)
+            while let Ok(pick) = picks.try_recv() {
+                let (png, species) = match pick {
+                    Pick::Preview(slot, species) => (pipeline.pick(slot, &species), species),
+                    Pick::Battler {
+                        theirs,
+                        shown,
+                        species,
+                    } => {
+                        use duelnote_battle::event::Side;
+                        let side = if theirs { Side::Opponent } else { Side::Own };
+                        // Its event comes out with this frame's readings.
+                        let png = pipeline.name_battler(frame.time, side, &shown, &species);
+                        (png, species)
+                    }
+                };
+                if let Some(png) = png
                     && let Some(store) = store.as_mut()
                     && let Err(e) = store.learn_icon(&species, &png, now_ms())
                 {
@@ -614,6 +648,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         if events.is_empty() {
                             started_at = now_ms();
                             teams = saved_teams(store.as_ref());
+                            pipeline.set_own_species(saved_species(&teams));
                             // Data that arrived since starting (first run).
                             if book.is_none() {
                                 (book, calc) = load();
@@ -723,6 +758,9 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     let read = live_scan.lock().ok()?.team();
                     (!read.is_empty()).then_some((0, read))
                 });
+                if let Some((_, t)) = &team {
+                    pipeline.set_own_species(t.iter().map(|m| m.species.clone()).collect());
+                }
                 let panels = calc
                     .as_ref()
                     .zip(team.as_ref())

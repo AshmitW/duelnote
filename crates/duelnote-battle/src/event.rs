@@ -104,6 +104,12 @@ pub enum EventKind {
     Ended {
         outcome: Option<Outcome>,
     },
+    /// The battler shown as `mon` is `species`, told by the picture in its
+    /// health box. The shown name may be a nickname.
+    Identified {
+        mon: String,
+        species: String,
+    },
 }
 
 /// One entry in a battle's log.

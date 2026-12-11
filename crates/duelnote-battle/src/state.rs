@@ -92,17 +92,77 @@ impl SideState {
                 .map(|k| active[k])
                 .or_else(|| names::closest(name, self.team.iter().map(|m| m.name.as_str())))
         };
-        by_name(name)
-            .or_else(|| {
-                let shown: Vec<(usize, &str)> = self
-                    .team
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, m)| m.nickname.as_deref().map(|n| (i, n)))
-                    .collect();
-                names::closest(name, shown.iter().map(|s| s.1)).map(|k| shown[k].0)
-            })
+        // A known nickname first: a battler nicknamed after another
+        // species ("Pikachu" on a Charizard) must not be taken for that one.
+        let shown: Vec<(usize, &str)> = self
+            .team
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| m.nickname.as_deref().map(|n| (i, n)))
+            .collect();
+        names::closest(name, shown.iter().map(|s| s.1))
+            .map(|k| shown[k].0)
+            .or_else(|| by_name(name))
             .or_else(|| names::species(name).and_then(by_name))
+    }
+
+    /// The picture in a health box said the battler shown as `shown` is
+    /// `species`: that wins over anything worked out from names.
+    fn identify(&mut self, shown: &str, species: &str) {
+        let base = |n: &str| names::normalize(n.split('-').next().unwrap_or(n));
+        let is_it = |m: &MonState| base(&m.name) == base(species);
+        let target = self.team.iter().position(is_it);
+        let holder = self.find(shown).filter(|&h| Some(h) != target);
+        match (target, holder) {
+            (Some(t), Some(h)) if !self.team[h].previewed => self.merge(h, t),
+            // The name matched another preview icon ("Pikachu" on a
+            // Charizard, with a real Pikachu in the team): move what was seen.
+            (Some(t), Some(h)) => self.move_state(h, t),
+            (None, Some(h)) if !self.team[h].previewed => self.team[h].name = species.to_string(),
+            (None, Some(h)) => {
+                self.team.push(MonState {
+                    name: species.to_string(),
+                    ..MonState::default()
+                });
+                self.move_state(h, self.team.len() - 1);
+            }
+            (Some(_), None) => {}
+            (None, None) => self.team.push(MonState {
+                name: species.to_string(),
+                ..MonState::default()
+            }),
+        }
+        if let Some(t) = self.team.iter().position(is_it) {
+            let m = &mut self.team[t];
+            m.pending = false;
+            if !names::same_mon(shown, species) {
+                m.nickname = Some(shown.to_string());
+            }
+        }
+    }
+
+    /// Moves what was seen of one entry onto another, leaving the first as a
+    /// fresh preview icon, and points the field slots at the second.
+    fn move_state(&mut self, from: usize, into: usize) {
+        let fresh = MonState {
+            name: self.team[from].name.clone(),
+            previewed: self.team[from].previewed,
+            ..MonState::default()
+        };
+        let seen = std::mem::replace(&mut self.team[from], fresh);
+        let mon = &mut self.team[into];
+        *mon = MonState {
+            name: std::mem::take(&mut mon.name),
+            previewed: mon.previewed,
+            nickname: None,
+            pending: false,
+            ..seen
+        };
+        for slot in self.active.iter_mut().flatten() {
+            if *slot == from {
+                *slot = into;
+            }
+        }
     }
 
     /// Ties nicknames to preview icons where only one fits: by elimination,
@@ -320,6 +380,11 @@ impl BattleState {
                     let s = self.side_mut(side);
                     let i = s.reveal(mon);
                     s.team[i].hp = Some(*hp);
+                }
+            }
+            EventKind::Identified { mon, species } => {
+                if let Some(side) = event.side {
+                    self.side_mut(side).identify(mon, species);
                 }
             }
             EventKind::Ended { outcome } => {
@@ -616,6 +681,62 @@ mod tests {
         let chompy = s.mon(Side::Opponent, "Chompy").unwrap();
         assert_eq!(chompy.name, "garchomp", "the last one left");
         assert_eq!(s.opponent.active[0], s.opponent.find("Chompy"));
+    }
+
+    #[test]
+    fn the_health_box_picture_beats_the_name() {
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Singles,
+                opponents: vec![Some("charizard".into()), Some("pikachu".into())],
+            },
+            ..message(0, "")
+        };
+        let identified = |turn, side, mon: &str, species: &str| Event {
+            side: Some(side),
+            kind: EventKind::Identified {
+                mon: mon.into(),
+                species: species.into(),
+            },
+            ..message(turn, "")
+        };
+        let events = [
+            preview,
+            // A Charizard nicknamed after the Pikachu on the same team.
+            message(0, "Teo sent out Pikachu!"),
+            hp(0, Side::Opponent, "Pikachu", Hp::Percent(100)),
+            identified(0, Side::Opponent, "Pikachu", "charizard"),
+            message(1, "The opposing Pikachu used Flamethrower!"),
+            // Your own nicknamed battler, with no preview icons on your side.
+            message(1, "Go! Sir Bubbles!"),
+            identified(1, Side::Own, "Sir Bubbles", "Primarina"),
+            message(1, "Sir Bubbles used Moonblast!"),
+        ];
+        let s = BattleState::from_events(&events);
+        let zard = s.mon(Side::Opponent, "Pikachu").unwrap();
+        assert_eq!(zard.name, "charizard");
+        assert_eq!(zard.nickname.as_deref(), Some("Pikachu"));
+        assert_eq!(zard.moves, ["Flamethrower"]);
+        assert_eq!(zard.hp, Some(Hp::Percent(100)));
+        assert_eq!(
+            s.opponent.active[0],
+            s.opponent.team.iter().position(|m| m.name == "charizard")
+        );
+        let pika = s
+            .opponent
+            .team
+            .iter()
+            .find(|m| m.name.eq_ignore_ascii_case("pikachu"))
+            .unwrap();
+        assert!(
+            !pika.seen && pika.moves.is_empty(),
+            "the real Pikachu hasn't been out"
+        );
+        assert_eq!(s.opponent.team.len(), 2);
+        let mine = s.mon(Side::Own, "Sir Bubbles").unwrap();
+        assert_eq!(mine.name, "Primarina");
+        assert_eq!(mine.moves, ["Moonblast"]);
+        assert_eq!(s.own.team.len(), 1);
     }
 
     #[test]

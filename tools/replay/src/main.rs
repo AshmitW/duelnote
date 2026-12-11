@@ -2,6 +2,7 @@
 //! source and reports what came out. Recordings are listed in the git-ignored
 //! `tools/local.toml`; nothing read from them is ever written into the repo.
 
+mod hudicons;
 mod vision;
 
 use std::{
@@ -51,6 +52,7 @@ struct Args {
     start: Duration,
     end: Option<Duration>,
     save_every: Option<u64>,
+    hud_icons: bool,
     vision: bool,
     battle: bool,
 }
@@ -63,6 +65,7 @@ fn parse_args() -> Result<Args, String> {
         start: Duration::ZERO,
         end: None,
         save_every: None,
+        hud_icons: false,
         vision: false,
         battle: false,
     };
@@ -77,6 +80,10 @@ fn parse_args() -> Result<Args, String> {
             "--fps" => args.fps = it.next().and_then(|v| v.parse().ok()).ok_or(USAGE)?,
             "--realtime" => args.pace = Pace::RealTime,
             "--vision" => args.vision = true,
+            "--hud-icons" => {
+                args.vision = true;
+                args.hud_icons = true;
+            }
             "--battle" => {
                 args.vision = true;
                 args.battle = true;
@@ -227,6 +234,11 @@ fn report_with(
         )?),
         false => None,
     };
+    if args.hud_icons
+        && let Some(v) = vision.as_mut()
+    {
+        v.check_hud_icons(&workspace_root().join("target/icon-cache"));
+    }
     let started = Instant::now();
     let mut count = 0u64;
     let mut first: Option<Duration> = None;

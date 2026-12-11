@@ -2,6 +2,7 @@
 //! preview icons, feeds the tracker and hands back finished battles with
 //! their evidence crops. The app and the replay tool both run this.
 
+use std::collections::HashMap;
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -23,6 +24,11 @@ use duelnote_vision::{
 
 /// A reading of their name on the preview screen counts from this confidence.
 const TRAINER_CONFIDENCE: f32 = 0.6;
+
+/// Health-box pictures are matched this often (frames), until known.
+const HUD_ICON_EVERY: u32 = 3;
+/// And against every cached picture only this often, as that is slow.
+const HUD_ALL_EVERY: u32 = 30;
 
 /// Until calibrated, the layout's labels are looked for this often (frames).
 const CALIBRATE_EVERY: u32 = 20;
@@ -89,6 +95,22 @@ pub struct Pipeline {
     learned: Vec<IconRgba>,
     /// The layout has been checked against labels on this screen.
     calibrated: bool,
+    /// Every cached picture, Mega forms included, for health boxes.
+    hud_icons: Option<Vec<IconRgba>>,
+    /// Health-box matchers: their previewed six, and everything.
+    hud_theirs: Option<IconMatcher>,
+    hud_all: Option<IconMatcher>,
+    /// The frame height the health-box matchers were sized for.
+    hud_height: u32,
+    /// Per shown name: the last sure species and how many times in a row.
+    hud_votes: HashMap<(Side, String), (String, u8)>,
+    /// Their sure preview species, for the health-box matcher.
+    hud_preview: Vec<String>,
+    /// Your saved team's species, matched before every picture.
+    own_species: Vec<String>,
+    hud_yours: Option<IconMatcher>,
+    /// The latest health-box picture per shown name, kept to learn from.
+    hud_crops: HashMap<(Side, String), Image>,
     /// Readings of their name on the preview screen, with how often each came up.
     trainer_votes: Vec<(String, u32)>,
     /// Casual or Ranked, from the preview header.
@@ -141,6 +163,15 @@ impl Pipeline {
             learned,
             trainer_votes: Vec::new(),
             calibrated: false,
+            hud_icons: None,
+            hud_theirs: None,
+            hud_all: None,
+            hud_height: 0,
+            hud_votes: HashMap::new(),
+            hud_preview: Vec::new(),
+            hud_crops: HashMap::new(),
+            own_species: Vec::new(),
+            hud_yours: None,
             mode: None,
             voter: MessageVoter::new(),
             last: None,
@@ -240,6 +271,11 @@ impl Pipeline {
                 };
                 self.observe(time, hud);
             }
+        }
+        if matches!(now.screen, ScreenType::BattleIdle | ScreenType::MoveMenu)
+            && self.frames.is_multiple_of(HUD_ICON_EVERY)
+        {
+            self.match_hud_icons(time, image, &now);
         }
         let in_preview = now.screen == ScreenType::TeamPreview;
         if in_preview
@@ -491,6 +527,42 @@ impl Pipeline {
         Some(png)
     }
 
+    /// Your likely species: the saved team being played, or all your saved
+    /// teams. Your health boxes are matched against these first.
+    pub fn set_own_species(&mut self, mut species: Vec<String>) {
+        species.sort();
+        species.dedup();
+        if species != self.own_species {
+            self.own_species = species;
+            self.hud_yours = None;
+        }
+    }
+
+    /// The user said which species a battler is. Returns its health-box
+    /// picture as a PNG when one was seen, to keep as a learned icon.
+    pub fn name_battler(
+        &mut self,
+        time: Duration,
+        side: Side,
+        shown: &str,
+        species: &str,
+    ) -> Option<Vec<u8>> {
+        let key = (side, duelnote_battle::names::normalize(shown));
+        self.hud_votes.insert(key.clone(), (species.to_string(), 2));
+        self.observe(
+            time,
+            Observation::Identified {
+                side,
+                name: shown.to_string(),
+                species: species.to_string(),
+            },
+        );
+        self.hud_crops
+            .remove(&key)
+            .as_ref()
+            .and_then(duelnote_vision::encode_png)
+    }
+
     /// Notes the preview's icons and hands the sure ones to the tracker.
     fn end_preview(&mut self, time: Duration, at: &str, format: Option<BattleFormat>) {
         let mut opponents = Vec::new();
@@ -519,7 +591,120 @@ impl Pipeline {
             opponents.push(sure.then(|| ranked[0].name.clone()));
         }
         let format = format.map(format_of).unwrap_or(Format::Singles);
+        self.hud_preview = opponents.iter().flatten().cloned().collect();
+        self.hud_theirs = None;
+        self.hud_votes.clear();
+        self.hud_crops.clear();
         self.observe(time, Observation::Preview { format, opponents });
+    }
+
+    /// Matches the picture in each health box whose battler isn't known yet.
+    /// Two sure matches in a row name the species behind the shown name.
+    fn match_hud_icons(&mut self, time: Duration, image: &Image, now: &ScreenReading) {
+        let Some(dir) = self.icon_dir.clone() else {
+            return;
+        };
+        let icons = self.hud_icons.get_or_insert_with(|| load_all_icons(&dir));
+        if icons.is_empty() {
+            return;
+        }
+        // The pictures are drawn about 80 to 140 pixels wide on the reference.
+        let profile = self.reader.profile();
+        let scale = image.height as f32 / profile.reference[1];
+        let sizes: Vec<f32> = [80., 95., 110., 125., 140.]
+            .iter()
+            .map(|s| s * scale)
+            .collect();
+        if self.hud_height != image.height {
+            self.hud_height = image.height;
+            self.hud_theirs = None;
+            self.hud_all = None;
+        }
+        let base = |n: &str| duelnote_battle::names::normalize(duelnote_vision::base_species(n));
+        // A short list per side, with Mega forms: a box shows the Mega art
+        // once it has Mega Evolved.
+        let short = |names: &[String]| -> Vec<IconRgba> {
+            let bases: Vec<String> = names
+                .iter()
+                .map(|n| base(&n.to_lowercase().replace(' ', "-")))
+                .collect();
+            icons
+                .iter()
+                .filter(|i| bases.contains(&base(&i.name)))
+                .cloned()
+                .collect()
+        };
+        if self.hud_theirs.is_none() && !self.hud_preview.is_empty() {
+            self.hud_theirs = Some(IconMatcher::new(&short(&self.hud_preview), &sizes, 0.5));
+        }
+        if self.hud_yours.is_none() && !self.own_species.is_empty() {
+            self.hud_yours = Some(IconMatcher::new(&short(&self.own_species), &sizes, 0.5));
+        }
+        // Every picture is slow to match: only now and then, when the short
+        // list didn't settle it.
+        let try_all = self.frames.is_multiple_of(HUD_ALL_EVERY);
+        let mut found = Vec::new();
+        let boxes = [
+            (
+                Side::Opponent,
+                &now.opponents,
+                ["opp_hud_icon_left", "opp_hud_icon_right"],
+            ),
+            (Side::Own, &now.own, ["own_hud_icon_a", "own_hud_icon_b"]),
+        ];
+        for (side, readings, regions) in boxes {
+            for (reading, region) in readings.iter().zip(regions) {
+                let Some(b) = reading else { continue };
+                let name = b.name.text.trim().to_string();
+                let key = (side, duelnote_battle::names::normalize(&name));
+                if key.1.chars().count() < 2 || self.hud_votes.get(&key).is_some_and(|v| v.1 >= 2) {
+                    continue;
+                }
+                let Ok(r) = profile.region(region) else {
+                    continue;
+                };
+                let crop = image.crop(profile.rect(r, image.width, image.height));
+                let short_list = match side {
+                    Side::Opponent => self.hud_theirs.as_ref(),
+                    Side::Own => self.hud_yours.as_ref(),
+                };
+                let mut ranked = short_list.map(|m| m.rank(&crop, 5)).unwrap_or_default();
+                let mut sure = duelnote_vision::is_sure(&ranked);
+                if !sure && try_all {
+                    let all = self
+                        .hud_all
+                        .get_or_insert_with(|| IconMatcher::new(icons, &sizes, 0.5));
+                    ranked = all.rank(&crop, 5);
+                    sure = duelnote_vision::is_sure(&ranked);
+                }
+                self.hud_crops.insert(key.clone(), crop);
+                if !sure {
+                    continue;
+                }
+                let best = ranked[0].name.clone();
+                let vote = self.hud_votes.entry(key).or_insert((best.clone(), 0));
+                if vote.0 == best {
+                    vote.1 += 1;
+                } else {
+                    *vote = (best.clone(), 1);
+                }
+                if vote.1 == 2 {
+                    found.push((side, name, best));
+                }
+            }
+        }
+        for (side, name, species) in found {
+            let at = format!("{:7.2}s", time.as_secs_f64());
+            self.note(format!("{at}  picture {name} is {species}"));
+            self.observe(
+                time,
+                Observation::Identified {
+                    side,
+                    name,
+                    species,
+                },
+            );
+        }
     }
 }
 
@@ -566,6 +751,20 @@ fn load_matcher(dir: &Path, learned: &[IconRgba], profile: &Profile) -> Option<I
 pub fn load_icons(dir: &Path, profile: &Profile) -> Option<IconMatcher> {
     let icons = load_icon_list(dir)?;
     Some(IconMatcher::new(&icons, &[profile.icon_size], 0.5))
+}
+
+/// Every cached icon, Mega forms included.
+fn load_all_icons(dir: &Path) -> Vec<IconRgba> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            let name = path.file_stem()?.to_string_lossy().into_owned();
+            IconRgba::from_png(&name, &std::fs::read(&path).ok()?)
+        })
+        .collect()
 }
 
 /// The cached icons. Mega forms never show at team preview, so they are left out.
