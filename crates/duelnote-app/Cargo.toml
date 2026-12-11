@@ -44,6 +44,7 @@ license-file = "../../LICENSE"
 resources = [
     { src = "../../target/models", target = "models" },
     { src = "../../target/scrcpy-server", target = "scrcpy-server" },
+    { src = "../../crates/duelnote-battle/data/species-names.LICENSE", target = "licenses/species-names.LICENSE" },
 ]
 formats = ["appimage", "deb", "dmg", "nsis"]
 
@@ -56,6 +57,7 @@ name = "duelnote"
 assets = [
     { source = "target/release/duelnote", dest = "/usr/bin/duelnote", mode = "755" },
     { source = "LICENSE", dest = "/usr/share/licenses/duelnote/LICENSE", mode = "644" },
+    { source = "crates/duelnote-battle/data/species-names.LICENSE", dest = "/usr/share/licenses/duelnote/species-names.LICENSE", mode = "644" },
     { source = "assets/duelnote.desktop", dest = "/usr/share/applications/duelnote.desktop", mode = "644" },
     { source = "assets/icons/duelnote-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/duelnote.png", mode = "644" },
     { source = "target/models/pp-ocrv6-small-rec/*", dest = "/usr/lib/duelnote/models/pp-ocrv6-small-rec/", mode = "644" },

@@ -27,6 +27,13 @@ pub struct MonState {
     pub mega: Option<String>,
     /// Seen in battle (sent out), not only at team preview.
     pub seen: bool,
+    /// The name the game showed, when it isn't the species: a nickname, or
+    /// the species' name in another language.
+    pub nickname: Option<String>,
+    /// Came from a team preview icon.
+    pub previewed: bool,
+    /// Known only by a nickname, not yet tied to a preview icon.
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -40,38 +47,144 @@ pub struct SideState {
     pub tailwind_since: u16,
     /// Screens up on this side, with the turn each went up.
     pub screens: Vec<(Screen, u16)>,
+    /// Preview icons that couldn't be recognised.
+    pub unrecognised: usize,
 }
 
 impl SideState {
-    /// The team index of a named battler, adding it if it is new.
-    fn find_or_add(&mut self, name: &str) -> usize {
-        if let Some(i) = names::closest(name, self.team.iter().map(|m| m.name.as_str())) {
-            return i;
+    /// A preview icon's species, added once.
+    fn add_previewed(&mut self, name: &str) {
+        if names::closest(name, self.team.iter().map(|m| m.name.as_str())).is_none() {
+            self.team.push(MonState {
+                name: name.to_string(),
+                previewed: true,
+                ..MonState::default()
+            });
         }
-        self.team.push(MonState {
-            name: name.to_string(),
-            ..MonState::default()
-        });
-        self.team.len() - 1
     }
 
-    /// The team index of a named battler, preferring those on the field.
+    /// The team index of a named battler, adding it if it is new. A name in
+    /// another language is added as its species; a nickname waits to be tied
+    /// to a preview icon.
+    fn find_or_add(&mut self, name: &str) -> usize {
+        if let Some(i) = self.find(name) {
+            return i;
+        }
+        let species = names::species(name);
+        self.team.push(MonState {
+            name: species.unwrap_or(name).to_string(),
+            nickname: species
+                .filter(|s| names::normalize(s) != names::normalize(name))
+                .map(|_| name.to_string()),
+            pending: species.is_none() && self.team.iter().any(|m| m.previewed),
+            ..MonState::default()
+        });
+        self.settle();
+        self.find(name).unwrap_or(self.team.len() - 1)
+    }
+
+    /// The team index of a named battler, preferring those on the field. A
+    /// nickname, or a species' name in another language, finds it too.
     pub fn find(&self, name: &str) -> Option<usize> {
         let active: Vec<usize> = self.active.iter().flatten().copied().collect();
-        names::closest(name, active.iter().map(|&i| self.team[i].name.as_str()))
-            .map(|k| active[k])
-            .or_else(|| names::closest(name, self.team.iter().map(|m| m.name.as_str())))
+        let by_name = |name: &str| {
+            names::closest(name, active.iter().map(|&i| self.team[i].name.as_str()))
+                .map(|k| active[k])
+                .or_else(|| names::closest(name, self.team.iter().map(|m| m.name.as_str())))
+        };
+        by_name(name)
+            .or_else(|| {
+                let shown: Vec<(usize, &str)> = self
+                    .team
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| m.nickname.as_deref().map(|n| (i, n)))
+                    .collect();
+                names::closest(name, shown.iter().map(|s| s.1)).map(|k| shown[k].0)
+            })
+            .or_else(|| names::species(name).and_then(by_name))
+    }
+
+    /// Ties nicknames to preview icons where only one fits: by elimination,
+    /// and by the moves each has used.
+    fn settle(&mut self) {
+        // An unrecognised icon could be any of them.
+        let strangers = self
+            .team
+            .iter()
+            .filter(|m| !m.previewed && !m.pending)
+            .count();
+        if self.unrecognised > strangers {
+            return;
+        }
+        loop {
+            let open: Vec<usize> = (0..self.team.len())
+                .filter(|&i| {
+                    self.team[i].previewed && !self.team[i].seen && self.team[i].nickname.is_none()
+                })
+                .collect();
+            let fits = |p: &MonState, o: usize| {
+                p.moves
+                    .iter()
+                    .all(|m| names::could_know(&self.team[o].name, m))
+            };
+            let pending: Vec<usize> = (0..self.team.len())
+                .filter(|&i| self.team[i].pending)
+                .collect();
+            let pair = pending.iter().find_map(|&p| {
+                let mut fit = open.iter().filter(|&&o| fits(&self.team[p], o));
+                match (fit.next(), fit.next()) {
+                    (Some(&o), None) => Some((p, o)),
+                    _ => None,
+                }
+            });
+            let Some((from, into)) = pair else {
+                return;
+            };
+            self.merge(from, into);
+        }
+    }
+
+    /// Moves a nicknamed battler's state onto the preview icon it turned out
+    /// to be, and drops its own entry.
+    fn merge(&mut self, from: usize, into: usize) {
+        let nick = self.team.remove(from);
+        let into = if into > from { into - 1 } else { into };
+        for slot in self.active.iter_mut().flatten() {
+            if *slot == from {
+                *slot = into;
+            } else if *slot > from {
+                *slot -= 1;
+            }
+        }
+        let mon = &mut self.team[into];
+        *mon = MonState {
+            name: std::mem::take(&mut mon.name),
+            previewed: true,
+            pending: false,
+            nickname: Some(nick.name),
+            ..nick
+        };
     }
 
     /// A battler seen in battle: its shown name replaces a preview icon name.
     fn reveal(&mut self, name: &str) -> usize {
-        let i = self.find(name).unwrap_or_else(|| self.find_or_add(name));
+        let i = self.find_or_add(name);
         let mon = &mut self.team[i];
         mon.seen = true;
         let icon_name = mon.name.contains('-') || mon.name.chars().all(|c| !c.is_uppercase());
         let species = mon.name.split('-').next().unwrap_or("");
+        let foreign = names::species(name)
+            .is_some_and(|s| names::same_mon(s, &mon.name) && !names::same_mon(name, &mon.name));
+        if foreign && mon.nickname.is_none() {
+            mon.nickname = Some(name.to_string());
+        }
         // A clipped reading ("hold") never replaces a full name.
-        if icon_name && names::normalize(name).len() >= species.len() {
+        if icon_name
+            && !foreign
+            && mon.nickname.is_none()
+            && names::normalize(name).len() >= species.len()
+        {
             mon.name = name.to_string();
         }
         i
@@ -197,8 +310,9 @@ impl BattleState {
             EventKind::Preview { format, opponents } => {
                 self.format = Some(*format);
                 for name in opponents.iter().flatten() {
-                    self.opponent.find_or_add(name);
+                    self.opponent.add_previewed(name);
                 }
+                self.opponent.unrecognised = opponents.iter().filter(|o| o.is_none()).count();
             }
             EventKind::TurnStarted => {}
             EventKind::Hp { mon, hp } => {
@@ -241,6 +355,8 @@ impl BattleState {
                     .any(|known| names::similarity(known, name) >= 0.85)
                 {
                     m.moves.push(name.clone());
+                    // A move can rule out preview icons for a nickname.
+                    self.side_mut(mon.side).settle();
                 }
             }
             Message::Fainted { mon } => {
@@ -456,6 +572,50 @@ mod tests {
                 .as_deref(),
             Some("Focus Sash")
         );
+    }
+
+    #[test]
+    fn nicknames_and_other_languages_find_their_preview_icon() {
+        // Neither Garchomp nor Kingambit could know Hydro Pump.
+        names::set_move_check(Box::new(|species, mv| {
+            (mv == "Hydro Pump" && ["garchomp", "kingambit"].contains(&species)).then_some(false)
+        }));
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Singles,
+                opponents: vec![
+                    Some("garchomp".into()),
+                    Some("rotom-wash".into()),
+                    Some("kingambit".into()),
+                ],
+            },
+            ..message(0, "")
+        };
+        let events = [
+            preview,
+            message(0, "Teo sent out Sparky!"),
+            message(1, "The opposing Sparky used Hydro Pump!"),
+            message(1, "The opposing Sparky fainted!"),
+            message(1, "Teo sent out ドドゲザン!"),
+            hp(2, Side::Opponent, "ドドゲザン", Hp::Percent(60)),
+            message(2, "The opposing ドドゲザン fainted!"),
+            message(2, "Teo sent out Chompy!"),
+        ];
+        let s = BattleState::from_events(&events);
+        assert_eq!(s.opponent.team.len(), 3, "{:?}", s.opponent.team);
+        let sparky = s.mon(Side::Opponent, "Sparky").unwrap();
+        assert_eq!(
+            sparky.name, "rotom-wash",
+            "the only one that knows Hydro Pump"
+        );
+        assert_eq!(sparky.nickname.as_deref(), Some("Sparky"));
+        assert!(sparky.fainted && sparky.moves == ["Hydro Pump"]);
+        let gambit = s.mon(Side::Opponent, "ドドゲザン").unwrap();
+        assert_eq!(gambit.name, "kingambit");
+        assert_eq!(gambit.hp, Some(Hp::Percent(0)));
+        let chompy = s.mon(Side::Opponent, "Chompy").unwrap();
+        assert_eq!(chompy.name, "garchomp", "the last one left");
+        assert_eq!(s.opponent.active[0], s.opponent.find("Chompy"));
     }
 
     #[test]

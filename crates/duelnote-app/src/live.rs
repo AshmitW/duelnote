@@ -223,8 +223,24 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
             .and_then(|s| packs.read(s))
             .and_then(|text| UsageBook::from_json(&text).ok())
     });
+    // Both formats' usage tell which preview icon a nickname is: a move
+    // either one has seen on a species counts.
+    if let Ok(mut known) = KNOWN_MOVES.write() {
+        *known = usage.iter().flatten().cloned().collect();
+    }
+    duelnote_battle::names::set_move_check(Box::new(|species, mv| {
+        let known = KNOWN_MOVES.read().ok()?;
+        let answers: Vec<bool> = known
+            .iter()
+            .filter_map(|b| b.could_know(species, mv))
+            .collect();
+        (!answers.is_empty()).then(|| answers.contains(&true))
+    }));
     Some(Calc { calc, book, usage })
 }
+
+/// The usage books the nickname move check reads.
+static KNOWN_MOVES: std::sync::RwLock<Vec<UsageBook>> = std::sync::RwLock::new(Vec::new());
 
 /// Your saved teams, read again at the start of each battle.
 fn saved_teams(store: Option<&Store>) -> Vec<StoredTeam> {
@@ -534,7 +550,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
             let mut seen_more = false;
             if !events.is_empty() && frames.is_multiple_of(LIVE_SCAN_EVERY) {
                 let before = live_scan.lock().map(|s| s.members.len()).unwrap_or(0);
-                // Only your own side's names, so their Pokémon on the same
+                // Only your own side's names, so their battlers on the same
                 // screen can't take your moves.
                 let yours: Vec<String> = pipeline
                     .state()

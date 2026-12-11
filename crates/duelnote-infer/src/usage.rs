@@ -57,6 +57,19 @@ impl UsageBook {
         self.get(species).map(|u| u.usage)
     }
 
+    /// Whether it could know a move, judged by what players run on it:
+    /// `None` when there's too little data to rule a move out.
+    pub fn could_know(&self, species: &str, mv: &str) -> Option<bool> {
+        let u = self.get(species)?;
+        // A short list is only the popular moves; a long one is nearly
+        // everything it gets used with.
+        if u.moves.len() < 12 {
+            return None;
+        }
+        let mv = key(mv);
+        Some(u.moves.iter().any(|m| key(&m.0) == mv))
+    }
+
     /// Its most used moves, most used first.
     pub fn moves(&self, species: &str, top: usize) -> Vec<String> {
         self.get(species)
