@@ -34,7 +34,7 @@ use duelnote_infer::{
     usage::UsageBook,
 };
 use duelnote_pipeline::{Config, Output, Pipeline, save};
-use duelnote_ui::model::{LastTimeData, LivePanel, LiveUpdate, SpeedRow};
+use duelnote_ui::model::{LastTimeData, LiveData, LivePanel, LiveUpdate, SpeedRow};
 use duelnote_vision::Image;
 use jiff::Timestamp;
 
@@ -301,6 +301,78 @@ fn remembered(
         }
     }
     found
+}
+
+/// How many species a question offers when nothing narrowed it down.
+const LIKELY_CHOICES: usize = 6;
+
+/// Fills the questions that have no choices, because team preview wasn't
+/// recognised: your saved team first on your side, then the format's most
+/// used species, leaving out those already on that side and any that can't
+/// know a move it has used.
+fn offer_likely(data: &mut LiveData, state: &BattleState, calc: Option<&Calc>, own: &[String]) {
+    let usage = calc.and_then(|c| match state.format {
+        Some(Format::Doubles) => c.usage[1].as_ref(),
+        _ => c.usage[0].as_ref(),
+    });
+    let mut popular: Option<Vec<String>> = None;
+    for (side, side_data) in [(Side::Own, &mut data.you), (Side::Opponent, &mut data.them)] {
+        for b in &mut side_data.active {
+            let Some(ask) = b.ask.as_mut().filter(|a| a.choices.is_empty()) else {
+                continue;
+            };
+            let popular = popular.get_or_insert_with(|| {
+                let (Some(c), Some(u)) = (calc, usage) else {
+                    return Vec::new();
+                };
+                let mut all = c.book.species();
+                all.retain(|n| u.usage(n).is_some());
+                all.sort_by(|a, b| {
+                    u.usage(b)
+                        .unwrap_or(0.)
+                        .total_cmp(&u.usage(a).unwrap_or(0.))
+                });
+                all
+            });
+            let mine = if side == Side::Own { own } else { &[] };
+            ask.choices = likely_choices(state, side, &ask.shown, mine, popular);
+        }
+    }
+}
+
+/// Up to `LIKELY_CHOICES` species for a battler shown as `shown`, from
+/// `mine` then `popular`, as (species, label).
+fn likely_choices(
+    state: &BattleState,
+    side: Side,
+    shown: &str,
+    mine: &[String],
+    popular: &[String],
+) -> Vec<(String, String)> {
+    use duelnote_battle::names::{could_know, display, same_mon};
+    let moves = state
+        .mon(side, shown)
+        .map(|m| m.moves.clone())
+        .unwrap_or_default();
+    let team = &state.side(side).team;
+    let mut picked: Vec<&String> = Vec::new();
+    for name in mine.iter().chain(popular) {
+        let taken = team.iter().any(|m| !m.pending && same_mon(&m.name, name));
+        if taken
+            || picked.iter().any(|p| same_mon(p, name))
+            || !moves.iter().all(|mv| could_know(name, mv))
+        {
+            continue;
+        }
+        picked.push(name);
+        if picked.len() == LIKELY_CHOICES {
+            break;
+        }
+    }
+    picked
+        .into_iter()
+        .map(|n| (n.clone(), display(n)))
+        .collect()
 }
 
 /// Every species in your saved teams.
@@ -829,6 +901,11 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     .map(|(c, (_, t))| panels_for(c, t, &pipeline))
                     .unwrap_or_default();
                 let mut data = live_data(&events, panels, book.as_ref());
+                let own = team
+                    .as_ref()
+                    .map(|(_, t)| t.iter().map(|m| m.species.clone()).collect())
+                    .unwrap_or_else(|| saved_species(&teams));
+                offer_likely(&mut data, pipeline.state(), calc.as_ref(), &own);
                 // Moves read off an info screen count as seen too.
                 if let Some(active) = data.you.active.first()
                     && let Ok(s) = live_scan.lock()
@@ -1036,5 +1113,27 @@ mod tests {
         state.opponent.trainer = Some("Mira".into());
         let found = remembered(&store, &state, &mut looked_up);
         assert!(found.iter().all(|f| f.0 == Side::Own));
+    }
+
+    #[test]
+    fn unrecognised_previews_offer_your_team_then_popular_species() {
+        let mut state = BattleState::default();
+        state.own.team = vec![mon("Sir Bubbles", true), mon("Metagross", false)];
+        let mine: Vec<String> = ["Metagross", "Primarina"].map(String::from).into();
+        let popular: Vec<String> = ["Incineroar", "Primarina", "Garchomp"]
+            .map(String::from)
+            .into();
+        let names = |c: Vec<(String, String)>| c.into_iter().map(|c| c.0).collect::<Vec<_>>();
+        // Metagross is already out; Primarina isn't offered twice.
+        assert_eq!(
+            names(likely_choices(
+                &state,
+                Side::Own,
+                "Sir Bubbles",
+                &mine,
+                &popular
+            )),
+            ["Primarina", "Incineroar", "Garchomp"]
+        );
     }
 }

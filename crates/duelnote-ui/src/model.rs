@@ -288,8 +288,8 @@ pub struct AskData {
     pub theirs: bool,
     /// The name the game shows.
     pub shown: String,
-    /// (species value, label), best guess first. Empty when nothing was
-    /// recognised: the search opens straight away.
+    /// (species value, label), best guess first. When team preview wasn't
+    /// recognised, your saved team or the format's most used species.
     pub choices: Vec<(String, String)>,
 }
 
