@@ -191,6 +191,8 @@ struct Calc {
     book: SetBook,
     /// Usage statistics for singles and doubles, when the packs carry them.
     usage: [Option<UsageBook>; 2],
+    /// The species a team scan can name.
+    scan_names: Vec<String>,
 }
 
 /// The pack source: the official one, or a local one for development
@@ -238,6 +240,7 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
         .first(Kind::Learnsets)
         .and_then(|s| packs.read(s))
         .and_then(|t| duelnote_infer::learnsets::Learnsets::from_json(&t).ok());
+    let scan_names = scan_names_for(&book, learnsets.as_ref());
     if let Ok(mut known) = KNOWN_MOVES.write() {
         *known = (learnsets, usage.iter().flatten().cloned().collect());
     }
@@ -253,7 +256,33 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
             .collect();
         (!answers.is_empty()).then(|| answers.contains(&true))
     }));
-    Some(Calc { calc, book, usage })
+    Some(Calc {
+        calc,
+        book,
+        usage,
+        scan_names,
+    })
+}
+
+/// The species a team scan can name: those with sets, and every species in
+/// the game, so one nobody runs sets for still scans.
+fn scan_names_for(
+    book: &SetBook,
+    learnsets: Option<&duelnote_infer::learnsets::Learnsets>,
+) -> Vec<String> {
+    let mut names = book.species();
+    let mut seen: std::collections::HashSet<String> = names
+        .iter()
+        .map(|n| duelnote_battle::names::normalize(n))
+        .collect();
+    for id in learnsets.into_iter().flat_map(|l| l.species()) {
+        if let Some(name) = duelnote_battle::names::species(id)
+            && seen.insert(duelnote_battle::names::normalize(name))
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
 }
 
 /// What the nickname move check reads: learnsets, then usage.
@@ -1019,7 +1048,7 @@ const SCAN_EVERY: u64 = 8;
 /// Reads a team member's summary page into the scan.
 fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan: &Scan) {
     let Some(c) = calc else { return };
-    scan_names(pipeline, image, c, scan, &c.book.species());
+    scan_names(pipeline, image, c, scan, &c.scan_names);
 }
 
 /// Reads a summary into `scan`, for a member named in `names`.
@@ -1113,6 +1142,18 @@ mod tests {
         state.opponent.trainer = Some("Mira".into());
         let found = remembered(&store, &state, &mut looked_up);
         assert!(found.iter().all(|f| f.0 == Side::Own));
+    }
+
+    #[test]
+    fn team_scan_names_species_without_sets() {
+        let book = SetBook::from_published("var SETDEX_CHAMPIONS = {};").unwrap();
+        let learnsets = duelnote_infer::learnsets::Learnsets::from_json(
+            r#"{"latias": ["mistball"], "greninja": ["watershuriken"]}"#,
+        )
+        .unwrap();
+        let mut names = scan_names_for(&book, Some(&learnsets));
+        names.sort();
+        assert_eq!(names, ["Greninja", "Latias"]);
     }
 
     #[test]

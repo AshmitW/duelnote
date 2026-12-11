@@ -90,6 +90,7 @@ impl ScanState {
                 species: display(&m.species),
                 stats: m.stats.is_some(),
                 moves: !m.moves.is_empty(),
+                ability: m.ability.clone(),
             })
             .collect();
         let latest = self

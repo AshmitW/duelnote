@@ -699,6 +699,8 @@ pub struct ScanMember {
     pub species: String,
     pub stats: bool,
     pub moves: bool,
+    /// The ability as read, shown under the name so it can be checked.
+    pub ability: Option<String>,
 }
 
 /// Scan from game, as it stands.

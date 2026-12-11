@@ -27,6 +27,11 @@ impl Learnsets {
         })
     }
 
+    /// Every listed species, as ids ("latias", "basculegionf").
+    pub fn species(&self) -> impl Iterator<Item = &str> {
+        self.species.keys().map(String::as_str)
+    }
+
     /// Whether a species can learn a move: `None` when it isn't listed. A
     /// form without its own entry ("tatsugiri-droopy") uses its species'.
     pub fn could_know(&self, species: &str, mv: &str) -> Option<bool> {

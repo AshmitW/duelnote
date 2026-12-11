@@ -690,8 +690,20 @@ impl TeamsView {
                     .child(
                         div()
                             .flex_1()
-                            .type_style(text::SECONDARY, text::STRONG, color::TEXT)
-                            .child(m.species.clone()),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .type_style(text::SECONDARY, text::STRONG, color::TEXT)
+                                    .child(m.species.clone()),
+                            )
+                            .when_some(m.ability.clone(), |el, a| {
+                                el.child(
+                                    div()
+                                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                                        .child(a),
+                                )
+                            }),
                     )
                     .child(tick(m.stats, "Stats"))
                     .child(tick(m.moves, "Moves"))
