@@ -18,7 +18,7 @@ pub use evidence::{EvidenceKeeper, encode_png};
 pub use icons::{IconMatch, IconMatcher, IconRgba, SlotVotes, base_species, is_sure};
 pub use image::{Image, PixelRect};
 pub use ocr::PaddleOcr;
-pub use profile::{Anchor, Profile, ProfileError, Region, ScreenCheck, ScreenType};
+pub use profile::{Anchor, Fit, Found, Profile, ProfileError, Region, ScreenCheck, ScreenType};
 pub use read::{ReadError, Reading, ReadingEngine};
 pub use screen::{BattleFormat, HudBox, ScreenError, ScreenReader, ScreenReading};
 pub use vote::{MessageVoter, Voted};

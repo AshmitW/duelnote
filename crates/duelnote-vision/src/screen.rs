@@ -87,6 +87,12 @@ impl ScreenReader {
     }
 
     /// Switches layouts, for a source whose frame shape changed.
+    /// Applies a layout correction (see `Profile::calibrate`).
+    pub fn set_fit(&mut self, fit: Option<crate::profile::Fit>) {
+        self.profile.fit = fit;
+        self.cache.clear();
+    }
+
     pub fn set_profile(&mut self, profile: Profile) {
         self.profile = profile;
         self.cache.clear();

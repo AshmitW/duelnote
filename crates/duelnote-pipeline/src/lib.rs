@@ -24,6 +24,9 @@ use duelnote_vision::{
 /// A reading of their name on the preview screen counts from this confidence.
 const TRAINER_CONFIDENCE: f32 = 0.6;
 
+/// Until calibrated, the layout's labels are looked for this often (frames).
+const CALIBRATE_EVERY: u32 = 20;
+
 /// How often preview icons are matched while a preview is up.
 const ICON_EVERY: Duration = Duration::from_millis(500);
 
@@ -84,6 +87,8 @@ pub struct Pipeline {
     preview_crops: [Option<Image>; 6],
     picks: [Option<String>; 6],
     learned: Vec<IconRgba>,
+    /// The layout has been checked against labels on this screen.
+    calibrated: bool,
     /// Readings of their name on the preview screen, with how often each came up.
     trainer_votes: Vec<(String, u32)>,
     /// Casual or Ranked, from the preview header.
@@ -135,6 +140,7 @@ impl Pipeline {
             picks: Default::default(),
             learned,
             trainer_votes: Vec::new(),
+            calibrated: false,
             mode: None,
             voter: MessageVoter::new(),
             last: None,
@@ -177,6 +183,12 @@ impl Pipeline {
                 .as_deref()
                 .and_then(|d| load_matcher(d, &self.learned, &shape));
             self.reader.set_profile(shape);
+            self.calibrated = false;
+        }
+        // Until the layout lines up with this screen, look for its labels now
+        // and then, and correct every region from where they are.
+        if !self.calibrated && self.frames.is_multiple_of(CALIBRATE_EVERY) {
+            self.calibrate(image);
         }
         let t = Instant::now();
         let now = self.reader.read(image).map_err(|e| e.to_string())?;
@@ -349,6 +361,50 @@ impl Pipeline {
                 }
             })
             .collect()
+    }
+
+    /// Finds the layout's labels on the frame and corrects the regions from
+    /// them. Done once two or more are found.
+    fn calibrate(&mut self, image: &Image) {
+        let Ok(lines) = self.scan_lines(image) else {
+            return;
+        };
+        let found: Vec<duelnote_vision::Found> = lines
+            .iter()
+            .map(|l| duelnote_vision::Found {
+                text: l.text.clone(),
+                x: l.x as f32,
+                y: l.y as f32,
+                width: l.width as f32,
+                height: l.height as f32,
+            })
+            .collect();
+        let mut profile = self.reader.profile().clone();
+        profile.fit = None;
+        let labels = profile.screens.iter().filter(|c| {
+            found.iter().any(|f| {
+                let n = |t: &str| t.to_lowercase().replace(' ', "");
+                n(&f.text).starts_with(&n(&c.text))
+            })
+        });
+        let enough = labels.count() >= 2;
+        if let Some(fit) = profile.calibrate(&found, image.width, image.height) {
+            self.note(format!(
+                "layout  game area from x {:.0} to {:.0}",
+                fit.left,
+                fit.left + fit.width
+            ));
+            self.reader.set_fit(Some(fit));
+            self.calibrated = enough;
+        }
+    }
+
+    /// Reads one region of the current layout, for checking a layout by hand.
+    pub fn read_region(&mut self, image: &Image, name: &str) -> String {
+        self.reader
+            .read_named(image, name)
+            .map(|r| r.text)
+            .unwrap_or_default()
     }
 
     /// Every line of text on the frame.

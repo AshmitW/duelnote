@@ -695,6 +695,9 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                         data.trainer = trainer;
                         let _ = tx.send(LiveUpdate::Preview(Box::new(data)));
                     }
+                    Output::Note(n) if n.starts_with("layout") => {
+                        crate::diag::line(n.trim());
+                    }
                     Output::Note(_) | Output::Message(_) => {}
                 }
             }
