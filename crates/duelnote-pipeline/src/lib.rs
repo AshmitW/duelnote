@@ -111,8 +111,7 @@ pub struct Pipeline {
     /// Your saved team's species, matched before every picture.
     own_species: Vec<String>,
     hud_yours: Option<IconMatcher>,
-    /// The latest health-box picture per shown name, kept to learn from.
-    hud_crops: HashMap<(Side, String), Image>,
+
     /// Readings of their name on the preview screen, with how often each came up.
     trainer_votes: Vec<(String, u32)>,
     /// Casual or Ranked, from the preview header.
@@ -172,7 +171,7 @@ impl Pipeline {
             hud_height: 0,
             hud_votes: HashMap::new(),
             hud_preview: Vec::new(),
-            hud_crops: HashMap::new(),
+
             own_species: Vec::new(),
             hud_yours: None,
             mode: None,
@@ -547,15 +546,9 @@ impl Pipeline {
         }
     }
 
-    /// The user said which species a battler is. Returns its health-box
-    /// picture as a PNG when one was seen, to keep as a learned icon.
-    pub fn name_battler(
-        &mut self,
-        time: Duration,
-        side: Side,
-        shown: &str,
-        species: &str,
-    ) -> Option<Vec<u8>> {
+    /// Names the species behind a shown name: the user said so, or it was
+    /// remembered from an earlier battle.
+    pub fn name_battler(&mut self, time: Duration, side: Side, shown: &str, species: &str) {
         let key = (side, duelnote_battle::names::normalize(shown));
         self.hud_votes.insert(key.clone(), (species.to_string(), 2));
         self.observe(
@@ -566,10 +559,6 @@ impl Pipeline {
                 species: species.to_string(),
             },
         );
-        self.hud_crops
-            .remove(&key)
-            .as_ref()
-            .and_then(duelnote_vision::encode_png)
     }
 
     /// Notes the preview's icons and hands the sure ones to the tracker.
@@ -603,7 +592,7 @@ impl Pipeline {
         self.hud_preview = opponents.iter().flatten().cloned().collect();
         self.hud_theirs = None;
         self.hud_votes.clear();
-        self.hud_crops.clear();
+
         self.observe(time, Observation::Preview { format, opponents });
     }
 
@@ -686,7 +675,7 @@ impl Pipeline {
                     ranked = all.rank(&crop, 5);
                     sure = duelnote_vision::is_sure(&ranked);
                 }
-                self.hud_crops.insert(key.clone(), crop);
+
                 if !sure {
                     continue;
                 }

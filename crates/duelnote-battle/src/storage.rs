@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -193,6 +193,18 @@ impl Store {
             self.db.execute_batch(
                 "ALTER TABLE battles ADD COLUMN mode TEXT;
                  ALTER TABLE battles ADD COLUMN regulation TEXT;",
+            )?;
+        }
+        if version < 7 {
+            self.db.execute_batch(
+                "CREATE TABLE nicknames (
+                    side TEXT NOT NULL,
+                    trainer TEXT NOT NULL,
+                    shown TEXT NOT NULL,
+                    species TEXT NOT NULL,
+                    made_at INTEGER NOT NULL,
+                    PRIMARY KEY (side, trainer, shown)
+                );",
             )?;
         }
         self.db
@@ -654,6 +666,47 @@ impl Store {
         Ok(())
     }
 
+    /// Remembers that a trainer's battler shown as `shown` is `species`.
+    /// Your own side uses an empty trainer.
+    pub fn learn_nickname(
+        &mut self,
+        side: crate::event::Side,
+        trainer: &str,
+        shown: &str,
+        species: &str,
+        made_at: i64,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO nicknames (side, trainer, shown, species, made_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                side_key(side),
+                trainer,
+                crate::names::normalize(shown),
+                species,
+                made_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The species a trainer's battler shown as `shown` was named as before.
+    pub fn nickname(
+        &self,
+        side: crate::event::Side,
+        trainer: &str,
+        shown: &str,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT species FROM nicknames WHERE side = ?1 AND trainer = ?2 AND shown = ?3",
+                params![side_key(side), trainer, crate::names::normalize(shown)],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// Every learned icon, as (species, PNG).
     pub fn learned_icons(&self) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
         let mut query = self
@@ -682,6 +735,14 @@ impl Store {
     }
 }
 
+fn side_key(side: crate::event::Side) -> &'static str {
+    use crate::event::Side;
+    match side {
+        Side::Own => "own",
+        Side::Opponent => "opponent",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -703,6 +764,36 @@ mod tests {
         assert_eq!(links[0].team_id, None, "the battle stays, unlinked");
         store.dismiss_battle_team(battle).unwrap();
         assert!(store.battle_teams().unwrap()[0].dismissed);
+    }
+
+    #[test]
+    fn nicknames_are_remembered_per_trainer() {
+        use crate::event::Side;
+        let mut store = Store::in_memory().unwrap();
+        store
+            .learn_nickname(Side::Opponent, "Teo", "Sparky", "rotom-wash", 1)
+            .unwrap();
+        store
+            .learn_nickname(Side::Own, "", "Sir Bubbles", "Primarina", 1)
+            .unwrap();
+        assert_eq!(
+            store
+                .nickname(Side::Opponent, "Teo", "sparky")
+                .unwrap()
+                .as_deref(),
+            Some("rotom-wash")
+        );
+        assert_eq!(
+            store.nickname(Side::Opponent, "Mira", "Sparky").unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .nickname(Side::Own, "", "Sir Bubbles")
+                .unwrap()
+                .as_deref(),
+            Some("Primarina")
+        );
     }
 
     #[test]

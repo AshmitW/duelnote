@@ -14,7 +14,7 @@ use std::{
 };
 
 use duelnote_battle::{
-    event::{Event, Format},
+    event::{Event, Format, Side},
     state::BattleState,
     storage::{Store, StoredTeam},
     team::{TeamMember, parse_team},
@@ -265,6 +265,44 @@ fn saved_teams(store: Option<&Store>) -> Vec<StoredTeam> {
     store.and_then(|s| s.teams().ok()).unwrap_or_default()
 }
 
+/// Whose battler it is, for remembering nicknames: their trainer's name,
+/// or empty for your own side. None until their name has been read.
+fn trainer_of(state: &BattleState, side: Side) -> Option<String> {
+    match side {
+        Side::Own => Some(String::new()),
+        Side::Opponent => state.opponent.trainer.clone(),
+    }
+}
+
+/// Battlers shown by a name that isn't settled yet, which were named in an
+/// earlier battle: (side, shown name, species). Each name is looked up once.
+fn remembered(
+    store: &Store,
+    state: &BattleState,
+    looked_up: &mut std::collections::HashSet<(Side, String)>,
+) -> Vec<(Side, String, String)> {
+    let mut found = Vec::new();
+    for side in [Side::Own, Side::Opponent] {
+        let Some(trainer) = trainer_of(state, side) else {
+            continue;
+        };
+        for m in &state.side(side).team {
+            // Settled: named by its picture or earlier, or a species name.
+            let unsure = m.pending
+                || (side == Side::Own
+                    && m.nickname.is_none()
+                    && duelnote_battle::names::species(&m.name).is_none());
+            if !m.seen || !unsure || !looked_up.insert((side, m.name.clone())) {
+                continue;
+            }
+            if let Ok(Some(species)) = store.nickname(side, &trainer, &m.name) {
+                found.push((side, m.name.clone(), species));
+            }
+        }
+    }
+    found
+}
+
 /// Every species in your saved teams.
 fn saved_species(teams: &[StoredTeam]) -> Vec<String> {
     teams
@@ -480,6 +518,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     // Casual or Ranked, from the preview, kept until the battle is saved.
     let mut battle_mode: Option<String> = None;
     let mut tally = Tally::default();
+    // Shown names already looked up in the remembered nicknames this battle.
+    let mut looked_up: std::collections::HashSet<(Side, String)> = Default::default();
     // Your team as read off info screens during battles.
     let live_scan = Scan::default();
     let mut events: Vec<Event> = Vec::new();
@@ -562,25 +602,37 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                 tell(true, text);
             }
             while let Ok(pick) = picks.try_recv() {
-                let (png, species) = match pick {
-                    Pick::Preview(slot, species) => (pipeline.pick(slot, &species), species),
+                match pick {
+                    Pick::Preview(slot, species) => {
+                        if let Some(png) = pipeline.pick(slot, &species)
+                            && let Some(store) = store.as_mut()
+                            && let Err(e) = store.learn_icon(&species, &png, now_ms())
+                        {
+                            tell(false, format!("Couldn't keep the picture: {e}"));
+                        }
+                    }
                     Pick::Battler {
                         theirs,
                         shown,
                         species,
                     } => {
-                        use duelnote_battle::event::Side;
                         let side = if theirs { Side::Opponent } else { Side::Own };
                         // Its event comes out with this frame's readings.
-                        let png = pipeline.name_battler(frame.time, side, &shown, &species);
-                        (png, species)
+                        pipeline.name_battler(frame.time, side, &shown, &species);
+                        if let Some(trainer) = trainer_of(pipeline.state(), side)
+                            && let Some(store) = store.as_mut()
+                            && let Err(e) =
+                                store.learn_nickname(side, &trainer, &shown, &species, now_ms())
+                        {
+                            tell(false, format!("Couldn't remember the nickname: {e}"));
+                        }
                     }
-                };
-                if let Some(png) = png
-                    && let Some(store) = store.as_mut()
-                    && let Err(e) = store.learn_icon(&species, &png, now_ms())
-                {
-                    tell(false, format!("Couldn't keep the picture: {e}"));
+                }
+            }
+            // Nicknames named in an earlier battle, for this trainer.
+            if let Some(store) = store.as_ref() {
+                for (side, shown, species) in remembered(store, pipeline.state(), &mut looked_up) {
+                    pipeline.name_battler(frame.time, side, &shown, &species);
                 }
             }
             let image = Image::new(frame.width, frame.height, frame.rgb.to_vec());
@@ -700,6 +752,7 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                             }
                         }
                         events.clear();
+                        looked_up.clear();
                         changed = false;
                     }
                     Output::Preview {
@@ -933,4 +986,55 @@ fn panels_for(c: &Calc, team: &[TeamMember], pipeline: &Pipeline) -> Vec<Option<
             (!p.options.is_empty() || !p.threats.is_empty()).then(|| live_panel(&p))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use duelnote_battle::state::MonState;
+
+    fn mon(name: &str, pending: bool) -> MonState {
+        MonState {
+            name: name.into(),
+            seen: true,
+            pending,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn nicknames_named_before_come_back_once_per_battle() {
+        let mut store = Store::in_memory().unwrap();
+        store
+            .learn_nickname(Side::Opponent, "Teo", "Sparky", "rotom-wash", 1)
+            .unwrap();
+        store
+            .learn_nickname(Side::Own, "", "Sir Bubbles", "primarina", 1)
+            .unwrap();
+        let mut state = BattleState::default();
+        state.opponent.team = vec![mon("Sparky", true), mon("garchomp", false)];
+        state.own.team = vec![mon("Sir Bubbles", false), mon("Metagross", false)];
+        let mut looked_up = Default::default();
+
+        // Their trainer isn't read yet, so only your own side is looked up.
+        let found = remembered(&store, &state, &mut looked_up);
+        assert_eq!(
+            found,
+            [(Side::Own, "Sir Bubbles".into(), "primarina".into())]
+        );
+
+        state.opponent.trainer = Some("Teo".into());
+        let found = remembered(&store, &state, &mut looked_up);
+        assert_eq!(
+            found,
+            [(Side::Opponent, "Sparky".into(), "rotom-wash".into())]
+        );
+        assert!(remembered(&store, &state, &mut looked_up).is_empty());
+
+        // Another trainer's Sparky is someone else's.
+        let mut looked_up = Default::default();
+        state.opponent.trainer = Some("Mira".into());
+        let found = remembered(&store, &state, &mut looked_up);
+        assert!(found.iter().all(|f| f.0 == Side::Own));
+    }
 }
