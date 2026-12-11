@@ -95,6 +95,8 @@ pub struct Pipeline {
     learned: Vec<IconRgba>,
     /// The layout has been checked against labels on this screen.
     calibrated: bool,
+    /// The frame height the preview matcher was sized for.
+    icons_height: u32,
     /// Every cached picture, Mega forms included, for health boxes.
     hud_icons: Option<Vec<IconRgba>>,
     /// Health-box matchers: their previewed six, and everything.
@@ -148,10 +150,10 @@ impl Pipeline {
             .iter()
             .filter_map(|(name, png)| IconRgba::from_png(name, png))
             .collect();
-        let icons = config
-            .icons
-            .as_deref()
-            .and_then(|dir| load_matcher(dir, &learned, &Profile::phone()));
+        let icons = config.icons.as_deref().and_then(|dir| {
+            let p = Profile::phone();
+            load_matcher(dir, &learned, &p, p.reference[1] as u32)
+        });
         Ok(Self {
             reader: ScreenReader::new(Box::new(ocr), det, Profile::phone()),
             icon_dir: config.icons,
@@ -163,6 +165,7 @@ impl Pipeline {
             learned,
             trainer_votes: Vec::new(),
             calibrated: false,
+            icons_height: 0,
             hud_icons: None,
             hud_theirs: None,
             hud_all: None,
@@ -206,15 +209,21 @@ impl Pipeline {
 
     pub fn frame(&mut self, time: Duration, image: &Image) -> Result<Vec<Output>, String> {
         let shape = Profile::for_frame(image.width, image.height);
-        if shape.name != self.reader.profile().name {
-            let beta = if shape.beta { " (beta)" } else { "" };
-            self.note(format!("layout  {}{beta}", shape.name));
+        let new_shape = shape.name != self.reader.profile().name;
+        if new_shape || image.height != self.icons_height {
+            if new_shape {
+                let beta = if shape.beta { " (beta)" } else { "" };
+                self.note(format!("layout  {}{beta}", shape.name));
+            }
+            self.icons_height = image.height;
             self.icons = self
                 .icon_dir
                 .as_deref()
-                .and_then(|d| load_matcher(d, &self.learned, &shape));
-            self.reader.set_profile(shape);
-            self.calibrated = false;
+                .and_then(|d| load_matcher(d, &self.learned, &shape, image.height));
+            if new_shape {
+                self.reader.set_profile(shape);
+                self.calibrated = false;
+            }
         }
         // Until the layout lines up with this screen, look for its labels now
         // and then, and correct every region from where they are.
@@ -522,7 +531,7 @@ impl Pipeline {
             self.icons = self
                 .icon_dir
                 .as_deref()
-                .and_then(|d| load_matcher(d, &self.learned, &profile));
+                .and_then(|d| load_matcher(d, &self.learned, &profile, self.icons_height));
         }
         Some(png)
     }
@@ -741,10 +750,21 @@ fn format_of(format: BattleFormat) -> Format {
 }
 
 /// The icon cache plus what the user taught it.
-fn load_matcher(dir: &Path, learned: &[IconRgba], profile: &Profile) -> Option<IconMatcher> {
+fn load_matcher(
+    dir: &Path,
+    learned: &[IconRgba],
+    profile: &Profile,
+    height: u32,
+) -> Option<IconMatcher> {
     let mut icons = load_icon_list(dir)?;
     icons.extend(learned.iter().cloned());
-    Some(IconMatcher::new(&icons, &[profile.icon_size], 0.5))
+    Some(IconMatcher::new(&icons, &[icon_size(profile, height)], 0.5))
+}
+
+/// How wide preview icons are drawn on a frame this high: the profile gives
+/// it for its reference frame, and the game scales its menus with height.
+fn icon_size(profile: &Profile, height: u32) -> f32 {
+    profile.icon_size * height as f32 / profile.reference[1]
 }
 
 /// Loads the local icon cache, if there is one.
