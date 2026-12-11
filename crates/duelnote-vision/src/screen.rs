@@ -93,6 +93,12 @@ impl ScreenReader {
         self.cache.clear();
     }
 
+    /// Sets how the game's menus scale (see `Profile::scale_by`).
+    pub fn set_scale(&mut self, by: crate::profile::ScaleBy) {
+        self.profile.scale_by = by;
+        self.cache.clear();
+    }
+
     pub fn set_profile(&mut self, profile: Profile) {
         self.profile = profile;
         self.cache.clear();

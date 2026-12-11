@@ -18,8 +18,9 @@ use duelnote_battle::{
     tracker::{Observation, Phase, Tracker},
 };
 use duelnote_vision::{
-    BattleFormat, EvidenceKeeper, HudBox, IconMatch, IconMatcher, IconRgba, Image, MessageVoter,
-    PaddleOcr, Profile, ScreenReader, ScreenReading, ScreenType, SlotVotes, TextDetector, Voted,
+    BattleFormat, EvidenceKeeper, Fit, HudBox, IconMatch, IconMatcher, IconRgba, Image,
+    MessageVoter, PaddleOcr, Profile, ScaleBy, ScreenReader, ScreenReading, ScreenType, SlotVotes,
+    TextDetector, Voted,
 };
 
 /// A reading of their name on the preview screen counts from this confidence.
@@ -95,15 +96,20 @@ pub struct Pipeline {
     learned: Vec<IconRgba>,
     /// The layout has been checked against labels on this screen.
     calibrated: bool,
-    /// The frame height the preview matcher was sized for.
-    icons_height: u32,
+    /// The game's scale the picture matchers were built for.
+    icons_scale: f32,
+    /// Battle messages read, and frames with a health box read, since the
+    /// layout last changed: many of one and none of the other mean the
+    /// layout is wrong.
+    messages_seen: u32,
+    health_seen: u32,
+    /// Times the scaling was switched because health boxes didn't read.
+    scale_tries: u8,
     /// Every cached picture, Mega forms included, for health boxes.
     hud_icons: Option<Vec<IconRgba>>,
     /// Health-box matchers: their previewed six, and everything.
     hud_theirs: Option<IconMatcher>,
     hud_all: Option<IconMatcher>,
-    /// The frame height the health-box matchers were sized for.
-    hud_height: u32,
     /// Per shown name: the last sure species and how many times in a row.
     hud_votes: HashMap<(Side, String), (String, u8)>,
     /// Their sure preview species, for the health-box matcher.
@@ -151,7 +157,7 @@ impl Pipeline {
             .collect();
         let icons = config.icons.as_deref().and_then(|dir| {
             let p = Profile::phone();
-            load_matcher(dir, &learned, &p, p.reference[1] as u32)
+            load_matcher(dir, &learned, &p, 1.)
         });
         Ok(Self {
             reader: ScreenReader::new(Box::new(ocr), det, Profile::phone()),
@@ -164,11 +170,13 @@ impl Pipeline {
             learned,
             trainer_votes: Vec::new(),
             calibrated: false,
-            icons_height: 0,
+            icons_scale: 1.,
+            messages_seen: 0,
+            health_seen: 0,
+            scale_tries: 0,
             hud_icons: None,
             hud_theirs: None,
             hud_all: None,
-            hud_height: 0,
             hud_votes: HashMap::new(),
             hud_preview: Vec::new(),
 
@@ -209,25 +217,21 @@ impl Pipeline {
     pub fn frame(&mut self, time: Duration, image: &Image) -> Result<Vec<Output>, String> {
         let shape = Profile::for_frame(image.width, image.height);
         let new_shape = shape.name != self.reader.profile().name;
-        if new_shape || image.height != self.icons_height {
-            if new_shape {
-                let beta = if shape.beta { " (beta)" } else { "" };
-                self.note(format!("layout  {}{beta}", shape.name));
-            }
-            self.icons_height = image.height;
-            self.icons = self
-                .icon_dir
-                .as_deref()
-                .and_then(|d| load_matcher(d, &self.learned, &shape, image.height));
-            if new_shape {
-                self.reader.set_profile(shape);
-                self.calibrated = false;
-            }
+        if new_shape {
+            let beta = if shape.beta { " (beta)" } else { "" };
+            self.note(format!("layout  {}{beta}", shape.name));
+            self.reader.set_profile(shape);
+            self.calibrated = false;
+            self.messages_seen = 0;
+            self.health_seen = 0;
+            self.scale_tries = 0;
         }
+        self.size_pictures(image);
         // Until the layout lines up with this screen, look for its labels now
         // and then, and correct every region from where they are.
         if !self.calibrated && self.frames.is_multiple_of(CALIBRATE_EVERY) {
             self.calibrate(image);
+            self.size_pictures(image);
         }
         let t = Instant::now();
         let now = self.reader.read(image).map_err(|e| e.to_string())?;
@@ -261,7 +265,12 @@ impl Pipeline {
         }
         if let Some(voted) = self.voter.push(time, now.message.as_ref()) {
             self.message(voted);
+            self.messages_seen += 1;
         }
+        if now.opponents.iter().chain(&now.own).any(Option::is_some) {
+            self.health_seen += 1;
+        }
+        self.check_health_boxes();
         let (opp, own) = (hud(&now.opponents), hud(&now.own));
         if !opp.is_empty() && last.map(|l| hud(&l.opponents)) != Some(opp.clone()) {
             self.note(format!("{at}  them    {opp}"));
@@ -409,6 +418,49 @@ impl Pipeline {
 
     /// Finds the layout's labels on the frame and corrects the regions from
     /// them. Done once two or more are found.
+    /// Messages keep reading in battle but no health box ever has: the
+    /// layout puts the boxes in the wrong place. Tries the other scaling,
+    /// once each way, and looks for labels again.
+    fn check_health_boxes(&mut self) {
+        if self.messages_seen < HEALTH_CHECK_MESSAGES
+            || self.health_seen > 0
+            || self.scale_tries >= 2
+        {
+            return;
+        }
+        let by = self.reader.profile().scale_by.other();
+        self.scale_tries += 1;
+        self.note(format!(
+            "layout  {} messages read but no health box: trying menus sized by the screen's {}",
+            self.messages_seen,
+            scale_name(by)
+        ));
+        self.reader.set_scale(by);
+        self.reader.set_fit(None);
+        self.calibrated = false;
+        self.messages_seen = 0;
+        self.health_seen = 0;
+    }
+
+    /// Pictures are matched at the size the game draws them, which follows
+    /// the game's scale on this frame (its fitted area, not the whole frame):
+    /// rebuilds the matchers when that changes.
+    fn size_pictures(&mut self, image: &Image) {
+        let scale = self.reader.profile().game_scale(image.width, image.height);
+        if (scale - self.icons_scale).abs() < 0.002 {
+            return;
+        }
+        self.icons_scale = scale;
+        let profile = self.reader.profile().clone();
+        self.icons = self
+            .icon_dir
+            .as_deref()
+            .and_then(|d| load_matcher(d, &self.learned, &profile, scale));
+        self.hud_theirs = None;
+        self.hud_yours = None;
+        self.hud_all = None;
+    }
+
     fn calibrate(&mut self, image: &Image) {
         let Ok(lines) = self.scan_lines(image) else {
             return;
@@ -423,18 +475,17 @@ impl Pipeline {
                 height: l.height as f32,
             })
             .collect();
-        let mut profile = self.reader.profile().clone();
-        profile.fit = None;
+        let profile = self.reader.profile().clone();
         let labels: Vec<String> = profile
             .screens
             .iter()
-            .filter(|c| {
-                found.iter().any(|f| {
-                    let n = |t: &str| t.to_lowercase().replace(' ', "");
-                    n(&f.text).starts_with(&n(&c.text))
-                })
+            .filter_map(|c| {
+                let n = |t: &str| t.to_lowercase().replace(' ', "");
+                found
+                    .iter()
+                    .find(|f| n(&f.text).starts_with(&n(&c.text)))
+                    .map(|f| format!("{} at {:.0},{:.0}", c.text, f.x, f.y))
             })
-            .map(|c| c.text.clone())
             .collect();
         let enough = labels.len() >= 2;
         self.note(format!(
@@ -445,21 +496,89 @@ impl Pipeline {
             if labels.is_empty() { "" } else { ": " },
             labels.join(", ")
         ));
-        let full = |f: &duelnote_vision::Fit| f.left == 0. && f.width == image.width as f32;
-        if let Some(fit) = profile.calibrate(&found, image.width, image.height) {
-            if full(&fit) {
-                self.note("layout  fits the whole frame".into());
-                self.reader.set_fit(None);
-                self.calibrated = enough;
-                return;
-            }
+        // How far the labels are from where each possible layout puts them.
+        let scored: Vec<Scored> = profile
+            .layouts(&found, image.width, image.height)
+            .into_iter()
+            .map(|(by, fit)| {
+                let mut p = profile.clone();
+                p.scale_by = by;
+                p.fit = fit;
+                (by, fit, p.label_error(&found, image.width, image.height))
+            })
+            .collect();
+        self.note(format!(
+            "layout  labels off by {}",
+            scored
+                .iter()
+                .map(|(by, fit, e)| format!(
+                    "{}{}: {}",
+                    scale_name(*by),
+                    if fit.is_some_and(|f| f.vertical.is_some()) {
+                        " in bars"
+                    } else {
+                        ""
+                    },
+                    e.map_or("-".into(), |e| format!("{:.1}%", e.0 * 100.))
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        let error = |i: usize| scored[i].2.map(|e| e.0);
+        // The usual layout (sized by height) unless another fits the labels
+        // much better; with too few labels to tell, the current scaling.
+        let usual = error(0);
+        // Two labels or more that fit much better; or one that fits far
+        // better while the usual layout is clearly off.
+        let best = (1..scored.len())
+            .filter(|&i| match (scored[i].2, usual) {
+                (Some((e, n)), Some(u)) => {
+                    (n >= 2 && e < u * 0.6) || (e < u * 0.4 && u >= ONE_LABEL_OFF)
+                }
+                _ => false,
+            })
+            .min_by(|&a, &b| {
+                error(a)
+                    .unwrap_or(f32::MAX)
+                    .total_cmp(&error(b).unwrap_or(f32::MAX))
+            });
+        let chosen = match best {
+            Some(i) => i,
+            None if profile.scale_by == ScaleBy::Width => scored.len() - 1,
+            None => 0,
+        };
+        let (by, fit, _) = scored[chosen];
+        if by != profile.scale_by {
             self.note(format!(
-                "layout  game area from x {:.0} to {:.0}",
-                fit.left,
-                fit.left + fit.width
+                "layout  menus sized by the screen's {}: labels off by {:.1}% against {:.1}%",
+                scale_name(by),
+                error(chosen).unwrap_or(0.) * 100.,
+                usual.unwrap_or(0.) * 100.
             ));
-            self.reader.set_fit(Some(fit));
-            self.calibrated = enough;
+            self.reader.set_scale(by);
+        }
+        if chosen == 0 && usual.is_none() && profile.fit.is_some() {
+            // No label to go by: keep the fit found before.
+            return;
+        }
+        match fit {
+            None => self.note("layout  fits the whole frame".into()),
+            Some(f) => self.note(match f.vertical {
+                None => format!(
+                    "layout  game area from x {:.0} to {:.0}",
+                    f.left,
+                    f.left + f.width
+                ),
+                Some((top, h)) => format!("layout  game area from y {:.0} to {:.0}", top, top + h),
+            }),
+        }
+        let moved = fit != profile.fit || by != profile.scale_by;
+        self.reader.set_fit(fit);
+        self.calibrated = enough;
+        // Preview icons cropped where the old layout put them are no use.
+        if moved {
+            self.preview = Default::default();
+            self.preview_crops = Default::default();
         }
     }
 
@@ -544,7 +663,7 @@ impl Pipeline {
             self.icons = self
                 .icon_dir
                 .as_deref()
-                .and_then(|d| load_matcher(d, &self.learned, &profile, self.icons_height));
+                .and_then(|d| load_matcher(d, &self.learned, &profile, self.icons_scale));
         }
         Some(png)
     }
@@ -622,16 +741,11 @@ impl Pipeline {
         }
         // The pictures are drawn about 80 to 140 pixels wide on the reference.
         let profile = self.reader.profile();
-        let scale = image.height as f32 / profile.reference[1];
+        let scale = self.icons_scale;
         let sizes: Vec<f32> = [80., 95., 110., 125., 140.]
             .iter()
             .map(|s| s * scale)
             .collect();
-        if self.hud_height != image.height {
-            self.hud_height = image.height;
-            self.hud_theirs = None;
-            self.hud_all = None;
-        }
         let base = |n: &str| duelnote_battle::names::normalize(duelnote_vision::base_species(n));
         // A short list per side, with Mega forms: a box shows the Mega art
         // once it has Mega Evolved.
@@ -720,6 +834,23 @@ impl Pipeline {
     }
 }
 
+/// A possible layout, with how far off the labels are on it and how many.
+type Scored = (ScaleBy, Option<Fit>, Option<(f32, usize)>);
+
+/// How far off (share of the frame's height) the usual layout must be before
+/// a single label may switch it.
+const ONE_LABEL_OFF: f32 = 0.015;
+
+/// Battle messages read with no health box before the layout is doubted.
+const HEALTH_CHECK_MESSAGES: u32 = 15;
+
+fn scale_name(by: ScaleBy) -> &'static str {
+    match by {
+        ScaleBy::Height => "height",
+        ScaleBy::Width => "width",
+    }
+}
+
 /// Saves a finished battle and its crops. Returns the battle's id.
 pub fn save(
     store: &mut Store,
@@ -757,17 +888,12 @@ fn load_matcher(
     dir: &Path,
     learned: &[IconRgba],
     profile: &Profile,
-    height: u32,
+    scale: f32,
 ) -> Option<IconMatcher> {
     let mut icons = load_icon_list(dir)?;
     icons.extend(learned.iter().cloned());
-    Some(IconMatcher::new(&icons, &[icon_size(profile, height)], 0.5))
-}
-
-/// How wide preview icons are drawn on a frame this high: the profile gives
-/// it for its reference frame, and the game scales its menus with height.
-fn icon_size(profile: &Profile, height: u32) -> f32 {
-    profile.icon_size * height as f32 / profile.reference[1]
+    // The profile gives the size on its reference frame.
+    Some(IconMatcher::new(&icons, &[profile.icon_size * scale], 0.5))
 }
 
 /// Loads the local icon cache, if there is one.
