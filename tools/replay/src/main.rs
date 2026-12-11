@@ -412,7 +412,43 @@ fn export(what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// GPU builds read with CUDA and cuDNN, loaded from `target/gpu` and the
+/// CUDA toolkit: restarts once with those on the library path. When they
+/// can't be loaded the reader carries on with the processor.
+#[cfg(feature = "gpu")]
+fn with_gpu_libraries() {
+    use std::os::unix::process::CommandExt;
+    if std::env::var_os("DUELNOTE_GPU_LIBS").is_some() {
+        return;
+    }
+    let cudnn = std::fs::read_dir(workspace_root().join("target/gpu"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path().join("lib"))
+        .find(|p| p.is_dir());
+    let mut dirs: Vec<PathBuf> = cudnn.into_iter().collect();
+    dirs.push("/usr/local/cuda/lib64".into());
+    if let Some(old) = std::env::var_os("LD_LIBRARY_PATH") {
+        dirs.extend(std::env::split_paths(&old));
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let err = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .env(
+            "LD_LIBRARY_PATH",
+            std::env::join_paths(dirs).unwrap_or_default(),
+        )
+        .env("DUELNOTE_GPU_LIBS", "1")
+        .exec();
+    eprintln!("couldn't restart with the GPU libraries: {err}");
+}
+
 fn main() -> ExitCode {
+    #[cfg(feature = "gpu")]
+    with_gpu_libraries();
     let result = parse_args().and_then(|args| {
         if args.target == "phone" {
             return watch_phone(&args);

@@ -18,3 +18,7 @@ toml = "0.9"
 
 [lints]
 workspace = true
+
+[features]
+# Test runs read on the graphics card: `cargo build --release -p duelnote-replay --features gpu`.
+gpu = ["duelnote-vision/cuda"]

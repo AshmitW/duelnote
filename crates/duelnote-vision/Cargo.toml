@@ -15,5 +15,10 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "0.9"
 
+[features]
+# Runs the reading models on an NVIDIA card (CUDA and cuDNN) when one is set
+# up. Only the replay tool's `gpu` feature turns it on; the app never does.
+cuda = ["ort/cuda", "ort/copy-dylibs"]
+
 [lints]
 workspace = true
