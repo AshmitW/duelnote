@@ -66,6 +66,8 @@ pub struct LiveView {
     asker: Asker,
     /// What a species search in progress will name.
     searching: Option<SearchFor>,
+    /// For the search demo: text to type into the search on first render.
+    demo_search: Option<String>,
     search: Option<Entity<InputState>>,
     _search_changes: Option<Subscription>,
     /// Every species, most used first, for the search.
@@ -95,6 +97,7 @@ impl LiveView {
             backend: None,
             asker: Asker::default(),
             searching: None,
+            demo_search: None,
             search: None,
             _search_changes: None,
             species: None,
@@ -149,6 +152,14 @@ impl LiveView {
             data: Some(d),
             demo: true,
             ..Self::new()
+        }
+    }
+
+    /// The nickname demo with the search open and a few letters typed.
+    pub fn demo_search() -> Self {
+        Self {
+            demo_search: Some("ro".into()),
+            ..Self::demo_nickname()
         }
     }
 
@@ -322,15 +333,7 @@ impl LiveView {
                 let found = self
                     .species
                     .as_deref()
-                    .map(|all| {
-                        all.iter()
-                            .filter(|(_, label)| {
-                                query.is_empty() || label.to_lowercase().contains(&query)
-                            })
-                            .take(8)
-                            .cloned()
-                            .collect()
-                    })
+                    .map(|all| search_species(all, &query))
                     .unwrap_or_default();
                 (target, input, found)
             });
@@ -822,6 +825,19 @@ type AskClose = Rc<dyn Fn(&mut Window, &mut App)>;
 type AskSearch = (SearchFor, Entity<InputState>, Vec<(String, String)>);
 
 /// What a species search will name.
+/// Up to 8 species whose name has `query` in it: those starting with it
+/// first, each group in the list's own order (most used first).
+fn search_species(all: &[(String, String)], query: &str) -> Vec<(String, String)> {
+    let starts = |l: &str| l.to_lowercase().starts_with(query);
+    let has = |l: &str| l.to_lowercase().contains(query);
+    all.iter()
+        .filter(|(_, l)| starts(l))
+        .chain(all.iter().filter(|(_, l)| !starts(l) && has(l)))
+        .take(8)
+        .cloned()
+        .collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum SearchFor {
     /// A battler, by side (theirs) and shown name.
@@ -1491,6 +1507,12 @@ impl Render for LiveView {
         });
         self.chooser = Rc::new(move |slot, w, cx| pick(&slot, w, cx));
         self.asker = self.make_asker(cx);
+        if let Some(text) = self.demo_search.take() {
+            self.open_search(SearchFor::Battler(true, "Sparky".into()), window, cx);
+            if let Some(input) = &self.search {
+                input.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+        }
         let bp = Breakpoint::for_width(window.viewport_size().width);
         let (body, bar) = if let Some(p) = self.preview.clone() {
             let format = if p.doubles { "Doubles" } else { "Singles" };
@@ -1550,5 +1572,32 @@ impl Render for LiveView {
                     .child(bar)
                     .child(body),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::search_species;
+
+    #[test]
+    fn search_puts_names_starting_with_the_text_first() {
+        let all: Vec<(String, String)> = [
+            "Incineroar",
+            "Metagross",
+            "Rotom-Wash",
+            "Garchomp",
+            "Rotom-Heat",
+        ]
+        .map(|n| (n.to_lowercase(), n.to_string()))
+        .into();
+        let found: Vec<String> = search_species(&all, "ro")
+            .into_iter()
+            .map(|f| f.1)
+            .collect();
+        assert_eq!(
+            found,
+            ["Rotom-Wash", "Rotom-Heat", "Incineroar", "Metagross"]
+        );
+        assert_eq!(search_species(&all, "").len(), 5);
     }
 }

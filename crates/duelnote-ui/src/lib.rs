@@ -110,6 +110,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         // DUELNOTE_DEMO=live shows the sample battle.
                         let mut view = if demo == "live:empty" {
                             screens::live::LiveView::demo_empty()
+                        } else if demo == "live:search" {
+                            screens::live::LiveView::demo_search()
                         } else if demo == "live:nickname" {
                             screens::live::LiveView::demo_nickname()
                         } else if demo == "live" {
