@@ -39,12 +39,17 @@ struct Recordings {
 }
 
 const USAGE: &str = "usage: duelnote-replay [singles|doubles|all|phone|<file>] [--fps N] [--realtime] \
-[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle] [--team A,B,..]\n\
+[--start SECONDS] [--end SECONDS] [--save-every N] [--vision] [--battle] [--saved] [--team A,B,..]\n\
+Several recordings with --vision run side by side, one process each, and print in order.\n\
+--battle: keeps each recording's battles in target/replay-frames/NAME.db (fresh each run) and, for a\n\
+whole recording, what was read in NAME.observations.json\n\
+--saved: rebuilds the battles from those saved readings in seconds, without the video; for changes\n\
+to the battle logic only (a change to reading needs a full --battle run)\n\
 --team: your saved team's species, as the app passes them, to match your own pictures against\n\
 phone: watches the phone from tools/local.toml (view only) until --end SECONDS, default 10\n\
 card[:N]: watches capture card N (default 0) until --end SECONDS, default 5\n\
 window: shares a window through the system picker until --end SECONDS, default 20\n\
-export:ID[:summary|:html]: prints a battle saved by --battle as a Showdown log, a summary or an HTML replay";
+export:NAME:ID[:summary|:html]: prints a battle saved by --battle as a Showdown log, a summary or an HTML replay";
 
 struct Args {
     target: String,
@@ -57,6 +62,7 @@ struct Args {
     team: Vec<String>,
     vision: bool,
     battle: bool,
+    saved: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -71,6 +77,7 @@ fn parse_args() -> Result<Args, String> {
         team: Vec::new(),
         vision: false,
         battle: false,
+        saved: false,
     };
     let mut it = std::env::args().skip(1);
     let secs = |v: Option<String>| -> Result<Duration, String> {
@@ -91,6 +98,7 @@ fn parse_args() -> Result<Args, String> {
                 args.vision = true;
                 args.battle = true;
             }
+            "--saved" => args.saved = true,
             "--start" => args.start = secs(it.next())?,
             "--team" => {
                 let list = it.next().ok_or(USAGE)?;
@@ -150,6 +158,12 @@ fn replay(path: &Path, args: &Args) -> Result<(), String> {
         .and_then(|s| s.to_str())
         .unwrap_or("video")
         .to_string();
+    if args.saved {
+        let dir = workspace_root().join("target/replay-frames");
+        let db = fresh_db(&name)?;
+        println!("{name}: from saved readings");
+        return vision::replay_saved(&dir.join(format!("{name}.observations.json")), &db);
+    }
     let options = FileOptions {
         path: path.into(),
         fps: args.fps,
@@ -238,6 +252,7 @@ fn report_with(
         true => Some(vision::VisionLog::new(
             &workspace_root().join("target/models"),
             args.battle,
+            &fresh_db(name)?,
         )?),
         false => None,
     };
@@ -306,16 +321,74 @@ fn report_with(
     );
     if let Some(mut v) = vision {
         println!("{}", v.summary());
+        // Only a whole recording, so the saved readings always cover it all.
+        if args.battle && args.start.is_zero() && args.end.is_none() {
+            let file = workspace_root()
+                .join("target/replay-frames")
+                .join(format!("{name}.observations.json"));
+            v.save_observations(&file)?;
+        }
     }
     Ok(())
 }
 
+/// A recording's own battle database, emptied, so runs side by side don't
+/// share one and each starts clean.
+fn fresh_db(name: &str) -> Result<PathBuf, String> {
+    let dir = workspace_root().join("target/replay-frames");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let db = dir.join(format!("{name}.db"));
+    for end in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{end}", db.display()));
+    }
+    Ok(db)
+}
+
+/// Runs each recording in its own process at once, then prints their
+/// outputs in order. Each writes to a file, so none waits on a full pipe.
+fn side_by_side(paths: &[PathBuf], target: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = workspace_root().join("target/replay-frames");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let rest: Vec<String> = std::env::args().skip(1).filter(|a| a != target).collect();
+    let mut running = Vec::new();
+    for p in paths {
+        let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+        let out = dir.join(format!("{name}.out"));
+        let file = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+        let err = file.try_clone().map_err(|e| e.to_string())?;
+        let child = std::process::Command::new(&exe)
+            .arg(p)
+            .args(&rest)
+            .stdout(file)
+            .stderr(err)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        running.push((child, out));
+    }
+    let mut failed = false;
+    for (mut child, out) in running {
+        let ok = child.wait().map_err(|e| e.to_string())?.success();
+        failed |= !ok;
+        print!("{}", std::fs::read_to_string(&out).unwrap_or_default());
+        let _ = std::fs::remove_file(&out);
+    }
+    match failed {
+        true => Err("a recording failed (see above)".into()),
+        false => Ok(()),
+    }
+}
+
 fn export(what: &str) -> Result<(), String> {
     use duelnote_battle::{export, storage::Store};
-    let (id, kind) = what.split_once(':').unwrap_or((what, "log"));
-    let id: i64 = id.parse().map_err(|_| USAGE.to_string())?;
-    let store = Store::open(&workspace_root().join("target/replay-frames/battles.db"))
-        .map_err(|e| e.to_string())?;
+    let mut parts = what.split(':');
+    let (name, id, kind) = (parts.next(), parts.next(), parts.next().unwrap_or("log"));
+    let name = name.ok_or(USAGE)?;
+    let id: i64 = id.and_then(|i| i.parse().ok()).ok_or(USAGE)?;
+    let db = workspace_root()
+        .join("target/replay-frames")
+        .join(format!("{name}.db"));
+    let store = Store::open(&db).map_err(|e| e.to_string())?;
     let events = store.events(id).map_err(|e| e.to_string())?;
     match kind {
         "summary" => print!("{}", export::summary(&events)),
@@ -339,7 +412,11 @@ fn main() -> ExitCode {
         if let Some(index) = args.target.strip_prefix("card") {
             return watch_card(index, &args);
         }
-        for path in files(&args.target)? {
+        let paths = files(&args.target)?;
+        if paths.len() > 1 && args.vision && !args.saved {
+            return side_by_side(&paths, &args.target);
+        }
+        for path in paths {
             replay(&path, &args)?;
         }
         Ok(())

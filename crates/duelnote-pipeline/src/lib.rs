@@ -106,6 +106,9 @@ pub struct Pipeline {
     health_seen: u32,
     /// Times the scaling was switched because health boxes didn't read.
     scale_tries: u8,
+    /// Every observation with its time in ms, when asked for, to replay the
+    /// battle logic later without reading the video again.
+    recorded: Option<Vec<(u64, Observation)>>,
     /// Every cached picture, Mega forms included, for health boxes.
     hud_icons: Option<Vec<IconRgba>>,
     /// Health-box matchers: their previewed six, and everything.
@@ -181,6 +184,7 @@ impl Pipeline {
             messages_seen: 0,
             health_seen: 0,
             scale_tries: 0,
+            recorded: None,
             hud_icons: None,
             hud_theirs: None,
             hud_all: None,
@@ -358,6 +362,19 @@ impl Pipeline {
         Ok(std::mem::take(&mut self.out))
     }
 
+    /// Starts keeping every observation (see `observations`).
+    pub fn record_observations(&mut self) {
+        self.recorded = Some(Vec::new());
+    }
+
+    /// The observations kept so far, and the time of the last frame in ms.
+    pub fn observations(&self) -> (Vec<(u64, Observation)>, u64) {
+        (
+            self.recorded.clone().unwrap_or_default(),
+            self.last_time.as_millis() as u64,
+        )
+    }
+
     /// Ends whatever is in progress, as when the source stops.
     pub fn finish(&mut self) -> Vec<Output> {
         let end = self.last_time;
@@ -375,6 +392,9 @@ impl Pipeline {
     }
 
     fn observe(&mut self, time: Duration, observation: Observation) {
+        if let Some(r) = self.recorded.as_mut() {
+            r.push((time.as_millis() as u64, observation.clone()));
+        }
         let events = self.tracker.observe(time, observation);
         self.out.extend(events.into_iter().map(Output::Event));
         self.take_finished();

@@ -13,6 +13,7 @@ duelnote-battle = { path = "../../crates/duelnote-battle" }
 duelnote-pipeline = { path = "../../crates/duelnote-pipeline" }
 duelnote-vision = { path = "../../crates/duelnote-vision" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "0.9"
 
 [lints]

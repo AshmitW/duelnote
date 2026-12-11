@@ -21,12 +21,9 @@ pub struct VisionLog {
 }
 
 impl VisionLog {
-    pub fn new(models: &Path, battle_only: bool) -> Result<Self, String> {
+    pub fn new(models: &Path, battle_only: bool, db: &Path) -> Result<Self, String> {
         let store = match battle_only {
-            true => Some(
-                Store::open(&models.join("../replay-frames/battles.db"))
-                    .map_err(|e| e.to_string())?,
-            ),
+            true => Some(Store::open(db).map_err(|e| e.to_string())?),
             false => None,
         };
         let fixes = match &store {
@@ -44,6 +41,10 @@ impl VisionLog {
             fixes,
             learned,
         })?;
+        let mut pipeline = pipeline;
+        if battle_only {
+            pipeline.record_observations();
+        }
         Ok(VisionLog {
             pipeline,
             store,
@@ -80,25 +81,67 @@ impl VisionLog {
         let Some(store) = self.store.as_mut() else {
             return;
         };
-        let flagged = duelnote_battle::replay::checks(battle)
-            .iter()
-            .filter(|c| **c)
-            .count();
-        println!(
-            "    {flagged} readings to check, {} with a crop kept",
-            crops.len()
-        );
-        let saved = duelnote_pipeline::save(store, now_ms(), "replay", battle, crops)
-            .and_then(|id| Ok((id, store.events(id)?)));
-        match saved {
-            Ok((id, back)) if back == battle => {
-                println!("    saved as battle {id}, read back intact")
-            }
-            Ok((id, _)) => println!("    saved as battle {id}, but it read back DIFFERENT"),
-            Err(e) => println!("    not saved: {e}"),
-        }
+        save_battle(store, battle, crops);
     }
 
+    /// Writes this run's observations to `path`, to replay the battle logic
+    /// later (see `replay_saved`).
+    pub fn save_observations(&self, path: &Path) -> Result<(), String> {
+        let (observations, end) = self.pipeline.observations();
+        let text =
+            serde_json::to_string(&Saved { observations, end }).map_err(|e| e.to_string())?;
+        std::fs::write(path, text).map_err(|e| e.to_string())
+    }
+}
+
+/// A run's observations and the time its last frame was at, in ms.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    observations: Vec<(u64, duelnote_battle::tracker::Observation)>,
+    end: u64,
+}
+
+/// Rebuilds the battles from saved observations, without the video: for
+/// changes to the battle logic only. Prints and stores them like `--battle`.
+pub fn replay_saved(path: &Path, db: &Path) -> Result<(), String> {
+    use std::time::Duration;
+    let text = std::fs::read_to_string(path)
+        .map_err(|_| format!("{} is missing: run with --battle first", path.display()))?;
+    let saved: Saved = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut store = Store::open(db).map_err(|e| e.to_string())?;
+    let mut tracker = duelnote_battle::tracker::Tracker::new();
+    for (ms, o) in saved.observations {
+        tracker.observe(Duration::from_millis(ms), o);
+    }
+    tracker.finish(Duration::from_millis(saved.end));
+    for battle in tracker.take_finished() {
+        print_battle(&battle);
+        save_battle(&mut store, &battle, &[]);
+    }
+    Ok(())
+}
+
+fn save_battle(store: &mut Store, battle: &[Event], crops: &[(usize, Vec<u8>)]) {
+    let flagged = duelnote_battle::replay::checks(battle)
+        .iter()
+        .filter(|c| **c)
+        .count();
+    println!(
+        "    {flagged} readings to check, {} with a crop kept",
+        crops.len()
+    );
+    let saved = duelnote_pipeline::save(store, now_ms(), "replay", battle, crops)
+        .and_then(|id| Ok((id, store.events(id)?)));
+    match saved {
+        Ok((id, back)) if back == battle => {
+            println!("    saved as battle {id}, read back intact")
+        }
+        Ok((id, _)) => println!("    saved as battle {id}, but it read back DIFFERENT"),
+        Err(e) => println!("    not saved: {e}"),
+    }
+}
+
+impl VisionLog {
     /// Checks health-box pictures instead of printing readings.
     pub fn check_hud_icons(&mut self, cache: &Path) {
         self.hud = Some(crate::hudicons::HudIcons::new(cache));

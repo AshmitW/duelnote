@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// Which part of a battle the screen is in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     Preview,
     /// The players are picking moves: the battle menu, move menu or
@@ -25,7 +25,7 @@ pub enum Phase {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Observation {
     Screen {
         phase: Phase,
