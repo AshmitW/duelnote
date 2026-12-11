@@ -4,8 +4,9 @@
 Usage: fetch-bundled.py <output folder, normally target>
 
 Writes <out>/models: the reading models, from PaddlePaddle's Hugging Face
-repositories (Apache-2.0) at fixed revisions. keys.txt, the recogniser's
-dictionary, is rebuilt from inference.yml and checked the same way.
+repositories (Apache-2.0) at fixed revisions. keys.txt, each recogniser's
+dictionary, is rebuilt from inference.yml and checked the same way. The Korean
+recogniser reads names the main one can't.
 
 Writes <out>/scrcpy-server/scrcpy-server: scrcpy's server (Apache-2.0), which
 Duelnote pushes to the phone to read its screen. The app starts it with this
@@ -29,6 +30,14 @@ MODELS = {
             "inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
         },
     ),
+    "korean-pp-ocrv5-mobile-rec": (
+        "PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx",
+        "5c6f574b8e2230adf4287b33e736d71b9fabd28e",
+        {
+            "inference.onnx": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+            "inference.yml": "f757fa1c40e99edcf27e9cce879b93eb2a51fa46f5ef39095689b8c37dd75998",
+        },
+    ),
     "pp-ocrv6-small-det": (
         "PaddlePaddle/PP-OCRv6_small_det_onnx",
         "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
@@ -38,7 +47,10 @@ MODELS = {
         },
     ),
 }
-KEYS_SHA256 = "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+KEYS_SHA256 = {
+    "pp-ocrv6-small-rec": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+    "korean-pp-ocrv5-mobile-rec": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
+}
 SCRCPY_VERSION = "5.0.1"
 SCRCPY_SHA256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
 
@@ -99,7 +111,7 @@ def main() -> int:
         if folder.endswith("-rec"):
             yml = open(os.path.join(out, folder, "inference.yml"), encoding="utf-8").read()
             keys = keys_from_yml(yml).encode("utf-8")
-            if sha256(keys) != KEYS_SHA256:
+            if sha256(keys) != KEYS_SHA256[folder]:
                 print(f"{folder}/keys.txt came out different from the pinned one", file=sys.stderr)
                 return 1
             with open(os.path.join(out, folder, "keys.txt"), "wb") as f:

@@ -631,7 +631,15 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     let (mut book, mut calc) = load();
     let mut teams = saved_teams(store.as_ref());
     crate::diag::line(&format!(
-        "start: {} saved teams, {} downloaded pictures",
+        "start: Korean reader {}, {} saved teams, {} downloaded pictures",
+        if paths.models.as_ref().is_some_and(|m| m
+            .join("korean-pp-ocrv5-mobile-rec/inference.onnx")
+            .is_file())
+        {
+            "bundled"
+        } else {
+            "missing"
+        },
         teams.len(),
         paths
             .icons()

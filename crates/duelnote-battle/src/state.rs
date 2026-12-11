@@ -49,6 +49,9 @@ pub struct SideState {
     pub screens: Vec<(Screen, u16)>,
     /// Preview icons that couldn't be recognised.
     pub unrecognised: usize,
+    /// Takes updates for a battler whose name wasn't read, when it can't be
+    /// told which one it is. Never shown.
+    unread: MonState,
 }
 
 impl SideState {
@@ -87,6 +90,11 @@ impl SideState {
     /// nickname, or a species' name in another language, finds it too.
     pub fn find(&self, name: &str) -> Option<usize> {
         let active: Vec<usize> = self.active.iter().flatten().copied().collect();
+        // A name the reader left out: the one battler on the field, if only
+        // one is.
+        if name.trim().is_empty() {
+            return (active.len() == 1).then(|| active[0]);
+        }
         let by_name = |name: &str| {
             names::closest(name, active.iter().map(|&i| self.team[i].name.as_str()))
                 .map(|k| active[k])
@@ -354,9 +362,16 @@ impl BattleState {
 
     fn mon_mut(&mut self, mon: &Mon) -> &mut MonState {
         let side = self.side_mut(mon.side);
-        let i = side
-            .find(&mon.name)
-            .unwrap_or_else(|| side.find_or_add(&mon.name));
+        if let Some(i) = side.find(&mon.name) {
+            return &mut side.team[i];
+        }
+        if mon.name.trim().is_empty() {
+            // Unread and more than one on the field: which one is unknown,
+            // so the update goes nowhere.
+            side.unread = MonState::default();
+            return &mut side.unread;
+        }
+        let i = side.find_or_add(&mon.name);
         &mut side.team[i]
     }
 
@@ -377,9 +392,22 @@ impl BattleState {
             EventKind::TurnStarted => {}
             EventKind::Hp { mon, hp } => {
                 if let Some(side) = event.side {
+                    let slots = usize::from(self.slots());
                     let s = self.side_mut(side);
                     let i = s.reveal(mon);
                     s.team[i].hp = Some(*hp);
+                    // A health box only shows a battler on the field: when
+                    // its switch-in wasn't read (a name the reader left out),
+                    // this puts it there.
+                    if !s.active.contains(&Some(i)) {
+                        if slots == 1 {
+                            s.active[0] = Some(i);
+                        } else if let Some(free) =
+                            s.active.iter_mut().take(slots).find(|a| a.is_none())
+                        {
+                            *free = Some(i);
+                        }
+                    }
                 }
             }
             EventKind::Identified { mon, species } => {
@@ -681,6 +709,21 @@ mod tests {
         let chompy = s.mon(Side::Opponent, "Chompy").unwrap();
         assert_eq!(chompy.name, "garchomp", "the last one left");
         assert_eq!(s.opponent.active[0], s.opponent.find("Chompy"));
+    }
+
+    #[test]
+    fn names_the_reader_left_out_go_to_the_battler_on_the_field() {
+        // The main reader drops Korean: the switch-in and the move lose the
+        // name, but the health box, read by the Korean reader, has it.
+        let events = [
+            message(1, "Teo sent out !"),
+            hp(1, Side::Opponent, "피카츄", Hp::Percent(80)),
+            message(1, "The opposing  used Thunderbolt!"),
+        ];
+        let s = BattleState::from_events(&events);
+        assert_eq!(s.opponent.team.len(), 1, "{:?}", s.opponent.team);
+        assert_eq!(s.opponent.team[0].moves, ["Thunderbolt"]);
+        assert!(s.own.team.is_empty(), "{:?}", s.own.team);
     }
 
     #[test]

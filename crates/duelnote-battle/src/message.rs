@@ -260,6 +260,14 @@ fn compile(template: &str) -> Regex {
 /// "The opposing X" (any spacing) is theirs; anything else is ours.
 fn mon(text: &str) -> Mon {
     static OPPOSING: LazyLock<Regex> = LazyLock::new(|| compile("the opposing {mon}"));
+    // A name the reader couldn't read (Korean, to the main reader) leaves
+    // just "The opposing": theirs, name unknown.
+    if clean(text).eq_ignore_ascii_case("the opposing") {
+        return Mon {
+            side: Side::Opponent,
+            name: String::new(),
+        };
+    }
     match OPPOSING.captures(text) {
         Some(c) => Mon {
             side: Side::Opponent,
@@ -283,6 +291,8 @@ fn names(list: &str) -> Vec<String> {
     static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s+the\s+\S+$").unwrap());
     AND.split(list)
         .map(|name| clean(&TITLE.replace(name, "")))
+        // A name the reader left out leaves only punctuation.
+        .filter(|name| name.chars().any(char::is_alphanumeric))
         .filter(|s| !s.is_empty())
         .collect()
 }
@@ -694,6 +704,21 @@ pub fn parse(message: &str) -> Message {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_the_reader_left_out_stays_on_its_side() {
+        let used = super::parse("The opposing  used Thunderbolt!");
+        assert_eq!(
+            used,
+            Message::UsedMove {
+                mon: Mon {
+                    side: Side::Opponent,
+                    name: String::new()
+                },
+                name: "Thunderbolt".into(),
+            }
+        );
+    }
+
     use super::*;
 
     fn opp(name: &str) -> Mon {

@@ -12,6 +12,8 @@ use crate::{
 
 /// Readings below this are treated as nothing there.
 const MIN_CONFIDENCE: f32 = 0.6;
+/// The second reader's reading counts from this confidence.
+const SECOND_CONFIDENCE: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BattleFormat {
@@ -59,6 +61,9 @@ const FLIP_AFTER: u32 = 6;
 
 pub struct ScreenReader {
     engine: Box<dyn ReadingEngine>,
+    /// Reads Korean, which the main engine leaves out: asked only when the
+    /// main reading of a region comes back empty or unsure.
+    second: Option<Box<dyn ReadingEngine>>,
     detector: TextDetector,
     profile: Profile,
     cache: HashMap<String, Cached>,
@@ -73,6 +78,7 @@ impl ScreenReader {
     pub fn new(engine: Box<dyn ReadingEngine>, detector: TextDetector, profile: Profile) -> Self {
         ScreenReader {
             engine,
+            second: None,
             detector,
             profile,
             cache: HashMap::new(),
@@ -84,6 +90,37 @@ impl ScreenReader {
 
     pub fn profile(&self) -> &Profile {
         &self.profile
+    }
+
+    /// Adds a second reader for what the main one can't read (Korean).
+    pub fn set_second_reader(&mut self, engine: Box<dyn ReadingEngine>) {
+        self.second = Some(engine);
+        self.cache.clear();
+    }
+
+    /// Reads a crop that holds one name or label: the main reading, or the
+    /// second reader's when the main one is empty or unsure and the second
+    /// is sure.
+    fn read_name_line(&mut self, crop: &Image, names: bool) -> Result<Reading, ScreenError> {
+        let main = self.engine.read_line(crop)?;
+        if !names {
+            return Ok(main);
+        }
+        let letters = main.text.chars().filter(|c| c.is_alphanumeric()).count();
+        if letters >= 2 && main.confidence >= MIN_CONFIDENCE {
+            return Ok(main);
+        }
+        let Some(second) = self.second.as_mut() else {
+            return Ok(main);
+        };
+        let other = second.read_line(crop)?;
+        Ok(
+            if other.confidence >= SECOND_CONFIDENCE && other.confidence > main.confidence {
+                other
+            } else {
+                main
+            },
+        )
     }
 
     /// Switches layouts, for a source whose frame shape changed.
@@ -239,7 +276,7 @@ impl ScreenReader {
         boxes.sort_by_key(|b| (b.rect.y, b.rect.x));
         let mut lines = Vec::new();
         for b in boxes {
-            let reading = self.engine.read_line(&image.crop(b.rect))?;
+            let reading = self.read_name_line(&image.crop(b.rect), true)?;
             if reading.confidence >= MIN_CONFIDENCE && !reading.text.trim().is_empty() {
                 lines.push((b.rect, reading));
             }
@@ -262,7 +299,9 @@ impl ScreenReader {
         {
             return Ok(cached.reading.clone());
         }
-        let reading = self.engine.read_line(&crop)?;
+        // Only regions that hold a name can hold Korean.
+        let names = name.contains("_name") || name == "preview_trainer";
+        let reading = self.read_name_line(&crop, names)?;
         self.cache.insert(
             name.to_string(),
             Cached {

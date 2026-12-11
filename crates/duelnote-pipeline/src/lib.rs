@@ -38,7 +38,8 @@ const CALIBRATE_EVERY: u32 = 20;
 const ICON_EVERY: Duration = Duration::from_millis(500);
 
 pub struct Config {
-    /// Holds the reading models (`pp-ocrv6-small-rec`, `pp-ocrv6-small-det`).
+    /// Holds the reading models (`pp-ocrv6-small-rec`, `pp-ocrv6-small-det`,
+    /// and `korean-pp-ocrv5-mobile-rec` for Korean names).
     pub models: PathBuf,
     /// The user's icon cache, when they have one.
     pub icons: Option<PathBuf>,
@@ -159,8 +160,14 @@ impl Pipeline {
             let p = Profile::phone();
             load_matcher(dir, &learned, &p, 1.)
         });
+        let mut reader = ScreenReader::new(Box::new(ocr), det, Profile::phone());
+        // Korean names, which the main reader leaves out. Optional, so a
+        // build without it still reads everything else.
+        if let Ok(korean) = PaddleOcr::load(&config.models.join("korean-pp-ocrv5-mobile-rec")) {
+            reader.set_second_reader(Box::new(korean));
+        }
         Ok(Self {
-            reader: ScreenReader::new(Box::new(ocr), det, Profile::phone()),
+            reader,
             icon_dir: config.icons,
             icons,
             preview: Default::default(),
