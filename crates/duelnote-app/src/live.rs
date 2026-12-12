@@ -25,7 +25,10 @@ use duelnote_capture::{
     ServerFile, SourceEvent, WindowOptions, find_window, list_windows, play_file, start_card,
     start_phone, start_window,
 };
-use duelnote_data::packs::{Kind, Packs, Shard, Source};
+use duelnote_data::{
+    icons::{IconCache, IconManifest},
+    packs::{Kind, Packs, Shard, Source},
+};
 use duelnote_infer::{
     SetBook,
     advisor::{Advice, advise},
@@ -183,6 +186,15 @@ impl Paths {
     fn icons(&self) -> Option<PathBuf> {
         self.icon_dir.is_dir().then(|| self.icon_dir.clone())
     }
+}
+
+/// Both required downloads are complete: the data packs open and every
+/// species picture is on disk. Nothing is read until they are.
+pub fn downloads_ready(paths: &Paths) -> bool {
+    Packs::open(&pack_source(), &paths.packs).is_ok()
+        && IconCache::new(&paths.icon_dir)
+            .status(&IconManifest::builtin())
+            .complete()
 }
 
 /// The calculator and sets, when both are there.
@@ -579,6 +591,13 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
         tell(false, "The reading models are missing".into());
         return;
     };
+    // The pictures are loaded once, below, so the reader waits for them too.
+    if !downloads_ready(&paths) {
+        tell(false, "Waiting for the data and species pictures".into());
+        while !downloads_ready(&paths) {
+            thread::sleep(Duration::from_secs(1));
+        }
+    }
     let mut store = paths.store.as_deref().and_then(|p| Store::open(p).ok());
     let fixes = store
         .as_ref()

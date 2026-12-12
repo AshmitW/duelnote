@@ -357,3 +357,76 @@ pub fn move_slot(n: usize, name: Option<&str>) -> Div {
                 }),
         )
 }
+
+/// How a download row's status reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DownloadTone {
+    Working,
+    Ready,
+    Failed,
+}
+
+/// One download: its name, what's happening, and a progress bar. `None` for
+/// the fraction shows a busy bar with no known end.
+#[derive(IntoElement)]
+pub struct DownloadRow {
+    title: SharedString,
+    status: SharedString,
+    tone: DownloadTone,
+    fraction: Option<f32>,
+}
+
+impl DownloadRow {
+    pub fn new(
+        title: impl Into<SharedString>,
+        status: impl Into<SharedString>,
+        tone: DownloadTone,
+        fraction: Option<f32>,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            status: status.into(),
+            tone,
+            fraction,
+        }
+    }
+}
+
+impl RenderOnce for DownloadRow {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let tint = match self.tone {
+            DownloadTone::Working => color::SOFT,
+            DownloadTone::Ready => color::HP_OK,
+            DownloadTone::Failed => color::HP_LOW,
+        };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
+            .px(space::S10)
+            .py(space::S8)
+            .rounded(radius::PANEL)
+            .bg(color::VEIL)
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .gap(space::S7)
+                    .child(
+                        div()
+                            .flex_none()
+                            .type_style(text::TITLE, text::STRONG, color::TEXT)
+                            .child(self.title),
+                    )
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::REGULAR, tint)
+                            .text_right()
+                            .child(self.status),
+                    ),
+            )
+            .child(super::primitives::progress_bar(self.fraction, color::YOU))
+    }
+}

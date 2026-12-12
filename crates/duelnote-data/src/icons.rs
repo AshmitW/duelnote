@@ -76,6 +76,8 @@ pub fn git_blob_hash(bytes: &[u8]) -> String {
 pub struct CacheStatus {
     pub present: usize,
     pub total: usize,
+    /// Bytes still to download for the missing icons.
+    pub missing_bytes: u64,
 }
 
 impl CacheStatus {
@@ -104,14 +106,18 @@ impl IconCache {
     /// How many of the manifest's icons are cached. Sizes are compared, not
     /// hashes, so this stays quick; files are hashed when downloaded.
     pub fn status(&self, manifest: &IconManifest) -> CacheStatus {
-        let present = manifest
-            .icons
-            .iter()
-            .filter(|e| std::fs::metadata(self.file(e)).is_ok_and(|m| m.len() == e.size))
-            .count();
+        let (mut present, mut missing_bytes) = (0, 0);
+        for e in &manifest.icons {
+            if std::fs::metadata(self.file(e)).is_ok_and(|m| m.len() == e.size) {
+                present += 1;
+            } else {
+                missing_bytes += e.size;
+            }
+        }
         CacheStatus {
             present,
             total: manifest.icons.len(),
+            missing_bytes,
         }
     }
 
@@ -285,5 +291,7 @@ mod tests {
         let status = cache.status(&IconManifest::builtin());
         assert_eq!(status.present, 0);
         assert!(!status.complete());
+        let all: u64 = IconManifest::builtin().icons.iter().map(|e| e.size).sum();
+        assert_eq!(status.missing_bytes, all);
     }
 }

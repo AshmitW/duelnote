@@ -25,6 +25,9 @@ struct Root {
     setup: Entity<screens::setup::SetupView>,
     stats: Entity<screens::stats::StatsView>,
     practice: Entity<screens::practice::PracticeView>,
+    /// Covers every page but setup while a required download is missing.
+    gate: Entity<screens::downloads::DownloadGate>,
+    blocked: bool,
     page: components::Page,
     /// The page last drawn, and how many times the page has changed: a new
     /// page plays the page transition once.
@@ -35,6 +38,9 @@ struct Root {
 
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.blocked && self.page != components::Page::Setup {
+            return components::backdrop().child(self.gate.clone());
+        }
         if self.shown != Some(self.page) {
             if self.shown.is_some() {
                 self.changes += 1;
@@ -217,6 +223,23 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     }
                     view
                 });
+                // DUELNOTE_PAGE=gate shows the download-needed screen as in the
+                // mockup, gate:offline with the download failed.
+                let gate = cx.new(|cx| {
+                    let mut view = screens::downloads::DownloadGate::new(backend.clone());
+                    if let Some(rest) = open_page.strip_prefix("gate") {
+                        view.demo(rest == ":offline", cx);
+                    }
+                    view
+                });
+                let blocked = open_page.starts_with("gate")
+                    || (demo.is_empty()
+                        && open_page.is_empty()
+                        && !backend.settings().downloads_ready());
+                if blocked {
+                    backend.log("downloads: missing, showing the download-needed screen");
+                    gate.update(cx, |g, cx| g.refresh(cx));
+                }
                 let first_run =
                     demo.is_empty() && open_page.is_empty() && !backend.settings().setup_done;
                 let page = if open_page.starts_with("teams") {
@@ -241,6 +264,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     setup: setup.clone(),
                     stats: stats.clone(),
                     practice: practice.clone(),
+                    gate: gate.clone(),
+                    blocked,
                     page,
                     shown: None,
                     changes: 0,
@@ -255,6 +280,24 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     .ok();
                 };
                 let show = Rc::new(show);
+                {
+                    let weak = root.downgrade();
+                    let live = live_view.as_ref().map(|l| l.downgrade());
+                    let backend = backend.clone();
+                    gate.update(cx, |g, _| {
+                        g.on_done(move |cx| {
+                            backend.log("downloads: complete, opening the app");
+                            if let Some(l) = &live {
+                                l.update(cx, |l, cx| l.refresh(cx)).ok();
+                            }
+                            weak.update(cx, |root, cx| {
+                                root.blocked = false;
+                                cx.notify();
+                            })
+                            .ok();
+                        })
+                    });
+                }
                 {
                     let show = show.clone();
                     let live = live_view.as_ref().map(|l| l.downgrade());

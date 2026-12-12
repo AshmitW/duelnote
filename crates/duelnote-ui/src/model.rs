@@ -503,6 +503,11 @@ pub struct SettingsData {
     pub pictures_busy: bool,
     /// While pictures download: (done, total).
     pub pictures_progress: Option<(usize, usize)>,
+    /// Pictures on this computer, of how many.
+    pub pictures_present: usize,
+    pub pictures_total: usize,
+    /// Bytes of pictures still to download.
+    pub pictures_left: u64,
     /// The data packs are on this computer and readable.
     pub data_ready: bool,
     /// What went wrong with the last download, if anything.
@@ -515,6 +520,19 @@ pub struct SettingsData {
     /// The diagnostic log is on, and the folder it writes to.
     pub diagnostic_log: bool,
     pub log_folder: String,
+}
+
+impl SettingsData {
+    /// The data and every species picture are on this computer. Until they
+    /// are, the whole app shows the download-needed screen.
+    pub fn downloads_ready(&self) -> bool {
+        self.data_ready && self.pictures_complete
+    }
+
+    /// A download is running.
+    pub fn downloads_busy(&self) -> bool {
+        self.data_busy || self.pictures_busy
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -544,13 +562,8 @@ pub struct WaitingData {
     /// "Last: won against Rin".
     pub last: Option<String>,
     pub has_team: bool,
-    /// "Data: ready" or "Data: not downloaded".
-    pub data_line: String,
-    pub data_ok: bool,
     /// Phone is the source and no adb was found.
     pub adb_missing: bool,
-    /// What is still downloading, such as "data and species pictures".
-    pub downloading: Option<String>,
 }
 
 /// One of their preview slots.

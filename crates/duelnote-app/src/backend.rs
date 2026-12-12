@@ -18,7 +18,7 @@ use duelnote_battle::{
 };
 use duelnote_calc::Calculator;
 use duelnote_data::{
-    icons::{IconCache, IconManifest},
+    icons::{IconCache, IconError, IconManifest},
     packs::{self, Kind, Packs},
 };
 use duelnote_infer::SetBook;
@@ -167,7 +167,10 @@ impl StoreBackend {
             });
             if let Ok(mut j) = jobs.lock() {
                 j.data_busy = false;
-                j.data_error = result.err().map(|e| format!("Couldn't update: {e}"));
+                j.data_error = result.err().map(|e| match e {
+                    packs::PackError::Fetch { .. } => OFFLINE.to_string(),
+                    e => format!("Couldn't update: {e}"),
+                });
             }
         });
     }
@@ -220,11 +223,17 @@ impl StoreBackend {
             });
             if let Ok(mut j) = jobs.lock() {
                 j.pictures = None;
-                j.pictures_error = result.err().map(|e| format!("Couldn't download: {e}"));
+                j.pictures_error = result.err().map(|e| match e {
+                    IconError::Download { .. } => OFFLINE.to_string(),
+                    e => format!("Couldn't download: {e}"),
+                });
             }
         });
     }
 }
+
+/// A failed fetch, said plainly; the details go to the diagnostic log.
+const OFFLINE: &str = "Couldn't reach the data source. Check your internet connection.";
 
 /// A setting change for the log, without paths or window titles, which can
 /// carry the user's name.
@@ -471,9 +480,10 @@ impl Backend for StoreBackend {
             (None, None) if cache.complete() => {
                 format!("{} pictures, on this computer only", cache.present)
             }
-            (None, None) => {
-                "Helps recognise their team at preview. Saved on this computer only".into()
-            }
+            (None, None) => format!(
+                "{} of {} pictures; needed to recognise species. Saved on this computer only",
+                cache.present, cache.total
+            ),
         };
         let window = store
             .setting(keys::WINDOW_TITLE)
@@ -525,6 +535,9 @@ impl Backend for StoreBackend {
             pictures_complete: cache.complete(),
             pictures_busy: pictures.is_some(),
             pictures_progress: pictures,
+            pictures_present: cache.present,
+            pictures_total: cache.total,
+            pictures_left: cache.missing_bytes,
             data_ready,
             data_error: data_error_out,
             pictures_error: pictures_error_out,
@@ -738,26 +751,11 @@ impl Backend for StoreBackend {
                     _ => format!("Last: unfinished, against{against}"),
                 }
             });
-        let paths = Paths::find(self.path.clone());
-        let data_ok = Packs::open(&pack_source(), &paths.packs).is_ok();
-        let downloading = match (settings.data_busy, settings.pictures_busy) {
-            (true, true) => Some("data and species pictures".to_string()),
-            (true, false) => Some("data".to_string()),
-            (false, true) => Some("species pictures".to_string()),
-            (false, false) => None,
-        };
         WaitingData {
-            downloading,
             adb_missing: settings.source == SourceKind::Phone && settings.adb.is_none(),
             source: settings.source,
             last,
             has_team: store.teams().is_ok_and(|t| !t.is_empty()),
-            data_line: if data_ok {
-                "Data ready".into()
-            } else {
-                "No data yet".into()
-            },
-            data_ok,
         }
     }
 

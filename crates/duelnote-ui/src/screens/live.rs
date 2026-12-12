@@ -73,8 +73,6 @@ pub struct LiveView {
     /// Every species, most used first, for the search.
     species: Option<Rc<Vec<(String, String)>>>,
     on_paste_team: Option<Callback>,
-    /// Re-reads the waiting page while downloads run.
-    download_poll: Option<Task<()>>,
 }
 
 impl LiveView {
@@ -102,7 +100,6 @@ impl LiveView {
             _search_changes: None,
             species: None,
             on_paste_team: None,
-            download_poll: None,
         }
     }
 
@@ -208,32 +205,6 @@ impl LiveView {
             self.waiting = b.waiting();
             cx.notify();
         }
-        self.follow_downloads(cx);
-    }
-
-    /// While downloads run, re-reads the waiting page every second.
-    fn follow_downloads(&mut self, cx: &mut Context<Self>) {
-        if self.waiting.downloading.is_none() || self.download_poll.is_some() {
-            return;
-        }
-        self.download_poll = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                let going = this
-                    .update(cx, |this, cx| {
-                        if let Some(b) = &this.backend {
-                            this.waiting = b.waiting();
-                        }
-                        cx.notify();
-                        this.waiting.downloading.is_some()
-                    })
-                    .unwrap_or(false);
-                if !going {
-                    break;
-                }
-            }
-            this.update(cx, |this, _| this.download_poll = None).ok();
-        }));
     }
 
     /// Takes updates from the watcher. Only the newest battle reading in each
@@ -602,38 +573,22 @@ impl LiveView {
                         "Duelnote takes over at team preview: nothing to press here.".to_string(),
                     )),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(space::S3)
-                    .map(|el| {
-                        if w.adb_missing {
-                            el.child(status_tag(false, "adb isn't on this computer yet"))
-                                .child(
-                                    Button::new("waiting-get-adb", "Get adb")
-                                        .compact()
-                                        .on_click(|_, window, cx| {
-                                            if let Some(nav) = cx.try_global::<Navigate>().cloned()
-                                            {
-                                                (nav.0)(Page::Settings, window, cx);
-                                            }
-                                        }),
-                                )
-                        } else {
-                            el.child(status_tag(status.0, status.1))
-                        }
-                    })
-                    .child(status_tag(w.data_ok, w.data_line.clone())),
-            );
-        if let Some(what) = &w.downloading {
-            col = col.child(
-                div().mt(space::S7).w_full().child(NoticeCard::new(
-                    format!("Still downloading {what}"),
-                    "You can start a battle now, but readings and the calc are best once this finishes.",
-                )),
-            );
-        }
+            .child(div().flex().items_center().gap(space::S3).map(|el| {
+                if w.adb_missing {
+                    el.child(status_tag(false, "adb isn't on this computer yet"))
+                        .child(
+                            Button::new("waiting-get-adb", "Get adb")
+                                .compact()
+                                .on_click(|_, window, cx| {
+                                    if let Some(nav) = cx.try_global::<Navigate>().cloned() {
+                                        (nav.0)(Page::Settings, window, cx);
+                                    }
+                                }),
+                        )
+                } else {
+                    el.child(status_tag(status.0, status.1))
+                }
+            }));
         if !w.has_team {
             col = col.child(
                 div().mt(space::S7).w_full().child(
