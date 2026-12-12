@@ -9,3 +9,4 @@ pub mod settings;
 pub mod setup;
 pub mod stats;
 pub mod teams;
+pub mod update;

@@ -2,7 +2,7 @@
 //! The summary columns are copies made at save time, for listing and
 //! filtering; the events are the record.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -14,14 +14,23 @@ use crate::{
 /// Bump when the schema changes, and add a step to `migrate`.
 const SCHEMA_VERSION: i64 = 7;
 
+/// The setting holding the version of the Duelnote that last opened the
+/// store for writing, so an older one can name it.
+pub const WRITTEN_BY: &str = "written_by";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("battle storage: {0}")]
     Sql(#[from] rusqlite::Error),
     #[error("battle storage: an event could not be read back: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("battle storage was written by a newer Duelnote (schema {0})")]
-    TooNew(i64),
+    #[error("battle storage was written by a newer Duelnote (schema {schema}, {})", written_by.as_deref().unwrap_or("version not recorded"))]
+    TooNew {
+        schema: i64,
+        written_by: Option<String>,
+    },
+    #[error("battle storage: couldn't keep a backup before upgrading it: {0}")]
+    Backup(String),
 }
 
 /// One battle in the history list.
@@ -81,9 +90,55 @@ pub struct Store {
     db: Connection,
 }
 
+/// Where a store at schema `version` is copied before being upgraded:
+/// `battles.db.schema6.bak` next to it. The first copy for each old schema is
+/// kept.
+pub fn backup_path(path: &Path, version: i64) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".schema{version}.bak"));
+    path.with_file_name(name)
+}
+
+/// The store's schema version, refusing one newer than this build knows.
+/// Only reads, so a newer store is left exactly as it was.
+fn check_version(db: &Connection) -> Result<i64, StoreError> {
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > SCHEMA_VERSION {
+        let written_by = db
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                [WRITTEN_BY],
+                |r| r.get(0),
+            )
+            .ok();
+        return Err(StoreError::TooNew {
+            schema: version,
+            written_by,
+        });
+    }
+    Ok(version)
+}
+
 impl Store {
+    /// Opens the store at `path`. A store from a newer Duelnote is refused
+    /// without being changed; an older one is copied aside before it's
+    /// upgraded (see [`backup_path`]).
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        Self::init(Connection::open(path)?)
+        let db = Connection::open(path)?;
+        let version = check_version(&db)?;
+        if (1..SCHEMA_VERSION).contains(&version) {
+            let backup = backup_path(path, version);
+            if !backup.exists() {
+                db.execute("VACUUM INTO ?1", [backup.to_string_lossy()])
+                    .map_err(|e| StoreError::Backup(format!("{}: {e}", backup.display())))?;
+            }
+        }
+        Self::init(db)
+    }
+
+    /// Records which Duelnote version is writing to the store.
+    pub fn mark_written_by(&mut self, version: &str) -> Result<(), StoreError> {
+        self.set_setting(WRITTEN_BY, version)
     }
 
     pub fn in_memory() -> Result<Self, StoreError> {
@@ -99,12 +154,7 @@ impl Store {
     }
 
     fn migrate(&self) -> Result<(), StoreError> {
-        let version: i64 = self
-            .db
-            .pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > SCHEMA_VERSION {
-            return Err(StoreError::TooNew(version));
-        }
+        let version = check_version(&self.db)?;
         if version < 1 {
             self.db.execute_batch(
                 "CREATE TABLE battles (
@@ -991,6 +1041,68 @@ mod tests {
             ["b.mkv", "a.mkv"]
         );
         drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("duelnote-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_newer_store_is_refused_untouched_and_names_its_version() {
+        let dir = scratch("newer");
+        let path = dir.join("battles.db");
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.save(1, "a.mkv", &events()).unwrap();
+            store.mark_written_by("9.9.0").unwrap();
+            store
+                .db
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+        }
+        let before = std::fs::read(&path).unwrap();
+        match Store::open(&path) {
+            Err(StoreError::TooNew { schema, written_by }) => {
+                assert_eq!(schema, SCHEMA_VERSION + 1);
+                assert_eq!(written_by.as_deref(), Some("9.9.0"));
+            }
+            other => panic!("expected TooNew, got {:?}", other.err()),
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_older_store_is_backed_up_before_upgrading() {
+        let dir = scratch("older");
+        let path = dir.join("battles.db");
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.save(1, "a.mkv", &events()).unwrap();
+            // As a schema 6 store was: without the nicknames table.
+            store.db.execute_batch("DROP TABLE nicknames").unwrap();
+            store
+                .db
+                .pragma_update(None, "user_version", SCHEMA_VERSION - 1)
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.list().unwrap().len(), 1);
+        let backup = backup_path(&path, SCHEMA_VERSION - 1);
+        assert!(backup.ends_with(format!("battles.db.schema{}.bak", SCHEMA_VERSION - 1)));
+        let copy = Connection::open(&backup).unwrap();
+        let (version, battles): (i64, i64) = (
+            copy.pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            copy.query_row("SELECT COUNT(*) FROM battles", [], |r| r.get(0))
+                .unwrap(),
+        );
+        assert_eq!((version, battles), (SCHEMA_VERSION - 1, 1));
+        drop((store, copy));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

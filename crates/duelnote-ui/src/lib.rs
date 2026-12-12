@@ -28,6 +28,8 @@ struct Root {
     /// Covers every page but setup while a required download is missing.
     gate: Entity<screens::downloads::DownloadGate>,
     blocked: bool,
+    /// The store is from a newer Duelnote: covers everything, setup included.
+    update: Option<Entity<screens::update::UpdateNeeded>>,
     page: components::Page,
     /// The page last drawn, and how many times the page has changed: a new
     /// page plays the page transition once.
@@ -38,6 +40,9 @@ struct Root {
 
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(update) = &self.update {
+            return components::backdrop().child(update.clone());
+        }
         if self.blocked && self.page != components::Page::Setup {
             return components::backdrop().child(self.gate.clone());
         }
@@ -240,6 +245,14 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     backend.log("downloads: missing, showing the download-needed screen");
                     gate.update(cx, |g, cx| g.refresh(cx));
                 }
+                // DUELNOTE_PAGE=update shows the update-needed screen as in the mockup.
+                let update = match (open_page == "update", backend.newer_data()) {
+                    (true, _) => Some(cx.new(|_| screens::update::UpdateNeeded::demo())),
+                    (false, Some(data)) => {
+                        Some(cx.new(|_| screens::update::UpdateNeeded::new(data)))
+                    }
+                    (false, None) => None,
+                };
                 let first_run =
                     demo.is_empty() && open_page.is_empty() && !backend.settings().setup_done;
                 let page = if open_page.starts_with("teams") {
@@ -266,6 +279,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     practice: practice.clone(),
                     gate: gate.clone(),
                     blocked,
+                    update,
                     page,
                     shown: None,
                     changes: 0,

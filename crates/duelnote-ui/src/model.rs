@@ -240,6 +240,11 @@ pub trait Backend {
     fn waiting(&self) -> WaitingData {
         WaitingData::default()
     }
+    /// Set when the battle store was written by a newer Duelnote: the whole
+    /// app then asks for an update.
+    fn newer_data(&self) -> Option<NewerData> {
+        None
+    }
     /// Whether the source can be found right now, and a line saying so.
     fn probe(&self, kind: SourceKind) -> (bool, String) {
         let _ = kind;
@@ -553,6 +558,16 @@ pub enum SettingAction {
     /// Downloads adb from Google. Only on the user's click.
     GetAdb,
     DiagnosticLog(bool),
+}
+
+/// The battle store was written by a newer Duelnote than this one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NewerData {
+    pub this_version: String,
+    /// The version that last wrote it, when that was recorded.
+    pub written_by: Option<String>,
+    /// The latest release's page.
+    pub releases: String,
 }
 
 /// What the live page shows before a battle.

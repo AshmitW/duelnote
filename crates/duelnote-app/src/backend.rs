@@ -13,7 +13,7 @@ use duelnote_battle::{
     event::{EventKind, Format, Outcome},
     message::parse,
     state::BattleState,
-    storage::{Edit, Store},
+    storage::{Edit, Store, StoreError},
     team::{draft, parse_team, write_team},
 };
 use duelnote_calc::Calculator;
@@ -23,9 +23,9 @@ use duelnote_data::{
 };
 use duelnote_infer::SetBook;
 use duelnote_ui::model::{
-    Backend, HistoryEntry, LiveUpdate, PasteCheck, PracticeData, ReviewAction, ReviewData,
-    ScanData, SettingAction, SettingsData, SourceKind, StatsData, StatsFilter, TeamAction,
-    TeamsData, WaitingData, WindowChoice,
+    Backend, HistoryEntry, LiveUpdate, NewerData, PasteCheck, PracticeData, ReviewAction,
+    ReviewData, ScanData, SettingAction, SettingsData, SourceKind, StatsData, StatsFilter,
+    TeamAction, TeamsData, WaitingData, WindowChoice,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -67,6 +67,8 @@ pub struct StoreBackend {
     path: Option<PathBuf>,
     /// Crops written out for the review screen to show.
     crops: PathBuf,
+    /// The store on disk is from a newer Duelnote, so the app asks for an update.
+    newer: Option<NewerData>,
 }
 
 impl StoreBackend {
@@ -80,6 +82,7 @@ impl StoreBackend {
             jobs: Arc::default(),
             path: None,
             crops,
+            newer: None,
         }
     }
 
@@ -94,8 +97,26 @@ impl StoreBackend {
                 fs::create_dir_all(&dir).ok()?;
                 Some(dir.join("battles.db"))
             });
+        let mut newer = None;
         let store = path.as_ref().and_then(|path| match Store::open(path) {
-            Ok(store) => Some(store),
+            Ok(mut store) => {
+                if let Err(e) = store.mark_written_by(env!("CARGO_PKG_VERSION")) {
+                    crate::diag::warn(&format!("couldn't record this version in the store: {e}"));
+                }
+                Some(store)
+            }
+            Err(StoreError::TooNew { schema, written_by }) => {
+                crate::diag::warn(&format!(
+                    "the store is from a newer Duelnote (schema {schema}, {}); asking for an update",
+                    written_by.as_deref().unwrap_or("version not recorded")
+                ));
+                newer = Some(NewerData {
+                    this_version: env!("CARGO_PKG_VERSION").into(),
+                    written_by,
+                    releases: format!("{}/releases/latest", env!("CARGO_PKG_REPOSITORY")),
+                });
+                None
+            }
             Err(e) => {
                 crate::diag::warn(&format!("couldn't open {}: {e}", path.display()));
                 None
@@ -113,7 +134,9 @@ impl StoreBackend {
         // Crops written out for showing are only a cache of what the store holds.
         let _ = fs::remove_dir_all(&crops);
         let mut backend = Self::new(store, crops);
-        backend.path = path;
+        // A newer store is never touched again, not even by the watcher.
+        backend.path = if newer.is_some() { None } else { path };
+        backend.newer = newer;
         backend
     }
 
@@ -262,7 +285,14 @@ impl Backend for StoreBackend {
         }
     }
 
+    fn newer_data(&self) -> Option<NewerData> {
+        self.newer.clone()
+    }
+
     fn watch(&self) -> Option<std::sync::mpsc::Receiver<LiveUpdate>> {
+        if self.newer.is_some() {
+            return None;
+        }
         // DUELNOTE_WATCH=off opens the window without touching the phone.
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
             return None;
