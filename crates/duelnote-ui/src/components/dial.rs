@@ -235,3 +235,56 @@ pub fn waiting_ring(reading: bool) -> Div {
                 }),
         )
 }
+
+/// A thin ring round a round button that fills clockwise from the top, in
+/// a blue-to-green gradient: a recording's progress on the top bar's button.
+pub fn progress_ring(progress: f32, stroke: f32) -> impl IntoElement {
+    let progress = progress.clamp(0., 1.);
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let c = bounds.center();
+            let r = bounds.size.width.as_f32() / 2. - stroke / 2.;
+            let at = |a: f32| point(c.x + px(r * a.cos()), c.y + px(r * a.sin()));
+            let style = || {
+                PathStyle::Stroke(StrokeOptions {
+                    line_width: stroke,
+                    line_cap: LineCap::Round,
+                    ..Default::default()
+                })
+            };
+            let mut track = PathBuilder::stroke(px(stroke)).with_style(style());
+            track.move_to(at(-PI / 2.));
+            track.arc_to(point(px(r), px(r)), px(0.), false, true, at(PI / 2.));
+            track.arc_to(
+                point(px(r), px(r)),
+                px(0.),
+                false,
+                true,
+                at(-PI / 2. + 0.0001),
+            );
+            if let Ok(p) = track.build() {
+                window.paint_path(p, color::TRACK);
+            }
+            if progress > 0.005 {
+                let start = -PI / 2.;
+                let end = start + 2. * PI * progress.min(0.9999);
+                let mut arc = PathBuilder::stroke(px(stroke)).with_style(style());
+                arc.move_to(at(start));
+                arc.arc_to(point(px(r), px(r)), px(0.), progress > 0.5, true, at(end));
+                if let Ok(p) = arc.build() {
+                    window.paint_path(
+                        p,
+                        linear_gradient(
+                            135.,
+                            linear_color_stop(color::YOU, 0.),
+                            linear_color_stop(color::HP_OK, 1.),
+                        ),
+                    );
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}

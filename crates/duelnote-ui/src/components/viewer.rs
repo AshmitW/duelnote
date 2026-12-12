@@ -141,13 +141,18 @@ impl RenderOnce for ViewerButton {
             .bg(color::VEIL_2)
             .pressable(Backing::Raised)
             .on_click(|_, window, cx| act(|a| &a.toggle, window, cx))
+            // A recording's progress round the button, so it can be followed
+            // without opening the card.
+            .when_some(look.progress.filter(|_| look.connected), |el, p| {
+                el.child(super::dial::progress_ring(p, 2.5))
+            })
             .child(icon(look.icon.unwrap_or(Icon::UsbOff), px(16.), tint))
             .child(dot(look.connected))
     }
 }
 
 /// The card the button opens: what's being watched, its state, the main
-/// action and "Device settings".
+/// action and "Source settings".
 #[derive(IntoElement)]
 pub struct ViewerCard {
     look: Rc<ViewerLook>,
@@ -232,7 +237,7 @@ impl RenderOnce for ViewerCard {
                     .gap(space::S3)
                     .children(main_button("viewer", &look.main, true))
                     .child(
-                        Button::new("viewer-settings", "Device settings")
+                        Button::new("viewer-settings", "Source settings")
                             .compact()
                             .on_click(|_, window, cx| act(|a| &a.open_settings, window, cx)),
                     ),
@@ -240,7 +245,7 @@ impl RenderOnce for ViewerCard {
     }
 }
 
-/// The waiting screen's card: what's being watched, "Device settings", and
+/// The waiting screen's card: what's being watched, "Source settings", and
 /// the same main action as the top bar's card.
 #[derive(IntoElement)]
 pub struct DeviceCard {
@@ -307,7 +312,7 @@ impl RenderOnce for DeviceCard {
             )
             .child(
                 div()
-                    .id("device-settings")
+                    .id("source-settings")
                     .flex_none()
                     .px(space::S3)
                     .py(px(4.))
@@ -316,7 +321,7 @@ impl RenderOnce for DeviceCard {
                     .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
                     .underline()
                     .on_click(|_, window, cx| act(|a| &a.open_settings, window, cx))
-                    .child("Device settings"),
+                    .child("Source settings"),
             )
             .children(main_button("device", &look.main, false))
     }
