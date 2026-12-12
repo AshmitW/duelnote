@@ -210,7 +210,7 @@ impl StoreBackend {
                     .map(|(index, name)| DeviceRow {
                         id: format!("card:{index}"),
                         name,
-                        detail: "Capture card".into(),
+                        detail: format!("Capture card, input {index}"),
                         link: Link::Card,
                         chosen: Some(index) == chosen,
                     })

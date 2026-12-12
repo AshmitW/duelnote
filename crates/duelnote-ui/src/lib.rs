@@ -127,7 +127,7 @@ fn set_viewer_open(open: bool, cx: &mut App) {
 pub fn viewer_look(state: &model::ViewerState) -> components::ViewerLook {
     use model::Link;
     let icon = match state.link {
-        Link::None => assets::Icon::WifiOff,
+        Link::None => assets::Icon::UsbOff,
         Link::Usb => assets::Icon::Usb,
         Link::Wireless => assets::Icon::Wifi,
         Link::Card => assets::Icon::Card,

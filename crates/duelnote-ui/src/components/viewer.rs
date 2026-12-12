@@ -96,7 +96,7 @@ impl RenderOnce for ViewerButton {
             .when(look.dimmed, |el| el.opacity(0.45))
             .pressable(Backing::Raised)
             .on_click(|_, window, cx| act(|a| &a.toggle, window, cx))
-            .child(icon(look.icon.unwrap_or(Icon::WifiOff), px(16.), tint))
+            .child(icon(look.icon.unwrap_or(Icon::UsbOff), px(16.), tint))
             .when(!look.dimmed, |el| el.child(dot(look.connected)))
     }
 }
@@ -320,28 +320,33 @@ pub struct DeviceItem {
 
 type Choose = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
-/// The devices the source can see, inside the Watching panel: the watched
-/// one tinted with a `you` edge, the rest to choose.
+/// The devices the source can see, inside the Watching panel, as an
+/// accordion: closed, one row with the watched device and how many were
+/// found; open, every device below it, the watched one tinted with a `you`
+/// edge and the rest to choose.
 #[derive(IntoElement)]
 pub struct DeviceList {
-    caption: SharedString,
     empty: SharedString,
     items: Vec<DeviceItem>,
+    open: bool,
+    on_toggle: Option<Click>,
     on_choose: Option<Choose>,
 }
 
 impl DeviceList {
-    pub fn new(
-        caption: impl Into<SharedString>,
-        empty: impl Into<SharedString>,
-        items: Vec<DeviceItem>,
-    ) -> Self {
+    pub fn new(empty: impl Into<SharedString>, items: Vec<DeviceItem>, open: bool) -> Self {
         Self {
-            caption: caption.into(),
             empty: empty.into(),
             items,
+            open,
+            on_toggle: None,
             on_choose: None,
         }
+    }
+
+    pub fn on_toggle(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(f));
+        self
     }
 
     pub fn on_choose(mut self, f: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
@@ -352,21 +357,68 @@ impl DeviceList {
 
 impl RenderOnce for DeviceList {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let mut list = div().flex().flex_col().gap(space::S1).py(space::S5).child(
-            div()
-                .px(space::S1)
-                .pb(space::S3)
+        let watched = self.items.iter().find(|d| d.chosen);
+        let line = match watched {
+            Some(d) => div()
+                .flex()
+                .items_center()
+                .gap(space::S2)
                 .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                .child(self.caption),
-        );
-        if self.items.is_empty() {
-            list = list.child(
+                .child(div().size(px(7.)).rounded(radius::PILL).bg(color::HP_OK))
+                .child(format!("{} · {}", d.name, d.detail)),
+            None => div()
+                .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                .child(self.empty.clone()),
+        };
+        let count = match self.items.len() {
+            0 => "None found".to_string(),
+            n => format!("{n} found"),
+        };
+        let toggle = self.on_toggle.clone();
+        let header = div()
+            .id("device-accordion")
+            .flex()
+            .items_center()
+            .gap(space::S4)
+            .mx(-space::S5)
+            .px(space::S5)
+            .py(space::S5)
+            .rounded(px(14.))
+            .pressable(Backing::Clear)
+            .when_some(toggle, |el, f| el.on_click(move |_, w, cx| f(w, cx)))
+            .child(
                 div()
-                    .px(space::S1)
-                    .type_style(text::SECONDARY, text::REGULAR, color::MUTE)
-                    .child(self.empty),
-            );
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .type_style(text::BODY, text::REGULAR, color::TEXT)
+                            .child("Device"),
+                    )
+                    .child(line),
+            )
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                    .child(count),
+            )
+            .child(icon(
+                if self.open {
+                    Icon::Collapse
+                } else {
+                    Icon::Expand
+                },
+                px(15.),
+                color::SOFT,
+            ));
+        let mut list = div().flex().flex_col().gap(space::S1).child(header);
+        if !self.open {
+            return list;
         }
+        list = list.pb(space::S5);
         for (i, item) in self.items.into_iter().enumerate() {
             let choose = self.on_choose.clone();
             let id = item.id.clone();

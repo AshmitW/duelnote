@@ -28,6 +28,8 @@ pub struct SettingsView {
     viewer_wireless: Option<bool>,
     /// Keeps the device list fresh while Settings is open.
     devices_poll: Option<Task<()>>,
+    /// The device accordion is open.
+    devices_open: bool,
 }
 
 /// Applies the motion setting to the whole window.
@@ -79,6 +81,7 @@ impl SettingsView {
             polling: None,
             viewer_wireless: None,
             devices_poll: None,
+            devices_open: false,
         }
     }
 
@@ -308,6 +311,8 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Also when the app opens straight onto Settings, without a refresh.
+        self.follow_devices(cx);
         let bp = Breakpoint::for_width(window.viewport_size().width);
         let narrow = bp == Breakpoint::Narrow;
         let d = self.data.clone();
@@ -399,17 +404,15 @@ impl Render for SettingsView {
             let choose = cx.listener(|this: &mut Self, id: &String, _, cx| {
                 this.act(SettingAction::Device(id.clone()), cx)
             });
-            let (caption, empty) = if d.source == SourceKind::Phone {
-                (
-                    "Device: the phones adb can see right now",
-                    "No phone found: connect one over USB, or turn on wireless debugging",
-                )
+            let empty = if d.source == SourceKind::Phone {
+                "No phone found: connect one over USB, or turn on wireless debugging"
             } else {
-                (
-                    "Device: the capture cards on this computer",
-                    "No capture card found",
-                )
+                "No capture card found"
             };
+            let toggle = cx.listener(|this: &mut Self, _: &(), _, cx| {
+                this.devices_open = !this.devices_open;
+                cx.notify();
+            });
             let items = d
                 .devices
                 .iter()
@@ -421,7 +424,8 @@ impl Render for SettingsView {
                 })
                 .collect();
             watching = watching.extra(
-                DeviceList::new(caption, empty, items)
+                DeviceList::new(empty, items, self.devices_open)
+                    .on_toggle(move |w, cx| toggle(&(), w, cx))
                     .on_choose(move |id, w, cx| choose(&id, w, cx)),
             );
         }

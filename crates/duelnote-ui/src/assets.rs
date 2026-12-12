@@ -24,7 +24,7 @@ pub enum Icon {
     Window,
     Recording,
     Wifi,
-    WifiOff,
+    UsbOff,
     Usb,
 }
 
@@ -47,7 +47,7 @@ impl Icon {
             Icon::Window => "icons/duelnote/monitor.svg",
             Icon::Recording => "icons/duelnote/file-video.svg",
             Icon::Wifi => "icons/duelnote/wifi.svg",
-            Icon::WifiOff => "icons/duelnote/wifi-off.svg",
+            Icon::UsbOff => "icons/duelnote/usb-off.svg",
             Icon::Usb => "icons/duelnote/usb.svg",
         }
     }
@@ -119,8 +119,8 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/wifi.svg"),
     ),
     (
-        "icons/duelnote/wifi-off.svg",
-        include_bytes!("../assets/icons/wifi-off.svg"),
+        "icons/duelnote/usb-off.svg",
+        include_bytes!("../assets/icons/usb-off.svg"),
     ),
     (
         "icons/duelnote/usb.svg",
@@ -180,7 +180,7 @@ mod tests {
             Icon::Window,
             Icon::Recording,
             Icon::Wifi,
-            Icon::WifiOff,
+            Icon::UsbOff,
             Icon::Usb,
         ] {
             assert!(UiAssets.load(icon.path()).unwrap().is_some(), "{:?}", icon);
