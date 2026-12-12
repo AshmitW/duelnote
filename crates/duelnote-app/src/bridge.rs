@@ -155,6 +155,7 @@ pub fn review_data(
                     Some(ReviewLine {
                         index: i,
                         side: line_side(e.side.or_else(|| m.side())),
+                        actor: line_actor(m, &s.after),
                         text: e.raw.clone().unwrap_or_else(|| format!("{m:?}")),
                         check: checks[i],
                         crop: crop(i),
@@ -207,7 +208,7 @@ pub fn live_data(
             .enumerate()
             .filter(|(i, _)| !on_field.contains(i))
             .map(|(_, m)| BenchData {
-                name: Some(display_name(&m.name)),
+                name: Some(display_name(m.mega.as_deref().unwrap_or(&m.name))),
                 percent: (!m.fainted).then(|| (health(m) * 100.).round() as u8),
                 fainted: m.fainted,
             })
@@ -232,6 +233,7 @@ pub fn live_data(
                     };
                     Some(LiveLine {
                         side: line_side(e.side.or_else(|| m.side())),
+                        actor: line_actor(m, &s.after),
                         text: e.raw.clone().unwrap_or_else(|| format!("{m:?}")),
                         check: checks[i],
                     })
@@ -270,6 +272,27 @@ fn line_side(side: Option<Side>) -> LineSide {
         Some(Side::Opponent) => LineSide::Them,
         None => LineSide::Neither,
     }
+}
+
+/// The species acting on a log line, resolving nicknames and Mega forms from
+/// the battle state. Returns `None` for pending nicknames whose species isn't
+/// known yet.
+fn line_actor(m: &Message, state: &BattleState) -> Option<String> {
+    let (side, raw) = m.actor()?;
+    let team = &state.side(side).team;
+    if let Some(mon) = team.iter().find(|t| {
+        t.nickname
+            .as_deref()
+            .is_some_and(|n| names::same_mon(raw, n))
+            || names::same_mon(raw, &t.name)
+            || t.mega.as_deref().is_some_and(|mg| names::same_mon(raw, mg))
+    }) {
+        if mon.pending {
+            return None;
+        }
+        return Some(display_name(mon.mega.as_deref().unwrap_or(&mon.name)));
+    }
+    Some(display_name(raw))
 }
 
 fn battler(
@@ -855,7 +878,7 @@ fn rows(side: &SideState) -> Vec<SnapshotRow> {
     side.team
         .iter()
         .map(|m| SnapshotRow {
-            name: display_name(&m.name),
+            name: display_name(m.mega.as_deref().unwrap_or(&m.name)),
             fraction: health(m),
             label: match (m.fainted, m.hp) {
                 (true, _) => "0%".into(),
@@ -1066,7 +1089,9 @@ mod tests {
         let last = done.log.last().unwrap();
         assert_eq!(last.turn, 1);
         assert_eq!(last.lines[0].side, LineSide::You);
+        assert_eq!(last.lines[0].actor.as_deref(), Some("Latias"));
         assert!(last.lines[1].check, "an unsure reading is flagged");
+        assert_eq!(last.lines[1].actor.as_deref(), Some("Garchomp"));
         assert_eq!(done.result, Some(BattleResult::Won));
         assert!(
             done.known.is_none(),
@@ -1111,8 +1136,71 @@ mod tests {
         assert_eq!(data.their_curve, [1., 0.]);
         let turn = &data.turns[1];
         assert_eq!(turn.lines[0].side, LineSide::You);
+        assert_eq!(turn.lines[0].actor.as_deref(), Some("Latias"));
         assert!(turn.lines[1].check && turn.lines[1].side == LineSide::Them);
+        assert_eq!(turn.lines[1].actor.as_deref(), Some("Garchomp"));
         assert!(turn.theirs[0].fainted);
+    }
+
+    #[test]
+    fn line_actor_resolves_mega_forms_nicknames_and_skips_pending() {
+        let preview = Event {
+            turn: 0,
+            time_ms: 0,
+            side: Some(Side::Opponent),
+            kind: EventKind::Preview {
+                format: Format::Singles,
+                opponents: vec![
+                    Some("latios".into()),
+                    Some("raichu".into()),
+                    Some("garchomp".into()),
+                ],
+            },
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let named = Event {
+            turn: 0,
+            time_ms: 0,
+            side: Some(Side::Own),
+            kind: EventKind::Identified {
+                mon: "Sir Chomps".into(),
+                species: "Garchomp".into(),
+            },
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let events = vec![
+            preview,
+            named,
+            ev(0, "Rin sent out Latios!", 1.),
+            ev(0, "Go! Sir Chomps!", 1.),
+            ev(1, "turn", 1.),
+            ev(
+                1,
+                "The opposing Latios has Mega Evolved into Mega Latios!",
+                1.,
+            ),
+            ev(1, "The opposing Latios used Luster Purge!", 1.),
+            ev(1, "Sir Chomps used Earthquake!", 1.),
+            ev(2, "turn", 1.),
+            ev(2, "Rin sent out Sparky!", 1.),
+            ev(2, "The opposing Sparky used Thunderbolt!", 1.),
+        ];
+        let data = live_data(&events, Vec::new(), None);
+        let turn1 = data.log.iter().find(|t| t.turn == 1).unwrap();
+        assert_eq!(turn1.lines[0].actor.as_deref(), Some("Mega Latios"));
+        assert_eq!(turn1.lines[1].actor.as_deref(), Some("Mega Latios"));
+        assert_eq!(turn1.lines[2].actor.as_deref(), Some("Garchomp"));
+        let turn2 = data.log.iter().find(|t| t.turn == 2).unwrap();
+        assert_eq!(
+            turn2.lines[1].actor, None,
+            "pending nickname has no species"
+        );
     }
 
     #[test]

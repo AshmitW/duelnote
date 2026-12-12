@@ -93,6 +93,8 @@ pub struct ReviewLine {
     /// Where the event sits in the battle's log, for edits.
     pub index: usize,
     pub side: LineSide,
+    /// The battler acting on this line, for its picture on the spine.
+    pub actor: Option<String>,
     pub text: String,
     /// Read with low confidence: shown in the check colour, with a correction.
     pub check: bool,
@@ -273,6 +275,11 @@ pub trait Backend {
         let _ = kind;
         (false, String::new())
     }
+    /// Path to a species' downloaded picture, when present in the local cache.
+    fn species_picture(&self, species: &str) -> Option<std::path::PathBuf> {
+        let _ = species;
+        None
+    }
 }
 
 /// How a battler's health is known.
@@ -342,6 +349,8 @@ pub struct SideData {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveLine {
     pub side: LineSide,
+    /// The battler acting on this line, for its picture on the spine.
+    pub actor: Option<String>,
     pub text: String,
     /// A reading to check later.
     pub check: bool,

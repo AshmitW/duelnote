@@ -67,6 +67,8 @@ pub struct StoreBackend {
     path: Option<PathBuf>,
     /// Crops written out for the review screen to show.
     crops: PathBuf,
+    /// The local species picture cache folder.
+    icons: IconCache,
     /// The store on disk is from a newer Duelnote, so the app asks for an update.
     newer: Option<NewerData>,
     /// Devices seen lately; started with the watcher.
@@ -90,6 +92,7 @@ impl StoreBackend {
             jobs: Arc::default(),
             path: None,
             crops,
+            icons: IconCache::new(Paths::find(None).icon_dir),
             newer: None,
             seen: RefCell::new(None),
             viewer: RefCell::new(None),
@@ -1152,6 +1155,10 @@ impl Backend for StoreBackend {
             }
         }
         self.review(id)
+    }
+
+    fn species_picture(&self, species: &str) -> Option<PathBuf> {
+        self.icons.path(species)
     }
 }
 

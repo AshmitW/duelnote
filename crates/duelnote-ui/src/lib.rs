@@ -215,6 +215,7 @@ pub fn run(backend: Rc<dyn model::Backend>) {
             // one; =review:<id>[:<turn>] opens a stored battle's review.
             let demo = std::env::var("DUELNOTE_DEMO").unwrap_or_default();
             gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.set_global(components::Pictures::new(backend.clone()));
                 let mut live_view: Option<Entity<screens::live::LiveView>> = None;
                 let live: AnyView = if demo == "review" {
                     cx.new(|_| screens::review::ReviewView::demo_view()).into()
@@ -228,6 +229,10 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         // DUELNOTE_DEMO=live shows the sample battle.
                         let mut view = if demo == "live:empty" {
                             screens::live::LiveView::demo_empty()
+                        } else if demo == "live:doubles" {
+                            screens::live::LiveView::demo_doubles()
+                        } else if demo == "preview" {
+                            screens::live::LiveView::demo_preview()
                         } else if demo == "live:search" {
                             screens::live::LiveView::demo_search()
                         } else if demo == "live:nickname" {

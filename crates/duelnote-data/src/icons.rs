@@ -202,6 +202,19 @@ impl IconCache {
         std::fs::read(self.file(entry)).ok()
     }
 
+    /// Path to a cached species picture, matching any display or Showdown form
+    /// of the name (`"Mega Charizard X"`, `"Indeedee-F"`, `"Mr. Mime"`, ...).
+    /// Returns `None` when no matching file is on disk.
+    pub fn path(&self, species: &str) -> Option<PathBuf> {
+        for stem in species_candidates(species) {
+            let file = self.dir.join(format!("{stem}.png"));
+            if file.is_file() {
+                return Some(file);
+            }
+        }
+        None
+    }
+
     /// Deletes the cache, for a refresh or when the user turns icons off.
     pub fn clear(&self) -> Result<(), IconError> {
         match std::fs::remove_dir_all(&self.dir) {
@@ -259,6 +272,122 @@ fn fetch(agent: &ureq::Agent, url: &str, size: u64) -> Result<Vec<u8>, IconError
     Ok(bytes)
 }
 
+/// Candidate file stems (without `.png`) for a species name, most specific first.
+/// Handles accents, punctuation, in-game prefixes ("Mega Charizard X", "Alolan
+/// Ninetales"), Showdown suffixes ("Indeedee-F", "Gourgeist-Super") and default
+/// forms whose picture is stored under the base species ("Aegislash-Shield").
+pub fn species_candidates(species: &str) -> Vec<String> {
+    let trimmed = species.trim();
+    let trimmed = trimmed
+        .strip_suffix(" (M)")
+        .or_else(|| trimmed.strip_suffix(" (F)"))
+        .or_else(|| trimmed.strip_suffix(" (m)"))
+        .or_else(|| trimmed.strip_suffix(" (f)"))
+        .unwrap_or(trimmed);
+    let slug = slugify(trimmed);
+    if slug.is_empty() {
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    let mut push = |s: String| {
+        if !s.is_empty() && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+
+    // In-game prefix forms: "Mega Charizard X" -> "charizard-mega-x",
+    // "Alolan Ninetales" -> "ninetales-alola", etc.
+    if let Some(rest) = slug.strip_prefix("mega-") {
+        if let Some(base) = rest.strip_suffix("-x") {
+            push(format!("{base}-mega-x"));
+        } else if let Some(base) = rest.strip_suffix("-y") {
+            push(format!("{base}-mega-y"));
+        } else if let Some(base) = rest.strip_suffix("-z") {
+            push(format!("{base}-mega-z"));
+        } else {
+            push(format!("{rest}-mega"));
+            if rest == "tatsugiri" {
+                push("tatsugiri-curly-mega".into());
+            }
+        }
+    } else if let Some(rest) = slug.strip_prefix("alolan-") {
+        push(format!("{rest}-alola"));
+    } else if let Some(rest) = slug.strip_prefix("hisuian-") {
+        push(format!("{rest}-hisui"));
+    } else if let Some(rest) = slug.strip_prefix("galarian-") {
+        push(format!("{rest}-galar"));
+    } else if let Some(rest) = slug.strip_prefix("paldean-") {
+        push(format!("{rest}-paldea"));
+    }
+
+    push(slug.clone());
+
+    // Showdown form aliases whose icon filename differs.
+    if slug == "tatsugiri-mega" {
+        push("tatsugiri-curly-mega".into());
+    }
+    if let Some(base) = slug.strip_suffix("-f") {
+        push(format!("{base}-female"));
+    } else if let Some(base) = slug.strip_suffix("-m") {
+        push(base.to_string());
+    }
+    if let Some(base) = slug.strip_suffix("-super") {
+        push(format!("{base}-jumbo"));
+    }
+    if let Some(base) = slug.strip_suffix("-breed") {
+        push(base.to_string());
+    }
+    if let Some(base) = slug.strip_suffix("-plumage") {
+        push(base.to_string());
+    }
+    if slug == "maushold-family-of-three" {
+        push("maushold-three".into());
+    }
+
+    // Progressively strip trailing form suffixes down to the base species
+    // (e.g. "aegislash-shield" -> "aegislash", "morpeko-full-belly" -> "morpeko"),
+    // unless the hyphen is part of the species name itself.
+    let mut cur = slug.as_str();
+    while let Some((prefix, _)) = cur.rsplit_once('-') {
+        if matches!(
+            prefix,
+            "mr" | "mime" | "porygon" | "kommo" | "hakamo" | "jangmo" | "ho" | "type" | "tapu"
+        ) {
+            break;
+        }
+        push(prefix.to_string());
+        cur = prefix;
+    }
+
+    out
+}
+
+fn slugify(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut dash = false;
+    for c in text.chars() {
+        let c = match c {
+            'à'..='å' | 'À'..='Å' => 'a',
+            'è'..='ë' | 'È'..='Ë' => 'e',
+            'ì'..='ï' | 'Ì'..='Ï' => 'i',
+            'ò'..='ö' | 'Ò'..='Ö' => 'o',
+            'ù'..='ü' | 'Ù'..='Ü' => 'u',
+            c => c,
+        };
+        if c.is_ascii_alphanumeric() {
+            if dash && !out.is_empty() {
+                out.push('-');
+            }
+            dash = false;
+            out.push(c.to_ascii_lowercase());
+        } else if matches!(c, ' ' | '-' | '_' | ':') {
+            dash = true;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +422,107 @@ mod tests {
         assert!(!status.complete());
         let all: u64 = IconManifest::builtin().icons.iter().map(|e| e.size).sum();
         assert_eq!(status.missing_bytes, all);
+    }
+
+    #[test]
+    fn resolves_species_names_to_manifest_stems() {
+        let m = IconManifest::builtin();
+        let stems: std::collections::HashSet<&str> = m.icons.iter().map(|e| e.name()).collect();
+        let resolve = |name: &str| {
+            species_candidates(name)
+                .into_iter()
+                .find(|s| stems.contains(s.as_str()))
+        };
+        assert_eq!(resolve("Garchomp").as_deref(), Some("garchomp"));
+        assert_eq!(resolve("garchomp").as_deref(), Some("garchomp"));
+        assert_eq!(resolve("Mega Garchomp").as_deref(), Some("garchomp-mega"));
+        assert_eq!(
+            resolve("Mega Charizard X").as_deref(),
+            Some("charizard-mega-x")
+        );
+        assert_eq!(
+            resolve("Charizard-Mega-Y").as_deref(),
+            Some("charizard-mega-y")
+        );
+        assert_eq!(resolve("Mega Absol Z").as_deref(), Some("absol-mega-z"));
+        assert_eq!(
+            resolve("Mega Tatsugiri").as_deref(),
+            Some("tatsugiri-curly-mega")
+        );
+        assert_eq!(resolve("Indeedee-F").as_deref(), Some("indeedee-female"));
+        assert_eq!(
+            resolve("Indeedee-Female").as_deref(),
+            Some("indeedee-female")
+        );
+        assert_eq!(
+            resolve("Basculegion-F").as_deref(),
+            Some("basculegion-female")
+        );
+        assert_eq!(resolve("Indeedee-M").as_deref(), Some("indeedee"));
+        assert_eq!(
+            resolve("Alolan Ninetales").as_deref(),
+            Some("ninetales-alola")
+        );
+        assert_eq!(
+            resolve("Ninetales-Alola").as_deref(),
+            Some("ninetales-alola")
+        );
+        assert_eq!(
+            resolve("Hisuian Arcanine").as_deref(),
+            Some("arcanine-hisui")
+        );
+        assert_eq!(
+            resolve("Galarian Slowbro").as_deref(),
+            Some("slowbro-galar")
+        );
+        assert_eq!(
+            resolve("Tauros-Paldea-Aqua-Breed").as_deref(),
+            Some("tauros-paldea-aqua")
+        );
+        assert_eq!(resolve("Mr. Mime").as_deref(), Some("mr-mime"));
+        assert_eq!(resolve("Farfetch'd").as_deref(), Some("farfetchd"));
+        assert_eq!(resolve("Sirfetch'd").as_deref(), Some("sirfetchd"));
+        assert_eq!(slugify("Flabébé"), "flabebe");
+        assert_eq!(
+            resolve("Floette-Eternal").as_deref(),
+            Some("floette-eternal")
+        );
+        assert_eq!(resolve("Florges-Red").as_deref(), Some("florges"));
+        assert_eq!(resolve("Porygon-Z").as_deref(), Some("porygon-z"));
+        assert_eq!(resolve("Kommo-o").as_deref(), Some("kommo-o"));
+        assert_eq!(resolve("Maushold-Four").as_deref(), Some("maushold"));
+        assert_eq!(
+            resolve("Maushold-Family-of-Three").as_deref(),
+            Some("maushold-three")
+        );
+        assert_eq!(
+            resolve("Gourgeist-Super").as_deref(),
+            Some("gourgeist-jumbo")
+        );
+        assert_eq!(resolve("Tatsugiri-Curly").as_deref(), Some("tatsugiri"));
+        assert_eq!(resolve("Aegislash-Shield").as_deref(), Some("aegislash"));
+        assert_eq!(resolve("Palafin-Zero").as_deref(), Some("palafin"));
+        assert_eq!(resolve("Morpeko-Full-Belly").as_deref(), Some("morpeko"));
+        assert_eq!(
+            resolve("Squawkabilly-Blue-Plumage").as_deref(),
+            Some("squawkabilly-blue")
+        );
+        assert_eq!(resolve("Pelipper (M)").as_deref(), Some("pelipper"));
+        assert_eq!(resolve("Sparky"), None);
+        assert_eq!(resolve(""), None);
+    }
+
+    #[test]
+    fn cache_path_finds_present_file_and_skips_missing() {
+        let dir =
+            std::env::temp_dir().join(format!("duelnote-icon-path-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("indeedee-female.png");
+        std::fs::write(&file, b"png").unwrap();
+        let cache = IconCache::new(&dir);
+        assert_eq!(cache.path("Indeedee-F"), Some(file));
+        assert_eq!(cache.path("Garchomp"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

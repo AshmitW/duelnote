@@ -177,7 +177,8 @@ fn column() -> Div {
 }
 
 impl ReviewView {
-    fn demo(&self) -> Div {
+    fn demo(&self, cx: &App) -> Div {
+        let pic = |name: &str| species_picture(name, cx);
         let you = column()
             .child(
                 HealthCurve::new(
@@ -189,8 +190,8 @@ impl ReviewView {
             )
             .child(
                 SideSnapshot::new(Side::You, "You after turn 4")
-                    .row("Kingambit", 0.977, "171", None)
-                    .row("Maushold", 0.389, "58", None),
+                    .row("Kingambit", 0.977, "171", pic("Kingambit"))
+                    .row("Maushold", 0.389, "58", pic("Maushold")),
             )
             .child(
                 OptionCard::new("calc-then", "The calc at that moment")
@@ -201,8 +202,8 @@ impl ReviewView {
                     .summary(true),
             );
 
-        let ev = |side, parts: &[(&str, bool)]| {
-            SpineItem::Event(SpineEvent::new(side, Rich::parts(parts)))
+        let ev = |side, actor: Option<&str>, parts: &[(&str, bool)]| {
+            SpineItem::Event(SpineEvent::new(side, Rich::parts(parts)).picture(actor.and_then(pic)))
         };
         let spine = div()
             .w(layout_spine())
@@ -235,13 +236,19 @@ impl ReviewView {
                 "review-spine",
                 vec![
                     SpineItem::Turn("Turn 4".into()),
-                    ev(Some(Side::Them), &[("Indeedee-F used Follow Me", false)]),
+                    ev(
+                        Some(Side::Them),
+                        Some("Indeedee-F"),
+                        &[("Indeedee-F used Follow Me", false)],
+                    ),
                     SpineItem::Event(
                         SpineEvent::new(Some(Side::Them), Rich::plain("Psychic? Being checked"))
+                            .picture(pic("Armarouge"))
                             .check()
                             .selected(),
                     ),
                     ev(
+                        None,
                         None,
                         &[
                             ("Kingambit lost ", false),
@@ -252,15 +259,25 @@ impl ReviewView {
                     ),
                     ev(
                         Some(Side::You),
+                        Some("Maushold"),
                         &[("Maushold held on with its Focus Sash", false)],
                     ),
                     ev(
                         Some(Side::You),
+                        Some("Kingambit"),
                         &[("Kowtow Cleave. Armarouge fainted", false)],
                     ),
                     SpineItem::Turn("Turn 5".into()),
-                    ev(Some(Side::Them), &[("Garchomp came in", false)]),
-                    ev(Some(Side::You), &[("Maushold switched to Pelipper", false)]),
+                    ev(
+                        Some(Side::Them),
+                        Some("Garchomp"),
+                        &[("Garchomp came in", false)],
+                    ),
+                    ev(
+                        Some(Side::You),
+                        Some("Pelipper"),
+                        &[("Maushold switched to Pelipper", false)],
+                    ),
                 ],
             ));
 
@@ -285,8 +302,8 @@ impl ReviewView {
             ))
             .child(
                 SideSnapshot::new(Side::Them, "Opponent after turn 4")
-                    .row("Indeedee-F", 0.64, "64%", None)
-                    .row("Armarouge", 0., "0%", None),
+                    .row("Indeedee-F", 0.64, "64%", pic("Indeedee-F"))
+                    .row("Armarouge", 0., "0%", pic("Armarouge")),
             );
 
         backdrop()
@@ -320,10 +337,10 @@ fn layout_spine() -> Pixels {
     space::SPINE_WIDTH
 }
 
-fn snapshot(side: Side, title: String, rows: &[SnapshotRow]) -> SideSnapshot {
+fn snapshot(side: Side, title: String, rows: &[SnapshotRow], cx: &App) -> SideSnapshot {
     rows.iter().fold(SideSnapshot::new(side, title), |s, r| {
         let fraction = if r.fainted { 0. } else { r.fraction };
-        s.row(&r.name, fraction, &r.label, None)
+        s.row(&r.name, fraction, &r.label, species_picture(&r.name, cx))
     })
 }
 
@@ -368,13 +385,14 @@ fn better_card(
         .into_any_element()
 }
 
-fn spine_item(line: &ReviewLine, selected: bool) -> SpineItem {
+fn spine_item(line: &ReviewLine, selected: bool, cx: &App) -> SpineItem {
     let side = match line.side {
         LineSide::You => Some(Side::You),
         LineSide::Them => Some(Side::Them),
         LineSide::Neither => None,
     };
-    let mut ev = SpineEvent::new(side, Rich::plain(line.text.clone()));
+    let pic = line.actor.as_deref().and_then(|a| species_picture(a, cx));
+    let mut ev = SpineEvent::new(side, Rich::plain(line.text.clone())).picture(pic);
     if line.check {
         ev = ev.check();
     }
@@ -409,7 +427,7 @@ impl ReviewView {
                 HealthCurve::new(Side::You, "Your team's health", data.your_curve.clone())
                     .marked(Some(at)),
             )
-            .child(snapshot(Side::You, format!("You {after}"), &turn.yours))
+            .child(snapshot(Side::You, format!("You {after}"), &turn.yours, cx))
             .children(turn.calc.as_ref().map(|c| {
                 OptionCard::new("calc-then", "The calc at that moment")
                     .kind(None, &c.what)
@@ -434,7 +452,7 @@ impl ReviewView {
             }));
             for line in &t.lines {
                 let selected = i == at && current.is_some_and(|c| c.index == line.index);
-                items.push(spine_item(line, selected));
+                items.push(spine_item(line, selected, cx));
             }
         }
         let total = data.turns.last().map_or(0, |t| t.turn);
@@ -565,6 +583,7 @@ impl ReviewView {
             Side::Them,
             format!("Opponent {after}"),
             &turn.theirs,
+            cx,
         ));
 
         div()
@@ -611,7 +630,7 @@ fn review_info(data: &ReviewData) -> Div {
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(data) = self.data.clone() else {
-            return self.demo();
+            return self.demo(cx);
         };
         let body = self.real(&data, window, cx);
         backdrop()

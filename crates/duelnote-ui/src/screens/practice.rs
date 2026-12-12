@@ -18,11 +18,11 @@ pub struct PracticeView {
     picked: Option<String>,
 }
 
-fn snapshot(side: Side, title: &str, rows: &[SnapshotRow]) -> SideSnapshot {
+fn snapshot(side: Side, title: &str, rows: &[SnapshotRow], cx: &App) -> SideSnapshot {
     rows.iter()
         .fold(SideSnapshot::new(side, title.to_string()), |s, r| {
             let fraction = if r.fainted { 0. } else { r.fraction };
-            s.row(&r.name, fraction, &r.label, None)
+            s.row(&r.name, fraction, &r.label, species_picture(&r.name, cx))
         })
 }
 
@@ -182,6 +182,7 @@ impl Render for PracticeView {
                         Side::You,
                         &format!("{} choosing", t.choosing),
                         &t.yours,
+                        cx,
                     ))
                     .child(
                         div()
@@ -207,7 +208,7 @@ impl Render for PracticeView {
                 let theirs = div()
                     .flex_1()
                     .min_w_0()
-                    .child(snapshot(Side::Them, "Them, at that point", &t.theirs));
+                    .child(snapshot(Side::Them, "Them, at that point", &t.theirs, cx));
                 div()
                     .flex()
                     .gap(space::S10)

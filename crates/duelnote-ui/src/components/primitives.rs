@@ -1,12 +1,17 @@
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     ops::Range,
     path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
 };
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
 use crate::{
     assets::Icon,
+    model::Backend,
     theme::{color, glow, radius, space, text},
 };
 
@@ -93,9 +98,89 @@ pub fn icon(icon: Icon, size: Pixels, color: Rgba) -> Svg {
         .flex_none()
 }
 
+/// Species picture lookup and flipped-sprite cache for the window, backed by
+/// the local icon cache. Set once as a GPUI global.
+pub struct Pictures {
+    backend: Rc<dyn Backend>,
+    paths: RefCell<HashMap<String, PathBuf>>,
+    flipped: RefCell<HashMap<PathBuf, Option<Arc<RenderImage>>>>,
+}
+
+impl Global for Pictures {}
+
+impl Pictures {
+    pub fn new(backend: Rc<dyn Backend>) -> Self {
+        Self {
+            backend,
+            paths: RefCell::new(HashMap::new()),
+            flipped: RefCell::new(HashMap::new()),
+        }
+    }
+
+    pub fn species(&self, species: &str) -> Option<PathBuf> {
+        if let Some(hit) = self.paths.borrow().get(species) {
+            return Some(hit.clone());
+        }
+        let path = self.backend.species_picture(species)?;
+        // Only cache hits, so pictures downloaded mid-session appear right away.
+        self.paths
+            .borrow_mut()
+            .insert(species.to_string(), path.clone());
+        Some(path)
+    }
+
+    fn flipped(&self, path: &Path) -> Option<Arc<RenderImage>> {
+        if let Some(cached) = self.flipped.borrow().get(path) {
+            return cached.clone();
+        }
+        let decoded = decode_flipped(path);
+        self.flipped
+            .borrow_mut()
+            .insert(path.to_path_buf(), decoded.clone());
+        decoded
+    }
+}
+
+/// Decodes a PNG from the local cache, flips it horizontally so your side faces
+/// right toward the opponent, and converts RGBA to GPUI's BGRA layout.
+fn decode_flipped(path: &Path) -> Option<Arc<RenderImage>> {
+    let mut rgba = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .into_rgba8();
+    image::imageops::flip_horizontal_in_place(&mut rgba);
+    for px in rgba.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+    }
+    Some(Arc::new(RenderImage::new([image::Frame::new(rgba)])))
+}
+
+/// Looks up a species' picture from the local icon cache, if present.
+pub fn species_picture(species: &str, cx: &App) -> Option<PathBuf> {
+    cx.try_global::<Pictures>()?.species(species)
+}
+
 /// A picture from the user's local icon cache.
 pub fn picture(path: &Path, size: Pixels) -> Img {
-    img(path.to_path_buf()).size(size).flex_none()
+    img(path.to_path_buf())
+        .size(size)
+        .object_fit(ObjectFit::Contain)
+        .flex_none()
+}
+
+/// A species picture, flipped horizontally when `flip` is true so your side
+/// faces right toward the opponent.
+pub fn picture_facing(path: &Path, size: Pixels, flip: bool, cx: &App) -> Img {
+    if flip && let Some(rendered) = cx.try_global::<Pictures>().and_then(|p| p.flipped(path)) {
+        return img(ImageSource::Render(rendered))
+            .size(size)
+            .object_fit(ObjectFit::Contain)
+            .flex_none();
+    }
+    picture(path, size)
 }
 
 /// How a tag reads.

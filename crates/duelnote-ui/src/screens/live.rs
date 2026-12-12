@@ -168,6 +168,22 @@ impl LiveView {
         }
     }
 
+    /// Sample doubles battle, for screenshots (`DUELNOTE_DEMO=live:doubles`).
+    pub fn demo_doubles() -> Self {
+        Self {
+            data: Some(demo_doubles_data()),
+            ..Self::new()
+        }
+    }
+
+    /// Sample team preview, for screenshots (`DUELNOTE_DEMO=preview`).
+    pub fn demo_preview() -> Self {
+        Self {
+            preview: Some(demo_preview_data()),
+            ..Self::new()
+        }
+    }
+
     /// What to show while waiting comes from here.
     pub fn backend(mut self, backend: Rc<dyn Backend>) -> Self {
         self.waiting = backend.waiting();
@@ -649,9 +665,10 @@ const POLL: Duration = Duration::from_millis(100);
 const DEMO_SECONDS_LEFT: u32 = 17;
 const DEMO_TURN_LENGTH: u32 = 45;
 
-fn line(side: LineSide, text: &str) -> LiveLine {
+fn line(side: LineSide, actor: Option<&str>, text: &str) -> LiveLine {
     LiveLine {
         side,
+        actor: actor.map(Into::into),
         text: text.into(),
         check: false,
     }
@@ -722,31 +739,31 @@ fn demo_data() -> LiveData {
         log: vec![
             LiveTurn {
                 turn: 4,
-                lines: vec![line(You, "Garchomp came in for Pelipper")],
+                lines: vec![line(You, Some("Garchomp"), "Garchomp came in for Pelipper")],
             },
             LiveTurn {
                 turn: 5,
                 lines: vec![
-                    line(You, "Rock Slide. Rillaboom lost 41%"),
-                    line(Them, "Rillaboom fainted"),
+                    line(You, Some("Garchomp"), "Rock Slide. Rillaboom lost 41%"),
+                    line(Them, Some("Rillaboom"), "Rillaboom fainted"),
                 ],
             },
             LiveTurn {
                 turn: 6,
                 lines: vec![
-                    line(You, "Earthquake. Incineroar lost 44%"),
+                    line(You, Some("Garchomp"), "Earthquake. Incineroar lost 44%"),
                     LiveLine {
                         check: true,
-                        ..line(Them, "Fake Out? Check later")
+                        ..line(Them, Some("Incineroar"), "Fake Out? Check later")
                     },
-                    line(Neither, "The sandstorm rages"),
+                    line(Neither, None, "The sandstorm rages"),
                 ],
             },
             LiveTurn {
                 turn: 7,
                 lines: vec![
-                    line(Them, "Flare Blitz. Garchomp lost 22%"),
-                    line(You, "Rough Skin hurt Incineroar 8%"),
+                    line(Them, Some("Incineroar"), "Flare Blitz. Garchomp lost 22%"),
+                    line(You, Some("Garchomp"), "Rough Skin hurt Incineroar 8%"),
                 ],
             },
         ],
@@ -768,6 +785,173 @@ fn demo_data() -> LiveData {
     }
 }
 
+fn demo_doubles_data() -> LiveData {
+    use LineSide::*;
+    LiveData {
+        doubles: true,
+        turn: 4,
+        you: SideData {
+            trainer: None,
+            active: vec![
+                BattlerData {
+                    name: "Kingambit".into(),
+                    health: HealthData::Exact {
+                        current: 171,
+                        max: 175,
+                    },
+                    previous: None,
+                    tags: Vec::new(),
+                    shown: None,
+                    ask: None,
+                },
+                BattlerData {
+                    name: "Maushold".into(),
+                    health: HealthData::Exact {
+                        current: 58,
+                        max: 149,
+                    },
+                    previous: Some(1.),
+                    tags: Vec::new(),
+                    shown: None,
+                    ask: None,
+                },
+            ],
+            bench: Vec::new(),
+        },
+        them: SideData {
+            trainer: Some("Kaito".into()),
+            active: vec![
+                BattlerData {
+                    name: "Indeedee-F".into(),
+                    health: HealthData::Percent(64),
+                    previous: None,
+                    tags: Vec::new(),
+                    shown: None,
+                    ask: None,
+                },
+                BattlerData {
+                    name: "Armarouge".into(),
+                    health: HealthData::Percent(37),
+                    previous: Some(1.),
+                    tags: Vec::new(),
+                    shown: None,
+                    ask: None,
+                },
+            ],
+            bench: Vec::new(),
+        },
+        field: vec![
+            "Their Tailwind, 2 turns".into(),
+            "Psychic Terrain, 3".into(),
+        ],
+        log: vec![
+            LiveTurn {
+                turn: 2,
+                lines: vec![line(
+                    You,
+                    Some("Kingambit"),
+                    "Kingambit and Maushold came in",
+                )],
+            },
+            LiveTurn {
+                turn: 3,
+                lines: vec![
+                    line(
+                        You,
+                        Some("Kingambit"),
+                        "Iron Head drawn in. Indeedee-F lost 36%",
+                    ),
+                    line(Them, Some("Indeedee-F"), "Indeedee-F used Follow Me"),
+                    line(
+                        You,
+                        Some("Maushold"),
+                        "Population Bomb, 7 hits. Armarouge lost 63%",
+                    ),
+                    line(Them, Some("Armarouge"), "Armarouge's Special Attack rose"),
+                    line(
+                        You,
+                        Some("Maushold"),
+                        "Maushold held on with its Focus Sash",
+                    ),
+                    line(
+                        Them,
+                        Some("Armarouge"),
+                        "Expanding Force hit both. Kingambit 2%, Maushold 61%",
+                    ),
+                ],
+            },
+        ],
+        known: Some(KnownData {
+            name: "Armarouge".into(),
+            lines: vec![
+                ("Expanding Force".into(), None),
+                ("Weakness Policy".into(), Some(55)),
+                ("Life Orb".into(), Some(30)),
+            ],
+        }),
+        panel: None,
+        panels: Vec::new(),
+        chosen: 0,
+        speed_cue: Some("Armarouge moves first".into()),
+        your_moves: vec![
+            "Kowtow Cleave".into(),
+            "Iron Head".into(),
+            "Sucker Punch".into(),
+            "Protect".into(),
+        ],
+        result: None,
+    }
+}
+
+fn demo_preview_data() -> PreviewData {
+    use crate::model::{MemberData, PreviewSlotData};
+    let member = |title: &str, line: &str| MemberData {
+        title: title.into(),
+        line: line.into(),
+    };
+    let slot = |slot, name: &str, line: &str| PreviewSlotData {
+        slot,
+        name: Some(name.into()),
+        line: line.into(),
+        choices: Vec::new(),
+        tag: None,
+    };
+    PreviewData {
+        doubles: true,
+        yours: vec![
+            member("Pelipper @ Damp Rock", "Drizzle"),
+            member("Archaludon @ Assault Vest", "Stamina"),
+            member("Basculegion @ Choice Scarf", "Swift Swim"),
+            member("Kingambit @ Black Glasses", "Defiant"),
+            member("Sinistcha @ Rocky Helmet", "Hospitality"),
+            member("Maushold @ Focus Sash", "Friend Guard"),
+        ],
+        your_note: "Rain, last used".into(),
+        theirs: vec![
+            slot(0, "Incineroar", "Usually Intimidate, Fake Out"),
+            slot(1, "Rillaboom", "Usually Grassy Surge, Grassy Glide"),
+            slot(2, "Sneasler", "Usually Focus Sash, Dire Claw"),
+            slot(3, "Dragapult", "Usually Life Orb, Dragon Darts"),
+            slot(4, "Garchomp", "Usually Life Orb, Earthquake"),
+            PreviewSlotData {
+                slot: 5,
+                name: None,
+                line: "Not sure from the picture".into(),
+                choices: vec![
+                    ("volcarona".into(), "Volcarona".into()),
+                    ("charizard".into(), "Charizard".into()),
+                    ("armarouge".into(), "Armarouge".into()),
+                ],
+                tag: None,
+            },
+        ],
+        speed: Vec::new(),
+        bring: vec![(0, "Sets rain".into()), (1, "Walls their leads".into())],
+        trainer: Some("Kaito".into()),
+        last_time: None,
+    }
+}
+
 fn figure(health: &HealthData) -> HealthFigure {
     match *health {
         HealthData::Exact { current, max } => HealthFigure::Exact { current, max },
@@ -776,13 +960,17 @@ fn figure(health: &HealthData) -> HealthFigure {
     }
 }
 
-fn bench_mates(bench: &[BenchData]) -> Vec<BenchMate> {
+fn bench_mates(bench: &[BenchData], cx: &App) -> Vec<BenchMate> {
     bench
         .iter()
         .map(|b| match &b.name {
             None => BenchMate::unseen(),
-            Some(name) if b.fainted => BenchMate::new(name.clone(), None).fainted(),
-            Some(name) => BenchMate::new(name.clone(), b.percent),
+            Some(name) if b.fainted => BenchMate::new(name.clone(), None)
+                .fainted()
+                .picture(species_picture(name, cx)),
+            Some(name) => {
+                BenchMate::new(name.clone(), b.percent).picture(species_picture(name, cx))
+            }
         })
         .collect()
 }
@@ -883,6 +1071,7 @@ fn side_cards(
     side: Side,
     choose: Option<&Choose>,
     asker: &Asker,
+    cx: &App,
 ) -> Div {
     let (d, key) = match side {
         Side::You => (&data.you, "you-active"),
@@ -903,6 +1092,11 @@ fn side_cards(
                 TagTone::Down => TagKind::Down,
             })
         });
+        let pic = if b.ask.is_some() {
+            None
+        } else {
+            species_picture(&b.name, cx)
+        };
         let card = SideCard::new(
             (key, epoch * 2 + slot as u64),
             side,
@@ -910,6 +1104,7 @@ fn side_cards(
             b.name.clone(),
             figure(&b.health),
         )
+        .picture(pic)
         .previous(b.previous)
         .shown(b.shown.clone())
         .extra(
@@ -924,7 +1119,7 @@ fn side_cards(
         } else {
             // Unseen members show as empty slots up to the team's size.
             let size = if side == Side::You { 3 } else { 6 };
-            let mut mates = bench_mates(&d.bench);
+            let mut mates = bench_mates(&d.bench, cx);
             while mates.len() + 1 < size {
                 mates.push(BenchMate::unseen());
             }
@@ -1161,7 +1356,7 @@ fn known(data: &LiveData) -> Option<SoFarPanel> {
 }
 
 /// The log, newest turn first; `newest_turns` keeps only that many turns.
-fn log_items(data: &LiveData, newest_turns: Option<usize>) -> Vec<SpineItem> {
+fn log_items(data: &LiveData, newest_turns: Option<usize>, cx: &App) -> Vec<SpineItem> {
     let last = data.log.last().map(|t| t.turn);
     data.log
         .iter()
@@ -1182,7 +1377,8 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>) -> Vec<SpineItem> {
                         LineSide::Them => Some(Side::Them),
                         LineSide::Neither => None,
                     };
-                    let mut e = SpineEvent::new(side, Rich::plain(l.text.clone()));
+                    let pic = l.actor.as_deref().and_then(|a| species_picture(a, cx));
+                    let mut e = SpineEvent::new(side, Rich::plain(l.text.clone())).picture(pic);
                     if l.check {
                         e = e.check();
                     }
@@ -1278,7 +1474,7 @@ fn them_details(data: &LiveData, demo: bool) -> Div {
 }
 
 impl LiveView {
-    fn standard(&self, bp: Breakpoint, data: &LiveData, demo: bool) -> AnyElement {
+    fn standard(&self, bp: Breakpoint, data: &LiveData, demo: bool, cx: &App) -> AnyElement {
         let e = self.epoch;
         let (side_max, spine_w) = if bp == Breakpoint::Wide {
             (Some(layout::SIDE_MAX), layout::SPINE_MAX)
@@ -1311,6 +1507,7 @@ impl LiveView {
                         Side::You,
                         Some(&self.chooser),
                         &self.asker,
+                        cx,
                     ))
                     .child(options(e, bp, data, demo)),
             ))
@@ -1332,19 +1529,19 @@ impl LiveView {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scrollbar()
-                            .child(Spine::new(("spine", e), log_items(data, None)).fill(false)),
+                            .child(Spine::new(("spine", e), log_items(data, None, cx)).fill(false)),
                     ),
             )
             .child(side(
                 "them-col",
                 div()
-                    .child(side_cards(e, bp, data, Side::Them, None, &self.asker))
+                    .child(side_cards(e, bp, data, Side::Them, None, &self.asker, cx))
                     .child(them_details(data, demo)),
             ))
             .into_any_element()
     }
 
-    fn compact(&self, bp: Breakpoint, data: &LiveData, demo: bool) -> AnyElement {
+    fn compact(&self, bp: Breakpoint, data: &LiveData, demo: bool, cx: &App) -> AnyElement {
         let e = self.epoch;
         div()
             .id("compact")
@@ -1369,9 +1566,18 @@ impl LiveView {
                         Side::You,
                         Some(&self.chooser),
                         &self.asker,
+                        cx,
                     )))
                     .child(dial_block(data, demo, self.saved, self.review_button()))
-                    .child(column().child(side_cards(e, bp, data, Side::Them, None, &self.asker))),
+                    .child(column().child(side_cards(
+                        e,
+                        bp,
+                        data,
+                        Side::Them,
+                        None,
+                        &self.asker,
+                        cx,
+                    ))),
             )
             .child(
                 div()
@@ -1381,7 +1587,7 @@ impl LiveView {
                     .child(column().child(them_details(data, demo))),
             )
             .child(
-                Spine::new(("spine", e), log_items(data, None))
+                Spine::new(("spine", e), log_items(data, None, cx))
                     .fill(false)
                     .fade(false),
             )
@@ -1408,7 +1614,7 @@ impl LiveView {
         let known_toggle = toggle(|o| o.known = !o.known);
         let log = Spine::new(
             ("spine", e),
-            log_items(data, if open.log { None } else { Some(2) }),
+            log_items(data, if open.log { None } else { Some(2) }, cx),
         )
         .fill(false)
         .fade(!open.log);
@@ -1430,7 +1636,7 @@ impl LiveView {
             .flex()
             .flex_col()
             .gap(space::S5)
-            .child(side_cards(e, bp, data, Side::Them, None, &self.asker))
+            .child(side_cards(e, bp, data, Side::Them, None, &self.asker, cx))
             .child(side_cards(
                 e,
                 bp,
@@ -1438,6 +1644,7 @@ impl LiveView {
                 Side::You,
                 Some(&self.chooser),
                 &self.asker,
+                cx,
             ))
             .when(demo, |el| {
                 el.child(InlineTimer::new(data.turn as u32, DEMO_SECONDS_LEFT))
@@ -1508,8 +1715,10 @@ impl Render for LiveView {
                 Some((data, demo)) => {
                     let body = match bp {
                         Breakpoint::Narrow => self.narrow(bp, &data, demo, cx),
-                        Breakpoint::Compact => self.compact(bp, &data, demo),
-                        Breakpoint::Standard | Breakpoint::Wide => self.standard(bp, &data, demo),
+                        Breakpoint::Compact => self.compact(bp, &data, demo, cx),
+                        Breakpoint::Standard | Breakpoint::Wide => {
+                            self.standard(bp, &data, demo, cx)
+                        }
                     };
                     let bar = AppBar::new(Step::Battle, match_info(&data))
                         .narrow(bp == Breakpoint::Narrow);

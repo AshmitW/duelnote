@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::{
-    primitives::{Side, TextStyleExt},
+    primitives::{Side, TextStyleExt, picture, picture_facing, species_picture},
     teams::MemberChip,
 };
 use crate::theme::{color, radius, space, text};
@@ -23,28 +23,40 @@ type Search = (Entity<InputState>, Vec<(String, String)>, Action);
 
 /// Species chips, the best guess first and filled, then "Something else…"
 /// when the full list is offered.
-fn choice_chips(choices: Vec<(String, String)>, pick: Option<Pick>, other: Option<Action>) -> Div {
-    let chip = |id: ElementId, label: SharedString, first: bool| {
-        div()
-            .id(id)
-            .px(space::S5)
-            .py(px(5.))
-            .rounded(radius::PILL)
-            .bg(if first { color::CHECK } else { color::VEIL_2 })
-            .type_style(
-                text::CAPTION,
-                if first { text::STRONG } else { text::REGULAR },
-                if first { color::NIGHT } else { color::TEXT },
-            )
-            .map(|el| {
-                if first {
-                    el.pressable_tint()
-                } else {
-                    el.pressable(Backing::Raised)
-                }
-            })
-            .child(label)
-    };
+fn choice_chips(
+    choices: Vec<(String, String)>,
+    pick: Option<Pick>,
+    other: Option<Action>,
+    cx: &App,
+) -> Div {
+    let chip =
+        |id: ElementId, label: SharedString, pic: Option<std::path::PathBuf>, first: bool| {
+            let has_pic = pic.is_some();
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(space::S1)
+                .px(space::S5)
+                .py(if has_pic { px(2.) } else { px(5.) })
+                .when(has_pic, |el| el.pl(space::S1).pr(space::S4))
+                .rounded(radius::PILL)
+                .bg(if first { color::CHECK } else { color::VEIL_2 })
+                .type_style(
+                    text::CAPTION,
+                    if first { text::STRONG } else { text::REGULAR },
+                    if first { color::NIGHT } else { color::TEXT },
+                )
+                .map(|el| {
+                    if first {
+                        el.pressable_tint()
+                    } else {
+                        el.pressable(Backing::Raised)
+                    }
+                })
+                .when_some(pic, |el, p| el.child(picture(&p, px(22.))))
+                .child(label)
+        };
     div()
         .flex_1()
         .flex()
@@ -52,13 +64,14 @@ fn choice_chips(choices: Vec<(String, String)>, pick: Option<Pick>, other: Optio
         .gap(space::S2)
         .children(choices.into_iter().enumerate().map(|(i, (value, label))| {
             let pick = pick.clone();
-            chip(("choice", i).into(), label.into(), i == 0).when_some(pick, move |el, f| {
+            let pic = species_picture(&value, cx).or_else(|| species_picture(&label, cx));
+            chip(("choice", i).into(), label.into(), pic, i == 0).when_some(pick, move |el, f| {
                 el.on_click(move |_, w, cx| f(value.clone(), w, cx))
             })
         }))
         .when_some(other, |el, f| {
             el.child(
-                chip("choice-other".into(), "Something else…".into(), false)
+                chip("choice-other".into(), "Something else…".into(), None, false)
                     .on_click(move |_, w, cx| f(w, cx)),
             )
         })
@@ -71,6 +84,7 @@ fn search_body(
     pick: Option<Pick>,
     close: Action,
     theirs: bool,
+    cx: &App,
 ) -> Div {
     div()
         .flex()
@@ -85,7 +99,7 @@ fn search_body(
                 .child(Input::new(&input).appearance(false).cleanable(true)),
         )
         .child(
-            choice_chips(found, pick, None)
+            choice_chips(found, pick, None, cx)
                 .when(theirs, |el| el.justify_end())
                 .child(
                     div()
@@ -159,12 +173,12 @@ impl AskBox {
 }
 
 impl RenderOnce for AskBox {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let body = match self.search {
             Some((input, found, close)) => {
-                search_body(input, found, self.on_pick, close, self.theirs)
+                search_body(input, found, self.on_pick, close, self.theirs, cx)
             }
-            None => choice_chips(self.choices, self.on_pick, self.on_other)
+            None => choice_chips(self.choices, self.on_pick, self.on_other, cx)
                 .when(self.theirs, |el| el.justify_end()),
         };
         div()
@@ -272,7 +286,7 @@ impl PreviewRow {
 }
 
 impl RenderOnce for PreviewRow {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theirs = self.side == Side::Them;
         let asking = self.name.is_none()
             && (!self.choices.is_empty() || self.on_other.is_some() || self.search.is_some());
@@ -318,11 +332,27 @@ impl RenderOnce for PreviewRow {
             });
         let chips = match self.search {
             Some((input, found, close)) => {
-                search_body(input, found, self.on_pick.clone(), close, theirs)
+                search_body(input, found, self.on_pick.clone(), close, theirs, cx)
             }
-            None => choice_chips(self.choices, self.on_pick.clone(), self.on_other.clone()),
+            None => choice_chips(
+                self.choices,
+                self.on_pick.clone(),
+                self.on_other.clone(),
+                cx,
+            ),
         };
-        let chip = MemberChip::new(initials).side(self.side);
+        let avatar = match self.name.as_deref().and_then(|n| species_picture(n, cx)) {
+            Some(path) => div()
+                .size(px(48.))
+                .my(px(-6.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(picture_facing(&path, px(48.), !theirs, cx))
+                .into_any_element(),
+            None => MemberChip::new(initials).side(self.side).into_any_element(),
+        };
         let mut row = div()
             .id(self.id)
             .flex()
@@ -341,9 +371,9 @@ impl RenderOnce for PreviewRow {
             row.when(asking, |el| el.child(chips))
                 .when(!asking, |el| el.child(div().flex_1()))
                 .child(text_col)
-                .child(chip)
+                .child(avatar)
         } else {
-            row.child(chip).child(text_col)
+            row.child(avatar).child(text_col)
         };
         row
     }

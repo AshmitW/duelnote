@@ -59,6 +59,36 @@ impl Message {
             _ => None,
         }
     }
+
+    /// The primary battler named by the message, when there is one.
+    pub fn actor(&self) -> Option<(Side, &str)> {
+        use Message::*;
+        match self {
+            SentOut { side, mons, .. } => mons.first().map(|m| (*side, m.as_str())),
+            Withdrew { side, mon } => Some((*side, mon.as_str())),
+            MegaEvolved { mon, form } if !form.is_empty() => Some((mon.side, form.as_str())),
+            UsedMove { mon, .. }
+            | Fainted { mon }
+            | StatChange { mon, .. }
+            | MegaReacting { mon, .. }
+            | MegaEvolved { mon, .. }
+            | Recoil { mon }
+            | Flinched { mon }
+            | Protected { mon }
+            | LostHp { mon }
+            | EnergyDrained { mon }
+            | StatusInflicted { mon, .. }
+            | TrickRoom { mon }
+            | ItemUsed { mon, .. } => {
+                (!mon.name.is_empty()).then_some((mon.side, mon.name.as_str()))
+            }
+            Effective { target, .. } | CriticalHit { target } => target
+                .as_ref()
+                .filter(|m| !m.name.is_empty())
+                .map(|m| (m.side, m.name.as_str())),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -851,6 +881,15 @@ mod tests {
             parse("The battler was hit 3 times!"),
             Message::HitTimes { count: 3 }
         );
+        assert_eq!(
+            parse("Garchomp used Earthquake!").actor(),
+            Some((Side::Own, "Garchomp"))
+        );
+        assert_eq!(
+            parse("The opposing Latios has Mega Evolved into Mega Latios!").actor(),
+            Some((Side::Opponent, "Mega Latios"))
+        );
+        assert_eq!(parse("The sandstorm rages.").actor(), None);
     }
 
     #[test]

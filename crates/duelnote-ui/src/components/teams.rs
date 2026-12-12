@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
-use super::primitives::{Button, Side, TextStyleExt};
+use super::primitives::{Button, Side, TextStyleExt, picture, species_picture};
 use crate::{
     model::MemberData,
     theme::{color, radius, space, text},
@@ -43,7 +43,7 @@ impl MemberChip {
 }
 
 impl RenderOnce for MemberChip {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let chip = div()
             .size(self.size)
             .flex_none()
@@ -52,13 +52,24 @@ impl RenderOnce for MemberChip {
             .justify_center()
             .rounded(radius::PILL);
         match self.name {
-            Some(name) => chip
-                .bg(match self.side {
-                    Side::You => color::YOU_TINT,
-                    Side::Them => color::THEM_TINT,
-                })
-                .type_style(text::PILL, text::STRONG, self.side.color())
-                .child(initials(&name)),
+            Some(name) => {
+                if let Some(path) = species_picture(&name, cx) {
+                    div()
+                        .size(self.size)
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(picture(&path, self.size))
+                } else {
+                    chip.bg(match self.side {
+                        Side::You => color::YOU_TINT,
+                        Side::Them => color::THEM_TINT,
+                    })
+                    .type_style(text::PILL, text::STRONG, self.side.color())
+                    .child(initials(&name))
+                }
+            }
             None => chip
                 .border_1()
                 .border_color(color::VEIL_2)

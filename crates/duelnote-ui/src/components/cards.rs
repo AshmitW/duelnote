@@ -3,7 +3,9 @@ use std::{path::PathBuf, rc::Rc};
 use super::primitives::{Backing, Pressable};
 use gpui_kit::{prelude::FluentBuilder, *};
 
-use super::primitives::{Button, Side, TextStyleExt, TypeChip, picture, veil_panel};
+use super::primitives::{
+    Button, Side, TextStyleExt, TypeChip, picture, picture_facing, veil_panel,
+};
 use crate::{
     motion::{self, MotionLevel},
     theme::{color, glow, radius, space, text},
@@ -910,7 +912,7 @@ impl SideSnapshot {
 }
 
 impl RenderOnce for SideSnapshot {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let them = self.side == Side::Them;
         div()
             .rounded(radius::SIDE_CARD)
@@ -935,10 +937,12 @@ impl RenderOnce for SideSnapshot {
                         .when(them, |el| el.justify_end())
                         .when(out, |el| el.line_through().text_color(color::MUTE))
                         .when_some(pic.clone().filter(|_| !them), |el, p| {
-                            el.child(picture(&p, px(26.)))
+                            el.child(picture_facing(&p, px(26.), true, cx))
                         })
                         .child(name)
-                        .when_some(pic.filter(|_| them), |el, p| el.child(picture(&p, px(26.))));
+                        .when_some(pic.filter(|_| them), |el, p| {
+                            el.child(picture_facing(&p, px(26.), false, cx))
+                        });
                     let bar = div()
                         .flex_1()
                         .h(px(8.))

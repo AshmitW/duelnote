@@ -4,7 +4,7 @@ use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::{
     health::HealthBar,
-    primitives::{Side, Tag, TextStyleExt, picture},
+    primitives::{Side, Tag, TextStyleExt, picture, picture_facing},
 };
 use crate::{
     motion::MotionLevel,
@@ -87,6 +87,7 @@ impl RenderOnce for BenchChip {
             (None, Some(p)) if p < 100 => format!("{} {p}%", mate.name).into(),
             (None, _) => mate.name.clone(),
         };
+        let has_pic = mate.picture.is_some() && !mate.unseen;
         div()
             .flex()
             .items_center()
@@ -96,11 +97,11 @@ impl RenderOnce for BenchChip {
             .rounded(radius::PILL)
             .whitespace_nowrap()
             .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-            .map(|el| {
-                if mate.picture.is_some() && !mate.unseen {
-                    el.pl(px(2.))
+            .when(has_pic, |el| {
+                if label.is_empty() {
+                    el.px(px(2.))
                 } else {
-                    el
+                    el.pl(px(2.))
                 }
             })
             .shadow(vec![glow::ring(color::HAIR, 1.)])
@@ -108,7 +109,7 @@ impl RenderOnce for BenchChip {
             .when_some(mate.picture.filter(|_| !mate.unseen), |el, p| {
                 el.child(picture(&p, px(28.)))
             })
-            .child(label)
+            .when(!label.is_empty(), |el| el.child(label))
     }
 }
 
@@ -279,7 +280,7 @@ impl SideCard {
 }
 
 impl RenderOnce for SideCard {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         if self.dense {
             return self.render_dense();
         }
@@ -343,17 +344,26 @@ impl RenderOnce for SideCard {
         }
 
         if let Some(p) = self.picture.clone() {
+            let (shade_size, shade_top, shade_edge, shade_blur, pic_top, pic_edge) = if self.compact
+            {
+                (px(64.), px(14.), px(14.), 56., px(4.), px(4.))
+            } else {
+                (px(100.), px(24.), px(26.), 80., px(6.), px(10.))
+            };
             let shade = div()
                 .absolute()
-                .top(px(30.))
-                .size(px(100.))
+                .top(shade_top)
+                .size(shade_size)
                 .rounded(radius::PILL)
-                .bg(self.side.glow())
-                .shadow(vec![glow::soft(self.side.glow(), 80.)]);
-            let pic = picture(&p, pic_size).absolute().top(px(6.));
+                .shadow(vec![glow::soft(self.side.glow(), shade_blur)]);
+            let pic = picture_facing(&p, pic_size, !them, cx)
+                .absolute()
+                .top(pic_top);
             card = match self.side {
-                Side::You => card.child(shade.right(px(26.))).child(pic.right(px(10.))),
-                Side::Them => card.child(shade.left(px(26.))).child(pic.left(px(10.))),
+                Side::You => card
+                    .child(shade.right(shade_edge))
+                    .child(pic.right(pic_edge)),
+                Side::Them => card.child(shade.left(shade_edge)).child(pic.left(pic_edge)),
             };
         }
 
