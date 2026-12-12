@@ -107,7 +107,7 @@ impl TeamsView {
                 "Careful Nature\n",
                 "- Fake Out\n",
                 "- Flare Blitz\n",
-                "- Knock Off\n",
+                "- Darkest Lariat\n",
                 "- Parting Shot\n",
             ),
             _ => concat!(
@@ -135,7 +135,7 @@ impl TeamsView {
                 "Careful Nature\n",
                 "- Fake Out\n",
                 "- Flare Blitz\n",
-                "- Knock Off\n",
+                "- Darkest Lariat\n",
                 "- Parting Shot\n",
                 "\n",
                 "Gardevoir @ Choice Scarf\n",
@@ -878,34 +878,46 @@ impl TeamsView {
             .child(
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                    .child("In the game, open Box, pick a member of your team and choose Check Summary. Then use the arrows to go through the rest. Duelnote reads each one as it shows, then opens the builder so you can check items and spreads before saving."),
+                    .child("Open Box → Check Summary or Team Preview → Show Summary in the game and flip through your six. Duelnote reads each one's moves, ability, held item, nature and Stat Points, then opens the builder to review before saving."),
             )
             .children(d.members.iter().map(|m| {
+                let mut sub = Vec::new();
+                if let Some(a) = &m.ability {
+                    sub.push(a.clone());
+                }
+                if let Some(it) = &m.item {
+                    sub.push(it.clone());
+                }
+                let sub_line = (!sub.is_empty()).then(|| sub.join(" · "));
                 div()
                     .flex()
                     .items_center()
-                    .gap(space::S5)
+                    .gap(space::S4)
                     .px(space::S4)
                     .py(space::S3)
                     .child(MemberChip::new(Some(m.species.clone())))
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .child(
                                 div()
                                     .type_style(text::SECONDARY, text::STRONG, color::TEXT)
+                                    .truncate()
                                     .child(m.species.clone()),
                             )
-                            .when_some(m.ability.clone(), |el, a| {
+                            .when_some(sub_line, |el, s| {
                                 el.child(
                                     div()
                                         .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                                        .child(a),
+                                        .truncate()
+                                        .child(s),
                                 )
                             }),
                     )
+                    .child(tick(m.item.is_some(), "Item"))
                     .child(tick(m.stats, "Stats"))
                     .child(tick(m.moves, "Moves"))
             }))

@@ -264,8 +264,13 @@ struct Calc {
     book: SetBook,
     /// Usage statistics for singles and doubles, when the packs carry them.
     usage: [Option<UsageBook>; 2],
+    /// Champions dex shard for validating scanned moves, abilities and items.
+    dex: Option<duelnote_data::dex::Dex>,
+    learnsets: Option<duelnote_infer::learnsets::Learnsets>,
     /// The species a team scan can name.
     scan_names: Vec<String>,
+    /// Known Champions held items for team-list / summary scanning.
+    item_names: Vec<String>,
 }
 
 /// The pack source: the official one, or a local one for development
@@ -313,9 +318,28 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
         .first(Kind::Learnsets)
         .and_then(|s| packs.read(s))
         .and_then(|t| duelnote_infer::learnsets::Learnsets::from_json(&t).ok());
-    let scan_names = scan_names_for(&book, learnsets.as_ref());
+    let dex = packs
+        .first(Kind::Dex)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| duelnote_data::dex::Dex::from_json(&t).ok());
+    let mut scan_names = scan_names_for(&book, learnsets.as_ref());
+    if let Some(d) = &dex {
+        let mut seen: std::collections::HashSet<String> = scan_names
+            .iter()
+            .map(|n| duelnote_battle::names::normalize(n))
+            .collect();
+        for sp in d.species.values().filter(|s| !s.battle_only) {
+            if seen.insert(duelnote_battle::names::normalize(&sp.name)) {
+                scan_names.push(sp.name.clone());
+            }
+        }
+    }
+    let item_names: Vec<String> = dex
+        .as_ref()
+        .map(|d| d.items.values().map(|it| it.name.clone()).collect())
+        .unwrap_or_default();
     if let Ok(mut known) = KNOWN_MOVES.write() {
-        *known = (learnsets, usage.iter().flatten().cloned().collect());
+        *known = (learnsets.clone(), usage.iter().flatten().cloned().collect());
     }
     duelnote_battle::names::set_move_check(Box::new(|species, mv| {
         let known = KNOWN_MOVES.read().ok()?;
@@ -333,7 +357,10 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
         calc,
         book,
         usage,
+        dex,
+        learnsets,
         scan_names,
+        item_names,
     })
 }
 
@@ -932,7 +959,7 @@ fn run(
                     .map(|m| m.name.clone())
                     .collect();
                 if let Some(c) = calc.as_ref().filter(|_| !yours.is_empty()) {
-                    scan_names(&mut pipeline, &image, c, &live_scan, &yours);
+                    scan_names(&mut pipeline, &image, c, &live_scan, &yours, false);
                 }
                 seen_more = live_scan
                     .lock()
@@ -1268,23 +1295,29 @@ impl Tally {
 }
 
 /// What a team scan made of one frame, for the log: no names but species.
-fn scan_note(
-    read: &Result<Option<(Option<String>, duelnote_battle::scan::Summary)>, String>,
-) -> String {
+fn scan_note(read: &Result<duelnote_pipeline::ScanRead, String>) -> String {
     match read {
         Err(e) => format!("problem: team scan couldn't read the frame: {e}"),
-        Ok(None) => "team scan: not a summary screen".into(),
-        Ok(Some((None, _))) => {
-            "team scan: a summary screen, but no known species name on it".into()
-        }
-        Ok(Some((Some(species), p))) => format!(
-            "team scan: {species}: {} moves, ability {}, nature {}, stats {}, stat points {}",
-            p.moves.len(),
-            p.ability.as_deref().unwrap_or("not read"),
-            p.nature.as_deref().unwrap_or("not read"),
-            p.stats.iter().filter(|v| v.is_some()).count(),
-            p.sps.iter().filter(|v| v.is_some()).count(),
-        ),
+        Ok(r) => match &r.active {
+            None if !r.team_items.is_empty() => format!(
+                "team scan: team list with {} held items",
+                r.team_items.len()
+            ),
+            None => "team scan: not a summary screen".into(),
+            Some((None, _)) => {
+                "team scan: a summary screen, but no known species name on it".into()
+            }
+            Some((Some(species), p)) => format!(
+                "team scan: {species}: {} moves, ability {}, item {}, nature {}, stats {}, stat points {}, list items {}",
+                p.moves.len(),
+                p.ability.as_deref().unwrap_or("not read"),
+                p.item.as_deref().unwrap_or("not read"),
+                p.nature.as_deref().unwrap_or("not read"),
+                p.stats.iter().filter(|v| v.is_some()).count(),
+                p.sps.iter().filter(|v| v.is_some()).count(),
+                r.team_items.len(),
+            ),
+        },
     }
 }
 
@@ -1300,16 +1333,39 @@ fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan:
         );
         return;
     };
-    scan_names(pipeline, image, c, scan, &c.scan_names);
+    scan_names(pipeline, image, c, scan, &c.scan_names, true);
 }
 
-/// Reads a summary into `scan`, for a member named in `names`.
-fn scan_names(pipeline: &mut Pipeline, image: &Image, c: &Calc, scan: &Scan, names: &[String]) {
-    let read = pipeline.scan_frame(image, names);
+/// Reads a summary and any visible team-list held items into `scan`, for
+/// members named in `names`.
+fn scan_names(
+    pipeline: &mut Pipeline,
+    image: &Image,
+    c: &Calc,
+    scan: &Scan,
+    names: &[String],
+    create_items: bool,
+) {
+    let read = pipeline.scan_frame_with_items(image, names, &c.item_names);
     crate::diag::changed("scan", &scan_note(&read));
-    let Ok(Some((Some(species), page))) = read else {
+    let Ok(read) = read else {
         return;
     };
+    if !read.team_items.is_empty()
+        && let Ok(mut s) = scan.lock()
+    {
+        for (sp, item) in &read.team_items {
+            s.set_item(sp, item.clone(), create_items);
+        }
+    }
+    let Some((Some(species), raw_page)) = read.active else {
+        return;
+    };
+    let page =
+        crate::scan::sanitize_summary(&species, raw_page, c.dex.as_ref(), c.learnsets.as_ref());
+    if !page.has_stats() && !page.has_moves() && page.ability.is_none() && page.item.is_none() {
+        return;
+    }
     let shown = page
         .has_stats()
         .then_some((page.nature.clone(), page.stats));

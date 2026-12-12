@@ -67,16 +67,31 @@ impl Summary {
     }
 }
 
-/// "7 /8", "15/16": a move's PP, as the in-battle screen writes it.
+/// "7 /8", "15/16", or italic slash-as-`1` misreads like "818" / "16116":
+/// a move's PP, as the in-battle and Moves & More screens write it.
 fn is_pp(text: &str) -> bool {
     let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let Some((a, b)) = t.split_once('/') else {
-        return false;
-    };
-    !a.is_empty()
-        && !b.is_empty()
-        && a.chars().all(|c| c.is_ascii_digit())
-        && b.chars().all(|c| c.is_ascii_digit())
+    if let Some((a, b)) = t.split_once('/') {
+        return !a.is_empty()
+            && !b.is_empty()
+            && a.chars().all(|c| c.is_ascii_digit())
+            && b.chars().all(|c| c.is_ascii_digit());
+    }
+    // Italic PP like "8/8" or "16/16" is sometimes OCR'd with "/" as "1", "l" or "I".
+    if t.len() >= 3 && t.len() <= 5 && t.len() % 2 == 1 {
+        let mid = t.len() / 2;
+        let bytes = t.as_bytes();
+        if matches!(bytes[mid], b'1' | b'l' | b'I' | b'|') {
+            let (a, b) = (&t[..mid], &t[mid + 1..]);
+            if a == b
+                && a.chars().all(|c| c.is_ascii_digit())
+                && a.parse::<u16>().is_ok_and(|n| (1..=64).contains(&n))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// "/12": the maximum PP, which the move menu writes under the current PP.
@@ -98,9 +113,38 @@ fn label<'a>(lines: &'a [Line], names: &[&str]) -> Option<&'a Line> {
         .find(|l| names.iter().any(|n| normalize(&l.text) == normalize(n)))
 }
 
+/// UI headings and button text that can sit near the moves column during
+/// screen transitions and must never be taken for move names.
+const UI_LABELS: &[&str] = &[
+    "Moves",
+    "Moves & More",
+    "Ability",
+    "Held Item",
+    "Held Items",
+    "Stats",
+    "Stat Alignment",
+    "Show Summary",
+    "Hide Summary",
+    "Battle Info",
+    "Back",
+    "Done",
+    "Additional Settings",
+    "Permanently Recruited",
+    "Effective",
+    "Not very effective",
+    "Super effective",
+    "No effect",
+    "None",
+];
+
+fn is_ui_label(text: &str) -> bool {
+    let n = normalize(text);
+    n.is_empty() || UI_LABELS.iter().any(|u| normalize(u) == n)
+}
+
 /// The value for a label: beside it on the right, or else just under it.
-fn value_of(lines: &[Line], name: &str) -> Option<String> {
-    let at = label(lines, &[name])?;
+fn value_of_any(lines: &[Line], names: &[&str]) -> Option<String> {
+    let at = label(lines, names)?;
     let beside = lines
         .iter()
         .filter(|l| l.x > at.x && l.beside(at))
@@ -115,6 +159,17 @@ fn value_of(lines: &[Line], name: &str) -> Option<String> {
     beside.or_else(under).map(|l| l.text.trim().to_string())
 }
 
+fn value_of(lines: &[Line], name: &str) -> Option<String> {
+    value_of_any(lines, &[name])
+}
+
+fn clean_item(raw: Option<String>) -> Option<String> {
+    raw.filter(|s| {
+        let n = normalize(s);
+        !n.is_empty() && n != "none" && n != "noitem"
+    })
+}
+
 fn first_number(text: &str) -> Option<u16> {
     let digits: String = text
         .chars()
@@ -127,8 +182,8 @@ fn first_number(text: &str) -> Option<u16> {
 /// What a summary screen shows, if it is one.
 pub fn read_summary(lines: &[Line]) -> Option<Summary> {
     let mut out = Summary {
-        ability: value_of(lines, "Ability"),
-        item: value_of(lines, "Held Item"),
+        ability: value_of(lines, "Ability").filter(|s| !is_ui_label(s)),
+        item: clean_item(value_of_any(lines, &["Held Item", "Held Items"])),
         ..Summary::default()
     };
     // Stats: the shown value, then the stat points, to the label's right.
@@ -155,21 +210,30 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
                 .map(|n| n.to_string())
         })
         .or_else(|| {
+            // Exact match only, so moves like "Calm Mind" or "Brave Bird" never
+            // falsely match a nature name.
             lines.iter().find_map(|l| {
+                let norm = normalize(&l.text);
+                let trimmed = norm.strip_suffix("nature").unwrap_or(&norm);
                 NATURES
                     .iter()
-                    .find(|n| normalize(&l.text).contains(&normalize(n)))
+                    .find(|n| trimmed == normalize(n))
                     .map(|n| n.to_string())
             })
         });
-    // Moves: under a "Moves" heading and above "Ability", in its column.
+    // Moves: under a "Moves" heading and above "Ability" / "Held Item(s)", in its column.
     if let Some(head) = label(lines, &["Moves"]) {
-        let bottom = label(lines, &["Ability"]).map_or(u32::MAX, |a| a.y);
+        let bottom = label(
+            lines,
+            &["Ability", "Held Item", "Held Items", "Stat Alignment"],
+        )
+        .filter(|a| a.y > head.y)
+        .map_or(u32::MAX, |a| a.y);
         let mut moves: Vec<&Line> = lines
             .iter()
             .filter(|l| l.y > head.y + head.height / 2 && l.y < bottom)
             .filter(|l| l.x + 200 > head.x && l.x < head.x + head.width + 200)
-            .filter(|l| !is_number(&l.text) && !is_pp(&l.text))
+            .filter(|l| !is_number(&l.text) && !is_pp(&l.text) && !is_ui_label(&l.text))
             .collect();
         moves.sort_by_key(|l| l.y);
         out.moves = moves.iter().map(|l| l.text.trim().to_string()).collect();
@@ -182,14 +246,22 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
             .filter_map(|p| {
                 lines
                     .iter()
-                    .filter(|l| l.x < p.x && l.beside(p) && !is_pp(&l.text))
+                    .filter(|l| {
+                        l.x < p.x
+                            && l.beside(p)
+                            && !is_pp(&l.text)
+                            && !is_number(&l.text)
+                            && !is_ui_label(&l.text)
+                    })
                     .max_by_key(|l| l.x)
             })
             .collect();
         for p in lines.iter().filter(|l| is_max_pp(&l.text)) {
             let near = lines
                 .iter()
-                .filter(|l| l.x < p.x && !is_number(&l.text) && !is_max_pp(&l.text))
+                .filter(|l| {
+                    l.x < p.x && !is_number(&l.text) && !is_max_pp(&l.text) && !is_ui_label(&l.text)
+                })
                 .filter(|l| l.y + l.height / 2 <= p.y + p.height && l.y + 2 * p.height >= p.y)
                 .max_by_key(|l| (l.y, l.x));
             if let Some(name) = near
@@ -203,6 +275,62 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
     }
     out.moves.truncate(4);
     (out.has_stats() || out.has_moves()).then_some(out)
+}
+
+/// Reads `(species, held_item)` pairs from team-list rows (such as Team
+/// Preview, Show Summary's left rail, or Box team lists) where each Pokemon's
+/// held item sits directly underneath its species name.
+pub fn read_team_items(
+    lines: &[Line],
+    species: &[String],
+    items: &[String],
+) -> Vec<(String, String)> {
+    use crate::names::similarity;
+    if species.is_empty() || items.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut seen_species = std::collections::HashSet::new();
+    for sp_line in lines {
+        let Some(sp) = species_on_line(sp_line, lines, species) else {
+            continue;
+        };
+        let norm_sp = normalize(&sp);
+        if !seen_species.insert(norm_sp) {
+            continue;
+        }
+        let max_dy = (sp_line.height.max(16) * 3).max(90);
+        let candidate = lines
+            .iter()
+            .filter(|l| l.y > sp_line.y && l.y <= sp_line.y + max_dy)
+            .filter(|l| l.x + 120 >= sp_line.x && l.x <= sp_line.x + sp_line.width.max(180) + 160)
+            .min_by_key(|l| l.y - sp_line.y);
+        let Some(item_line) = candidate else {
+            continue;
+        };
+        let text = item_line.text.trim();
+        if text.is_empty() || is_ui_label(text) {
+            continue;
+        }
+        let norm_item = normalize(text);
+        let matched = items
+            .iter()
+            .find(|it| normalize(it) == norm_item)
+            .or_else(|| {
+                items
+                    .iter()
+                    .filter_map(|it| {
+                        let s = similarity(text, it);
+                        (s >= 0.86).then_some((it, s))
+                    })
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(it, _)| it)
+            });
+        if let Some(it) = matched {
+            found.push((sp, it.clone()));
+        }
+    }
+    found
 }
 
 /// The species a line names, from `species`. Forms count: a form word on
@@ -417,5 +545,89 @@ mod tests {
         assert_eq!(s.ability.as_deref(), Some("Iron Fist"));
         assert_eq!(s.item.as_deref(), Some("Life Orb"));
         assert!(read_summary(&[line(0, 0, 100, "Battle Info")]).is_none());
+    }
+
+    #[test]
+    fn ignores_held_items_label_and_move_name_nature_substrings() {
+        // Point 25: "Held Items" under "Moves" must never be read as a move.
+        let held_items_screen = [
+            line(2160, 155, 100, "Moves"),
+            line(2025, 260, 180, "Held Items"),
+            line(2161, 735, 98, "Ability"),
+            line(2146, 815, 120, "Blaze"),
+        ];
+        assert!(read_summary(&held_items_screen).is_none());
+
+        // "Calm Mind" and "Brave Bird" must not falsely set Calm / Brave nature,
+        // and italic PP "8 /8" misread as "818" still picks up "Slack Off".
+        let moves_only = [
+            line(1314, 333, 92, "Scald"),
+            line(1818, 330, 156, "16/16"),
+            line(1236, 474, 55, "O"),
+            line(1314, 470, 141, "Slack Off"),
+            line(1849, 472, 104, "818"),
+            line(1317, 606, 155, "Calm Mind"),
+            line(1814, 602, 158, "20 /20"),
+            line(1315, 741, 159, "Grass Knot"),
+            line(1814, 736, 160, "20 /20"),
+            line(1329, 870, 103, "Ability"),
+            line(1672, 872, 211, "Regenerator"),
+            line(1311, 992, 141, "Held Item"),
+            line(1677, 988, 200, "Slowbronite"),
+        ];
+        let s = read_summary(&moves_only).unwrap();
+        assert_eq!(s.moves, ["Scald", "Slack Off", "Calm Mind", "Grass Knot"]);
+        assert_eq!(s.nature, None);
+        assert_eq!(s.item.as_deref(), Some("Slowbronite"));
+    }
+
+    #[test]
+    fn reads_team_list_held_items() {
+        let species: Vec<String> = [
+            "Slowbro",
+            "Garchomp",
+            "Incineroar",
+            "Greninja",
+            "Maushold",
+            "Charizard",
+        ]
+        .map(String::from)
+        .into();
+        let items: Vec<String> = [
+            "Slowbronite",
+            "Choice Scarf",
+            "Sitrus Berry",
+            "Life Orb",
+            "Wide Lens",
+            "Charizardite Y",
+        ]
+        .map(String::from)
+        .into();
+        let lines = [
+            line(560, 185, 160, "Slowbro"),
+            line(615, 240, 200, "Slowbronite"),
+            line(560, 325, 180, "Garchomp"),
+            line(615, 380, 210, "Choice Scarf"),
+            line(560, 465, 180, "Incineroar"),
+            line(615, 520, 195, "Sitrus Berry"),
+            line(560, 605, 170, "Greninja"),
+            line(615, 660, 160, "Life Orb"),
+            line(560, 745, 180, "Maushold"),
+            line(615, 800, 175, "Wide Lens"),
+            line(560, 885, 180, "Charizard"),
+            line(615, 940, 220, "Charizardite Y"),
+        ];
+        let found = read_team_items(&lines, &species, &items);
+        assert_eq!(
+            found,
+            [
+                ("Slowbro".into(), "Slowbronite".into()),
+                ("Garchomp".into(), "Choice Scarf".into()),
+                ("Incineroar".into(), "Sitrus Berry".into()),
+                ("Greninja".into(), "Life Orb".into()),
+                ("Maushold".into(), "Wide Lens".into()),
+                ("Charizard".into(), "Charizardite Y".into()),
+            ]
+        );
     }
 }

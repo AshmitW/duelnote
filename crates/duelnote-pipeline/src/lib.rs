@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use duelnote_battle::scan::{Line, Summary, read_summary};
+use duelnote_battle::scan::{Line, Summary, read_summary, read_team_items};
 use duelnote_battle::{
     event::{Event, Format, Side},
     fixes::WordFixes,
@@ -40,6 +40,14 @@ const CALIBRATE_AGREE: u8 = 3;
 
 /// How often preview icons are matched while a preview is up.
 const ICON_EVERY: Duration = Duration::from_millis(500);
+
+/// Everything read off a frame during team scan: the active summary panel (if
+/// one is open) plus any `(species, held_item)` pairs visible in a team list.
+#[derive(Debug, Clone, Default)]
+pub struct ScanRead {
+    pub active: Option<(Option<String>, Summary)>,
+    pub team_items: Vec<(String, String)>,
+}
 
 pub struct Config {
     /// Holds the reading models (`pp-ocrv6-small-rec`, `pp-ocrv6-small-det`,
@@ -691,43 +699,56 @@ impl Pipeline {
             .collect())
     }
 
-    /// Reads a team member's summary screen, and the member
-    /// it's for. `species` are the names to look for; when several show (the
-    /// member list), the one on the brightest, greenest box is the one chosen.
+    /// Reads a team member's summary screen and any visible team-list held items.
+    /// `species` are the names to look for; when several show (the member list),
+    /// the one on the brightest, greenest box is the one chosen.
+    pub fn scan_frame_with_items(
+        &mut self,
+        image: &Image,
+        species: &[String],
+        items: &[String],
+    ) -> Result<ScanRead, String> {
+        let lines = self.scan_lines(image)?;
+        let team_items = read_team_items(&lines, species, items);
+        let active = if let Some(page) = read_summary(&lines) {
+            let named: Vec<(&Line, String)> = lines
+                .iter()
+                .filter_map(|l| {
+                    duelnote_battle::scan::species_on_line(l, &lines, species).map(|s| (l, s))
+                })
+                .collect();
+            // Behind a chosen member's name the box is lit: green well above blue.
+            let lit = |l: &Line| {
+                let (mut sum, mut n) = (0i64, 0i64);
+                for y in (l.y..l.y + l.height).step_by(4) {
+                    for x in (l.x..l.x + l.width).step_by(4) {
+                        if x < image.width && y < image.height {
+                            let [r, g, b] = image.pixel(x, y);
+                            sum += i64::from(g) + i64::from(r) / 2 - i64::from(b);
+                            n += 1;
+                        }
+                    }
+                }
+                sum / n.max(1)
+            };
+            let member = named
+                .iter()
+                .max_by_key(|(l, _)| lit(l))
+                .map(|(_, s)| s.clone());
+            Some((member, page))
+        } else {
+            None
+        };
+        Ok(ScanRead { active, team_items })
+    }
+
+    /// Reads a team member's summary screen, and the member it's for.
     pub fn scan_frame(
         &mut self,
         image: &Image,
         species: &[String],
     ) -> Result<Option<(Option<String>, Summary)>, String> {
-        let lines = self.scan_lines(image)?;
-        let Some(page) = read_summary(&lines) else {
-            return Ok(None);
-        };
-        let named: Vec<(&Line, String)> = lines
-            .iter()
-            .filter_map(|l| {
-                duelnote_battle::scan::species_on_line(l, &lines, species).map(|s| (l, s))
-            })
-            .collect();
-        // Behind a chosen member's name the box is lit: green well above blue.
-        let lit = |l: &Line| {
-            let (mut sum, mut n) = (0i64, 0i64);
-            for y in (l.y..l.y + l.height).step_by(4) {
-                for x in (l.x..l.x + l.width).step_by(4) {
-                    if x < image.width && y < image.height {
-                        let [r, g, b] = image.pixel(x, y);
-                        sum += i64::from(g) + i64::from(r) / 2 - i64::from(b);
-                        n += 1;
-                    }
-                }
-            }
-            sum / n.max(1)
-        };
-        let member = named
-            .iter()
-            .max_by_key(|(l, _)| lit(l))
-            .map(|(_, s)| s.clone());
-        Ok(Some((member, page)))
+        Ok(self.scan_frame_with_items(image, species, &[])?.active)
     }
 
     /// The user named a preview slot. Returns the slot's picture as a PNG, to

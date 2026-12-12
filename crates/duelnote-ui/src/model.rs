@@ -893,6 +893,8 @@ pub struct ScanMember {
     pub moves: bool,
     /// The ability as read, shown under the name so it can be checked.
     pub ability: Option<String>,
+    /// The held item as read, when seen on Moves & More or the team list.
+    pub item: Option<String>,
 }
 
 /// Scan from game, as it stands.
@@ -1201,6 +1203,126 @@ impl BuilderCatalog {
         let (_, mega_name) = item.mega_for.iter().find(|(b, _)| dex_id(b) == target)?;
         self.species(mega_name)
     }
+
+    /// Resolves a species or battle-only form name to its canonical base
+    /// species entry in the Champions catalog.
+    pub fn base_species(&self, name: &str) -> Option<&DexSpeciesInfo> {
+        let sp = self.species(name)?;
+        if sp.battle_only {
+            self.species.iter().find(|b| {
+                !b.battle_only
+                    && b.battle_forms
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&sp.name))
+            })
+        } else {
+            Some(sp)
+        }
+    }
+}
+
+/// Validates and canonicalizes a single team member against the Champions dex
+/// catalog and its species learnset. When the catalog is not yet loaded
+/// (e.g. before first-run data packs download), dex checks are skipped and only
+/// SP limits are enforced.
+pub fn validate_builder_member(
+    mut m: BuilderMember,
+    catalog: &BuilderCatalog,
+    learnset: &[String],
+) -> Result<BuilderMember, String> {
+    let sp_total: u16 = m.sps.iter().sum();
+    if m.sps.iter().any(|&v| v > 32) || sp_total > 66 {
+        return Err(format!(
+            "{}: at most 32 SP in a stat and 66 in all, this has {sp_total}",
+            m.species
+        ));
+    }
+
+    if catalog.species.is_empty() {
+        return Ok(m);
+    }
+
+    let sp = catalog
+        .species(&m.species)
+        .ok_or_else(|| format!("Unrecognised or non-Champions species: {}", m.species))?;
+    let base_sp = if sp.battle_only {
+        let base = catalog
+            .base_species(&sp.name)
+            .ok_or_else(|| format!("Unrecognised base species for {}", sp.name))?;
+        if m.item.is_none()
+            && let Some(stone) = &sp.required_item
+        {
+            m.item = Some(stone.clone());
+        }
+        base
+    } else {
+        sp
+    };
+    m.species = base_sp.name.clone();
+
+    if let Some(ref it) = m.item {
+        let info = catalog
+            .item(it)
+            .ok_or_else(|| format!("Unrecognised Champions item: {it}"))?;
+        m.item = Some(info.name.clone());
+    }
+
+    if let Some(ref nat) = m.nature {
+        let canonical = NATURES
+            .iter()
+            .find(|(n, _, _)| n.eq_ignore_ascii_case(nat))
+            .map(|(n, _, _)| *n)
+            .ok_or_else(|| format!("Unrecognised nature: {nat}"))?;
+        m.nature = Some(canonical.to_string());
+    }
+
+    if let Some(ref ab) = m.ability {
+        let base_match = base_sp
+            .abilities
+            .iter()
+            .find(|(a, _)| a.eq_ignore_ascii_case(ab))
+            .map(|(a, _)| a.clone());
+        if let Some(canonical) = base_match {
+            m.ability = Some(canonical);
+        } else {
+            let form_match = base_sp
+                .battle_forms
+                .iter()
+                .filter_map(|f| catalog.species(f))
+                .flat_map(|f| f.abilities.iter())
+                .any(|(a, _)| a.eq_ignore_ascii_case(ab));
+            if form_match {
+                // Imported a battle/Mega form paste whose ability belongs to the form;
+                // keep the base species' first legal ability on the team sheet.
+                m.ability = base_sp.abilities.first().map(|(a, _)| a.clone());
+            } else {
+                return Err(format!("Unrecognised ability for {}: {ab}", base_sp.name));
+            }
+        }
+    }
+
+    let mut canonical_moves = Vec::with_capacity(m.moves.len());
+    for mv in &m.moves {
+        let info = catalog
+            .move_info(mv)
+            .ok_or_else(|| format!("Unrecognised Champions move: {mv}"))?;
+        if !learnset.is_empty() && !learnset.iter().any(|id| id == &info.id) {
+            return Err(format!(
+                "{} cannot learn {} in Champions.",
+                base_sp.name, info.name
+            ));
+        }
+        if canonical_moves
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(&info.name))
+        {
+            return Err(format!("Duplicate move: {}", info.name));
+        }
+        canonical_moves.push(info.name.clone());
+    }
+    m.moves = canonical_moves;
+
+    Ok(m)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

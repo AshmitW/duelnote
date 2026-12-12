@@ -159,7 +159,9 @@ impl TeamBuilderView {
                 let text = state.read(cx).value().to_string();
                 this.paste_check =
                     (!text.trim().is_empty()).then(|| this.backend.check_paste(&text));
-                if let Ok(parsed) = this.backend.parse_builder_team(&text) {
+                if this.paste_check.as_ref().is_some_and(Result::is_ok)
+                    && let Ok(parsed) = this.backend.parse_builder_team(&text)
+                {
                     this.members = parsed;
                     if this.slot >= this.members.len() {
                         this.slot = this.members.len().saturating_sub(1);
@@ -272,24 +274,8 @@ impl TeamBuilderView {
             .map(|m| {
                 let canonical_sp = self
                     .catalog
-                    .species(&m.species)
-                    .map(|s| {
-                        if s.battle_only {
-                            self.catalog
-                                .species
-                                .iter()
-                                .find(|b| {
-                                    !b.battle_only
-                                        && b.battle_forms
-                                            .iter()
-                                            .any(|f| f.eq_ignore_ascii_case(&s.name))
-                                })
-                                .map(|b| b.name.as_str())
-                                .unwrap_or(s.name.as_str())
-                        } else {
-                            s.name.as_str()
-                        }
-                    })
+                    .base_species(&m.species)
+                    .map(|b| b.name.as_str())
                     .unwrap_or(m.species.as_str());
                 self.backend
                     .species_extras(canonical_sp, self.doubles)
@@ -488,6 +474,7 @@ impl TeamBuilderView {
             BuilderMode::Visual => {
                 let text = self.paste.read(cx).value().to_string();
                 if !text.trim().is_empty()
+                    && self.backend.check_paste(&text).is_ok()
                     && let Ok(parsed) = self.backend.parse_builder_team(&text)
                 {
                     self.members = parsed;
@@ -4768,99 +4755,12 @@ fn validate_single_member(
             "Paste a single Pokemon set here (use Showdown paste mode for a full team).".into(),
         );
     }
-    let mut m = members.remove(0);
-
-    if !catalog.species.is_empty() {
-        let sp = catalog
-            .species(&m.species)
-            .ok_or_else(|| format!("Unrecognised or non-Champions species: {}", m.species))?;
-        let base_sp = if sp.battle_only {
-            let base = catalog
-                .species
-                .iter()
-                .find(|b| {
-                    !b.battle_only
-                        && b.battle_forms
-                            .iter()
-                            .any(|f| f.eq_ignore_ascii_case(&sp.name))
-                })
-                .ok_or_else(|| format!("Unrecognised base species for {}", sp.name))?;
-            if m.item.is_none()
-                && let Some(stone) = &sp.required_item
-            {
-                m.item = Some(stone.clone());
-            }
-            base
-        } else {
-            sp
-        };
-        m.species = base_sp.name.clone();
-
-        if let Some(ref it) = m.item {
-            let info = catalog
-                .item(it)
-                .ok_or_else(|| format!("Unrecognised Champions item: {it}"))?;
-            m.item = Some(info.name.clone());
-        }
-
-        if let Some(ref nat) = m.nature {
-            let canonical = NATURES
-                .iter()
-                .find(|(n, _, _)| n.eq_ignore_ascii_case(nat))
-                .map(|(n, _, _)| *n)
-                .ok_or_else(|| format!("Unrecognised nature: {nat}"))?;
-            m.nature = Some(canonical.to_string());
-        }
-
-        if let Some(ref ab) = m.ability {
-            let base_match = base_sp
-                .abilities
-                .iter()
-                .find(|(a, _)| a.eq_ignore_ascii_case(ab))
-                .map(|(a, _)| a.clone());
-            if let Some(canonical) = base_match {
-                m.ability = Some(canonical);
-            } else {
-                let form_match = base_sp
-                    .battle_forms
-                    .iter()
-                    .filter_map(|f| catalog.species(f))
-                    .flat_map(|f| f.abilities.iter())
-                    .any(|(a, _)| a.eq_ignore_ascii_case(ab));
-                if form_match {
-                    // Imported a battle/Mega form paste whose ability belongs to the form;
-                    // keep the base species' first legal ability on the team sheet.
-                    m.ability = base_sp.abilities.first().map(|(a, _)| a.clone());
-                } else {
-                    return Err(format!("Unrecognised ability for {}: {ab}", base_sp.name));
-                }
-            }
-        } else {
-            m.ability = base_sp.abilities.first().map(|(a, _)| a.clone());
-        }
-
-        let mut canonical_moves = Vec::with_capacity(m.moves.len());
-        for mv in &m.moves {
-            let info = catalog
-                .move_info(mv)
-                .ok_or_else(|| format!("Unrecognised Champions move: {mv}"))?;
-            if !learnset.is_empty() && !learnset.iter().any(|id| id == &info.id) {
-                return Err(format!(
-                    "{} cannot learn {} in Champions.",
-                    base_sp.name, info.name
-                ));
-            }
-            if canonical_moves
-                .iter()
-                .any(|existing: &String| existing.eq_ignore_ascii_case(&info.name))
-            {
-                return Err(format!("Duplicate move: {}", info.name));
-            }
-            canonical_moves.push(info.name.clone());
-        }
-        m.moves = canonical_moves;
+    let mut m = crate::model::validate_builder_member(members.remove(0), catalog, learnset)?;
+    if m.ability.is_none()
+        && let Some(sp) = catalog.species(&m.species)
+    {
+        m.ability = sp.abilities.first().map(|(a, _)| a.clone());
     }
-
     Ok(m)
 }
 

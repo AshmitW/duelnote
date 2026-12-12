@@ -276,6 +276,10 @@ impl StoreBackend {
         rc
     }
 
+    fn validate_team_paste(&self, paste: &str) -> Result<Vec<TeamMember>, String> {
+        validate_team_with_cache(paste, &self.builder_cache())
+    }
+
     fn check_data(&self) {
         crate::diag::line("data: checking for new packs");
         let paths = Paths::find(self.path.clone());
@@ -682,7 +686,7 @@ impl Backend for StoreBackend {
                     doubles,
                     paste,
                 } => {
-                    let team = parse_team(&paste).map_err(|e| e.to_string())?;
+                    let team = self.validate_team_paste(&paste)?;
                     let name = if name.trim().is_empty() {
                         default_name(&team)
                     } else {
@@ -698,7 +702,7 @@ impl Backend for StoreBackend {
                     doubles,
                     paste,
                 } => {
-                    let team = parse_team(&paste).map_err(|e| e.to_string())?;
+                    let team = self.validate_team_paste(&paste)?;
                     let name = if name.trim().is_empty() {
                         default_name(&team)
                     } else {
@@ -742,9 +746,7 @@ impl Backend for StoreBackend {
     }
 
     fn check_paste(&self, paste: &str) -> PasteCheck {
-        parse_team(paste)
-            .map(|team| members(&team))
-            .map_err(|e| e.to_string())
+        self.validate_team_paste(paste).map(|team| members(&team))
     }
 
     fn settings(&self) -> SettingsData {
@@ -1317,6 +1319,61 @@ impl Backend for StoreBackend {
     }
 }
 
+fn team_member_to_builder(m: TeamMember) -> BuilderMember {
+    BuilderMember {
+        species: m.species,
+        nickname: m.nickname,
+        gender: m.gender.map(|g| g == Gender::Male),
+        item: m.item,
+        ability: m.ability,
+        nature: m.nature,
+        sps: m.sps,
+        moves: m.moves,
+    }
+}
+
+fn builder_to_team_member(m: BuilderMember) -> TeamMember {
+    TeamMember {
+        species: m.species,
+        nickname: m.nickname.filter(|s| !s.trim().is_empty()),
+        gender: m
+            .gender
+            .map(|male| if male { Gender::Male } else { Gender::Female }),
+        item: m.item.filter(|s| !s.trim().is_empty()),
+        ability: m.ability.filter(|s| !s.trim().is_empty()),
+        nature: m.nature.filter(|s| !s.trim().is_empty()),
+        sps: m.sps,
+        moves: m
+            .moves
+            .into_iter()
+            .filter(|mv| !mv.trim().is_empty())
+            .collect(),
+    }
+}
+
+fn validate_team_with_cache(paste: &str, cache: &BuilderCache) -> Result<Vec<TeamMember>, String> {
+    let parsed = parse_team(paste).map_err(|e| e.to_string())?;
+    if cache.catalog.species.is_empty() {
+        return Ok(parsed);
+    }
+    let mut validated = Vec::with_capacity(parsed.len());
+    for raw in parsed {
+        let canonical_sp = cache
+            .catalog
+            .base_species(&raw.species)
+            .map(|b| b.name.as_str())
+            .unwrap_or(raw.species.as_str());
+        let learnset = cache.learnsets.moves_of(canonical_sp);
+        let checked = duelnote_ui::model::validate_builder_member(
+            team_member_to_builder(raw),
+            &cache.catalog,
+            &learnset,
+        )?;
+        validated.push(builder_to_team_member(checked));
+    }
+    Ok(validated)
+}
+
 fn parse_usage_spread(raw: &str, share: f64) -> Option<PopularSpreadInfo> {
     let (nature, nums) = raw.split_once(':')?;
     let parts: Vec<u16> = nums.split('/').filter_map(|p| p.parse().ok()).collect();
@@ -1588,5 +1645,101 @@ mod tests {
         assert_eq!(backend.history()[0].to_check, 2);
         // A changed move is not a misread name: nothing is learned from it.
         assert!(backend.store.borrow().word_fixes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn full_team_paste_validates_against_champions_catalog() {
+        let mut catalog = BuilderCatalog {
+            species: vec![
+                DexSpeciesInfo {
+                    id: "garchomp".into(),
+                    name: "Garchomp".into(),
+                    num: 445,
+                    types: vec!["Dragon".into(), "Ground".into()],
+                    base_stats: [108, 130, 95, 80, 85, 102],
+                    abilities: vec![("Sand Veil".into(), false), ("Rough Skin".into(), true)],
+                    battle_forms: vec!["Garchomp-Mega-Z".into()],
+                    required_item: None,
+                    battle_only: false,
+                    mega_count: 1,
+                },
+                DexSpeciesInfo {
+                    id: "garchompmegaz".into(),
+                    name: "Garchomp-Mega-Z".into(),
+                    num: 445,
+                    types: vec!["Dragon".into()],
+                    base_stats: [108, 130, 85, 141, 85, 151],
+                    abilities: vec![("Levitate".into(), false)],
+                    battle_forms: Vec::new(),
+                    required_item: Some("Garchompite Z".into()),
+                    battle_only: true,
+                    mega_count: 0,
+                },
+            ],
+            moves: vec![
+                DexMoveInfo {
+                    id: "earthquake".into(),
+                    name: "Earthquake".into(),
+                    move_type: "Ground".into(),
+                    category: "Physical".into(),
+                    base_power: 100,
+                    accuracy: Some(100),
+                    pp: Some(10),
+                    short_desc: String::new(),
+                },
+                DexMoveInfo {
+                    id: "spore".into(),
+                    name: "Spore".into(),
+                    move_type: "Grass".into(),
+                    category: "Status".into(),
+                    base_power: 0,
+                    accuracy: Some(100),
+                    pp: Some(15),
+                    short_desc: String::new(),
+                },
+            ],
+            items: vec![DexItemInfo {
+                id: "garchompitez".into(),
+                name: "Garchompite Z".into(),
+                short_desc: String::new(),
+                mega_for: vec![("Garchomp".into(), "Garchomp-Mega-Z".into())],
+            }],
+            ..BuilderCatalog::default()
+        };
+        for (i, s) in catalog.species.iter().enumerate() {
+            catalog.species_by_id.insert(s.id.clone(), i);
+        }
+        for (i, m) in catalog.moves.iter().enumerate() {
+            catalog.moves_by_id.insert(m.id.clone(), i);
+        }
+        for (i, it) in catalog.items.iter().enumerate() {
+            catalog.items_by_id.insert(it.id.clone(), i);
+        }
+        let learnsets = Learnsets::from_json(r#"{"garchomp": ["earthquake"]}"#).unwrap();
+        let cache = BuilderCache {
+            catalog: Rc::new(catalog),
+            learnsets,
+            ..BuilderCache::default()
+        };
+
+        let valid = "garchomp @ garchompite z\nAbility: rough skin\nSPs: 2 HP / 32 Atk / 32 Spe\njolly Nature\n- earthquake\n";
+        let team = validate_team_with_cache(valid, &cache).unwrap();
+        assert_eq!(team[0].species, "Garchomp");
+        assert_eq!(team[0].item.as_deref(), Some("Garchompite Z"));
+        assert_eq!(team[0].ability.as_deref(), Some("Rough Skin"));
+        assert_eq!(team[0].nature.as_deref(), Some("Jolly"));
+        assert_eq!(team[0].moves, ["Earthquake"]);
+
+        // Rejects non-Champions item
+        let bad_item = "Garchomp @ Loaded Dice\n- Earthquake\n";
+        assert!(validate_team_with_cache(bad_item, &cache).is_err());
+
+        // Rejects illegal learnset move
+        let bad_move = "Garchomp @ Garchompite Z\n- Spore\n";
+        assert!(validate_team_with_cache(bad_move, &cache).is_err());
+
+        // Rejects unknown species
+        let bad_species = "Zacian\n- Earthquake\n";
+        assert!(validate_team_with_cache(bad_species, &cache).is_err());
     }
 }
