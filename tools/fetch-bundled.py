@@ -12,13 +12,21 @@ Writes <out>/scrcpy-server/scrcpy-server: scrcpy's server (Apache-2.0), which
 Duelnote pushes to the phone to read its screen. The app starts it with this
 exact version (BUNDLED_SCRCPY in duelnote-capture), so the two must agree.
 
+Writes <out>/scrcpy/: scrcpy's own program for this system (Apache-2.0), the
+screen viewer Duelnote opens for a phone. Its adb and server copies are left
+out: Duelnote passes its own adb and the server above.
+
 Every file must match its SHA-256.
 """
 
 import hashlib
+import io
 import os
+import platform
 import sys
+import tarfile
 import urllib.request
+import zipfile
 
 AGENT = "duelnote-build"
 MODELS = {
@@ -53,6 +61,63 @@ KEYS_SHA256 = {
 }
 SCRCPY_VERSION = "5.0.1"
 SCRCPY_SHA256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
+# The viewer program per system, from the release's SHA256SUMS.txt.
+SCRCPY_CLIENTS = {
+    ("linux", "x86_64"): ("scrcpy-linux-x86_64", "tar.gz", "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e"),
+    ("windows", "x86_64"): ("scrcpy-win64", "zip", "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5"),
+    ("windows", "arm64"): ("scrcpy-winarm64", "zip", "16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b"),
+    ("macos", "arm64"): ("scrcpy-macos-aarch64", "tar.gz", "33611e51977a8289e2e124b220f727895181ef2eb9060e0987a4dc2db9cf0d6b"),
+    ("macos", "x86_64"): ("scrcpy-macos-x86_64", "tar.gz", "31a5467a9e907f162b093267cbbab1276b15c6e709c2ea8159566a8d165beb50"),
+}
+# Files of the release archive Duelnote doesn't ship.
+SCRCPY_SKIP = ("adb", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "scrcpy-server", "scrcpy.1", "open_a_terminal_here.bat", "scrcpy-console.bat", "scrcpy-noconsole.vbs")
+
+
+def this_system():
+    system = {"linux": "linux", "win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    machine = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
+    return system, machine
+
+
+def fetch_viewer(out):
+    """Unpacks the scrcpy program for this system into <out>/scrcpy/."""
+    key = this_system()
+    if key not in SCRCPY_CLIENTS:
+        print(f"no scrcpy viewer for {key}; the package will have no screen viewer", file=sys.stderr)
+        return 0
+    name, kind, want = SCRCPY_CLIENTS[key]
+    folder = os.path.join(out, "scrcpy")
+    stamp = os.path.join(folder, ".sha256")
+    if os.path.exists(stamp) and open(stamp).read().strip() == want:
+        return 0
+    data = download(
+        "https://github.com/Genymobile/scrcpy/releases/download/"
+        f"v{SCRCPY_VERSION}/{name}-v{SCRCPY_VERSION}.{kind}"
+    )
+    if sha256(data) != want:
+        print(f"{name} doesn't match its checksum", file=sys.stderr)
+        return 1
+    os.makedirs(folder, exist_ok=True)
+    if kind == "zip":
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        members = [(m.filename, m.is_dir(), lambda m=m: archive.read(m), 0o644) for m in archive.infolist()]
+    else:
+        archive = tarfile.open(fileobj=io.BytesIO(data))
+        members = [(m.name, m.isdir(), lambda m=m: archive.extractfile(m).read(), m.mode) for m in archive.getmembers()]
+    for path, is_dir, read, mode in members:
+        # Archives hold one top folder; its contents go straight into scrcpy/.
+        parts = path.replace("\\", "/").split("/")[1:]
+        if is_dir or not parts or parts[-1] in SCRCPY_SKIP or ".." in parts:
+            continue
+        target = os.path.join(folder, *parts)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as f:
+            f.write(read())
+        os.chmod(target, mode | 0o644)
+    with open(stamp, "w") as f:
+        f.write(want)
+    return 0
 
 
 def sha256(data: bytes) -> str:
@@ -129,7 +194,9 @@ def main() -> int:
             return 1
         with open(server, "wb") as f:
             f.write(data)
-    print(f"models and scrcpy's server ready in {sys.argv[1]}")
+    if fetch_viewer(sys.argv[1]):
+        return 1
+    print(f"models, scrcpy's server and viewer ready in {sys.argv[1]}")
     return 0
 
 
