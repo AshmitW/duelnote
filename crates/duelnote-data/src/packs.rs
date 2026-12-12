@@ -87,9 +87,13 @@ pub struct Shard {
 pub struct Manifest {
     pub schema: u32,
     pub built_at: String,
-    /// The game regulation the usage data is for, such as "M-C".
+    /// The game regulation being played, such as "M-D".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regulation: Option<String>,
+    /// Set while the usage statistics are still from an earlier regulation
+    /// than `regulation`, such as "M-C" in a new regulation's first month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_regulation: Option<String>,
     pub shards: Vec<Shard>,
 }
 
@@ -396,6 +400,7 @@ mod tests {
                 schema: 1,
                 built_at: "now".into(),
                 regulation: None,
+                usage_regulation: None,
                 shards,
             })
             .unwrap();
@@ -496,5 +501,19 @@ mod tests {
     #[test]
     fn the_official_key_is_valid() {
         assert!(Source::official().verifying_key().is_ok());
+    }
+
+    #[test]
+    fn manifests_read_with_or_without_the_usage_regulation() {
+        let old: Manifest =
+            serde_json::from_str(r#"{"schema":1,"built_at":"x","regulation":"M-C","shards":[]}"#)
+                .unwrap();
+        assert_eq!(old.usage_regulation, None);
+        let new: Manifest = serde_json::from_str(
+            r#"{"schema":1,"built_at":"x","regulation":"M-D","usage_regulation":"M-C","shards":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(new.regulation.as_deref(), Some("M-D"));
+        assert_eq!(new.usage_regulation.as_deref(), Some("M-C"));
     }
 }

@@ -498,7 +498,14 @@ impl Backend for StoreBackend {
             (None, Ok(packs)) => {
                 let size: u64 = packs.manifest.shards.iter().map(|s| s.size).sum();
                 let built = packs.manifest.built_at.get(..10).unwrap_or("").to_string();
-                format!("Built {built}, {:.1} MB", size as f64 / 1e6)
+                let m = &packs.manifest;
+                let usage = match (&m.usage_regulation, &m.regulation) {
+                    (Some(old), Some(now)) => {
+                        format!(". Usage is from {old} until {now}'s is published")
+                    }
+                    _ => String::new(),
+                };
+                format!("Built {built}, {:.1} MB{usage}", size as f64 / 1e6)
             }
             (None, Err(_)) => "Not downloaded yet".into(),
         };
