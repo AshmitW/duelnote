@@ -50,6 +50,9 @@ use crate::{
 
 /// How long to wait before trying the phone again.
 const RETRY: Duration = Duration::from_secs(5);
+/// Failed frames in a row before the status says reading has stopped working
+/// (about a second of frames).
+const FAILURES_SHOWN: u32 = 10;
 
 /// Setting keys in the store, with their defaults.
 pub mod keys {
@@ -705,6 +708,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
         tell(true, format!("Connecting to the {what}"));
         let mut connected = false;
         let mut frames: u64 = 0;
+        // Frames in a row that couldn't be read.
+        let mut failures: u32 = 0;
         while let Some(event) = stream.recv() {
             let frame = match event {
                 SourceEvent::Frame(frame) => frame,
@@ -816,9 +821,26 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                     .is_ok_and(|s| s.members.len() != before || s.last.is_some());
             }
             let outputs = match pipeline.frame(frame.time, &image) {
-                Ok(o) => o,
+                Ok(o) => {
+                    if failures >= FAILURES_SHOWN {
+                        tell(true, format!("Reading the {what} again"));
+                    }
+                    failures = 0;
+                    o
+                }
+                // One lost frame changes nothing the user sees; the log gets
+                // the details, and the status only says so if it keeps happening.
                 Err(e) => {
-                    tell(false, format!("Reading failed: {e}"));
+                    failures += 1;
+                    if failures == 1 || failures.is_multiple_of(100) {
+                        crate::diag::warn(&format!(
+                            "a {}x{} frame couldn't be read ({failures} in a row): {e}",
+                            frame.width, frame.height
+                        ));
+                    }
+                    if failures == FAILURES_SHOWN {
+                        tell(false, format!("Can't read the {what}: {e}"));
+                    }
                     continue;
                 }
             };

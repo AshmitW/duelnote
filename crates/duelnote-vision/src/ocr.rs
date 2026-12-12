@@ -19,6 +19,8 @@ pub struct PaddleOcr {
     session: Session,
     /// Index 0 is the CTC blank; the dictionary follows, then a space.
     classes: Vec<String>,
+    /// The model folder's name, for error reports.
+    model: String,
 }
 
 impl PaddleOcr {
@@ -36,7 +38,14 @@ impl PaddleOcr {
         classes.push(" ".into());
         let model_path = dir.join("inference.onnx");
         let session = crate::runtime::load_session(&model_path)?;
-        Ok(PaddleOcr { session, classes })
+        let model = dir
+            .file_name()
+            .map_or("unknown".into(), |n| n.to_string_lossy().into_owned());
+        Ok(PaddleOcr {
+            session,
+            classes,
+            model,
+        })
     }
 
     /// The model's input: height 48, width following the crop's shape, BGR,
@@ -104,8 +113,14 @@ impl ReadingEngine for PaddleOcr {
                 confidence: 0.,
             });
         }
-        let run_err = |e: ort::Error| ReadError::Run(e.to_string());
         let (width, data) = Self::input(crop);
+        // Which model and input size, so a failure in a bug report says where.
+        let run_err = |e: ort::Error| {
+            ReadError::Run(format!(
+                "{} on a {}x{} crop (input {width}x{HEIGHT}): {e}",
+                self.model, crop.width, crop.height
+            ))
+        };
         let tensor = Tensor::from_array(([1usize, 3, HEIGHT as usize, width as usize], data))
             .map_err(run_err)?;
         let outputs = self.session.run(ort::inputs![tensor]).map_err(run_err)?;

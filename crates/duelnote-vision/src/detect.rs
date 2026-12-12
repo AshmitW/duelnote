@@ -39,9 +39,14 @@ impl TextDetector {
     /// Finds text lines. `scale` shrinks the image first (0.5 halves it),
     /// trading small text for speed; boxes come back in full-size pixels.
     pub fn detect(&mut self, image: &Image, scale: f32) -> Result<Vec<TextBox>, ReadError> {
-        let run_err = |e: ort::Error| ReadError::Run(e.to_string());
         let w = (((image.width as f32 * scale) / 32.).round().max(1.) * 32.) as u32;
         let h = (((image.height as f32 * scale) / 32.).round().max(1.) * 32.) as u32;
+        let run_err = |e: ort::Error| {
+            ReadError::Run(format!(
+                "text finding on a {}x{} image (input {w}x{h}): {e}",
+                image.width, image.height
+            ))
+        };
         let small = image.resize(w, h);
         let plane = (w * h) as usize;
         let mut data = vec![0f32; plane * 3];
