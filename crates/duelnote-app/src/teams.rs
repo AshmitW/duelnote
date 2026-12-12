@@ -47,20 +47,40 @@ fn capitalised(s: &str) -> String {
 
 pub fn members(team: &[TeamMember]) -> Vec<MemberData> {
     team.iter()
-        .map(|m| MemberData {
-            title: match &m.item {
-                Some(item) => format!("{} @ {item}", m.species),
-                None => m.species.clone(),
-            },
-            line: {
-                let moves = m.moves.join(", ");
-                match (&m.ability, moves.is_empty()) {
-                    (Some(a), false) => format!("{a}. {moves}"),
-                    (Some(a), true) => a.clone(),
-                    (None, false) => moves,
-                    (None, true) => "Nothing seen yet".into(),
+        .map(|m| {
+            let spread = {
+                let any_sp = m.sps.iter().any(|&v| v > 0);
+                let sp_text = format!(
+                    "{}/{}/{}/{}/{}/{}",
+                    m.sps[0], m.sps[1], m.sps[2], m.sps[3], m.sps[4], m.sps[5]
+                );
+                match (&m.nature, any_sp) {
+                    (Some(n), true) => Some(format!("{n} · {sp_text}")),
+                    (Some(n), false) => Some(n.clone()),
+                    (None, true) => Some(sp_text),
+                    (None, false) => None,
                 }
-            },
+            };
+            MemberData {
+                title: match &m.item {
+                    Some(item) => format!("{} @ {item}", m.species),
+                    None => m.species.clone(),
+                },
+                line: {
+                    let moves = m.moves.join(", ");
+                    match (&m.ability, moves.is_empty()) {
+                        (Some(a), false) => format!("{a}. {moves}"),
+                        (Some(a), true) => a.clone(),
+                        (None, false) => moves,
+                        (None, true) => "Nothing seen yet".into(),
+                    }
+                },
+                species: m.species.clone(),
+                item: m.item.clone(),
+                ability: m.ability.clone(),
+                spread,
+                moves: m.moves.clone(),
+            }
         })
         .collect()
 }

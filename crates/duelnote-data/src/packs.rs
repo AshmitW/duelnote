@@ -62,6 +62,8 @@ pub enum Kind {
     Corrections,
     /// Every move each species can learn.
     Learnsets,
+    /// Champions species, moves, abilities, items and type chart.
+    Dex,
     #[serde(other)]
     Other,
 }

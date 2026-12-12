@@ -227,7 +227,9 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     };
                     let view = cx.new(|cx| {
                         // DUELNOTE_DEMO=live shows the sample battle.
-                        let mut view = if demo == "live:empty" {
+                        let mut view = if demo == "live:waiting" {
+                            screens::live::LiveView::demo_waiting()
+                        } else if demo == "live:empty" {
                             screens::live::LiveView::demo_empty()
                         } else if demo == "live:doubles" {
                             screens::live::LiveView::demo_doubles()
@@ -286,16 +288,23 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     }
                     view
                 });
-                // DUELNOTE_PAGE=teams opens the Teams page; teams:recent and
-                // teams:paste open its Recent view or a new paste.
+                // DUELNOTE_PAGE=teams opens the Teams page; teams:recent,
+                // teams:new, teams:paste, teams:scan and teams:builder[:preset]
+                // open directly into those views.
                 let open_page = std::env::var("DUELNOTE_PAGE").unwrap_or_default();
                 let teams = cx.new(|cx| {
                     let mut view = screens::teams::TeamsView::new(backend.clone(), window, cx);
-                    match open_page.as_str() {
-                        "teams:recent" => view.show_recent(cx),
-                        "teams:paste" => view.paste_new(window, cx),
-                        "teams:scan" => view.start_scan(cx),
-                        _ => {}
+                    if let Some(preset) = open_page.strip_prefix("teams:builder") {
+                        let preset = preset.trim_start_matches(':');
+                        view.demo_builder(preset, window, cx);
+                    } else {
+                        match open_page.as_str() {
+                            "teams:recent" => view.show_recent(cx),
+                            "teams:new" => view.new_team(window, cx),
+                            "teams:paste" => view.paste_new(window, cx),
+                            "teams:scan" => view.start_scan(cx),
+                            _ => {}
+                        }
                     }
                     view
                 });
@@ -541,8 +550,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     let show = show.clone();
                     let teams = teams.downgrade();
                     live.update(cx, |l, _| {
-                        l.on_paste_team(move |window, cx| {
-                            teams.update(cx, |t, cx| t.paste_new(window, cx)).ok();
+                        l.on_paste_team(move |_window, cx| {
+                            teams.update(cx, |t, cx| t.refresh(cx)).ok();
                             show(components::Page::Teams, cx);
                         })
                     });

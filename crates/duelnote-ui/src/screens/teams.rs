@@ -1,35 +1,25 @@
-//! Teams: saved teams (favourites pinned to the top) and teams played
-//! lately, with the selected one, or the paste editor, on the right.
+//! Teams: saved teams (favourites pinned to the top), teams played lately,
+//! guided empty state, and the full-width Visual Team Builder.
 
 use std::rc::Rc;
 
+use gpui_component::scroll::ScrollableElement;
 use gpui_kit::{
-    component::input::{Input, InputEvent, InputState, Textarea, TextareaState},
+    component::input::{Input, InputEvent, InputState},
     prelude::FluentBuilder,
     *,
 };
 
-use gpui_component::scroll::ScrollableElement;
-
 use crate::{
+    assets::Icon,
     components::*,
-    model::{Backend, PasteCheck, ScanData, TeamAction, TeamCardData, TeamRef, TeamsData},
-    theme::{color, layout, layout::Breakpoint, radius, space, text},
+    model::{Backend, ScanData, TeamAction, TeamCardData, TeamRef, TeamsData},
+    screens::team_builder::{BuilderMode, TeamBuilderView},
+    theme::{color, glow, layout, layout::Breakpoint, radius, space, text},
 };
 
-/// Width of the detail and editor panel.
-const PANEL_W: Pixels = px(384.);
-
-struct Editor {
-    /// The team being changed; `None` for a new one.
-    id: Option<i64>,
-    name: Entity<InputState>,
-    paste: Entity<TextareaState>,
-    doubles: bool,
-    check: Option<PasteCheck>,
-    error: Option<String>,
-    _subscription: Subscription,
-}
+/// Width of the detail and scan panel beside the library grid.
+const PANEL_W: Pixels = px(400.);
 
 pub struct TeamsView {
     backend: Rc<dyn Backend>,
@@ -40,7 +30,8 @@ pub struct TeamsView {
     filter: usize,
     search: Entity<InputState>,
     selected: Option<TeamRef>,
-    editor: Option<Editor>,
+    /// Full-width visual / paste team builder when open.
+    builder: Option<Entity<TeamBuilderView>>,
     /// Scan from game, while it runs.
     scan: Option<ScanData>,
     scan_poll: Option<Task<()>>,
@@ -65,7 +56,7 @@ impl TeamsView {
             filter: 0,
             search,
             selected: None,
-            editor: None,
+            builder: None,
             scan: None,
             scan_poll: None,
             confirm_delete: None,
@@ -76,11 +67,146 @@ impl TeamsView {
 
     pub fn show_recent(&mut self, cx: &mut Context<Self>) {
         self.tab = 1;
+        self.builder = None;
         cx.notify();
     }
 
+    pub fn new_team(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_builder(None, None, BuilderMode::Visual, window, cx);
+    }
+
     pub fn paste_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_editor(None, window, cx);
+        self.open_builder(None, None, BuilderMode::Paste, window, cx);
+    }
+
+    /// Demo hook for deterministic DP-5 verification screenshots.
+    pub fn demo_builder(&mut self, preset: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let demo_paste = match preset {
+            "palafin" => concat!(
+                "Palafin (M) @ Choice Band\n",
+                "Ability: Zero to Hero\n",
+                "SPs: 2 HP / 32 Atk / 32 Spe\n",
+                "Adamant Nature\n",
+                "- Jet Punch\n",
+                "- Wave Crash\n",
+                "- Flip Turn\n",
+                "- Close Combat\n",
+                "\n",
+                "Garchomp (F) @ Garchompite Z\n",
+                "Ability: Rough Skin\n",
+                "SPs: 2 HP / 32 Atk / 32 Spe\n",
+                "Jolly Nature\n",
+                "- Earthquake\n",
+                "- Scale Shot\n",
+                "- Swords Dance\n",
+                "- Protect\n",
+                "\n",
+                "Incineroar @ Sitrus Berry\n",
+                "Ability: Intimidate\n",
+                "SPs: 32 HP / 14 Def / 20 SpD\n",
+                "Careful Nature\n",
+                "- Fake Out\n",
+                "- Flare Blitz\n",
+                "- Knock Off\n",
+                "- Parting Shot\n",
+            ),
+            _ => concat!(
+                "Garchomp (F) @ Garchompite Z\n",
+                "Ability: Rough Skin\n",
+                "SPs: 2 HP / 32 Atk / 32 Spe\n",
+                "Jolly Nature\n",
+                "- Earthquake\n",
+                "- Scale Shot\n",
+                "- Swords Dance\n",
+                "- Protect\n",
+                "\n",
+                "Palafin (M) @ Choice Band\n",
+                "Ability: Zero to Hero\n",
+                "SPs: 2 HP / 32 Atk / 32 Spe\n",
+                "Adamant Nature\n",
+                "- Jet Punch\n",
+                "- Wave Crash\n",
+                "- Flip Turn\n",
+                "- Close Combat\n",
+                "\n",
+                "Incineroar @ Sitrus Berry\n",
+                "Ability: Intimidate\n",
+                "SPs: 32 HP / 14 Def / 20 SpD\n",
+                "Careful Nature\n",
+                "- Fake Out\n",
+                "- Flare Blitz\n",
+                "- Knock Off\n",
+                "- Parting Shot\n",
+                "\n",
+                "Gardevoir @ Choice Scarf\n",
+                "Ability: Trace\n",
+                "SPs: 2 HP / 32 SpA / 32 Spe\n",
+                "Timid Nature\n",
+                "- Moonblast\n",
+                "- Psychic\n",
+                "- Shadow Ball\n",
+                "- Trick\n",
+            ),
+        };
+        let mode = if preset == "paste" {
+            BuilderMode::Paste
+        } else {
+            BuilderMode::Visual
+        };
+        let name = if preset == "palafin" {
+            "Palafin Balance".to_string()
+        } else {
+            "Mega Garchomp Balance".to_string()
+        };
+        self.open_builder_raw(None, name, true, demo_paste.to_string(), mode, window, cx);
+        if let Some(b) = &self.builder {
+            b.update(cx, |view, cx| match preset {
+                "base" => view.preview_form_for_demo(None, cx),
+                "megaz" => view.preview_form_for_demo(Some("Garchomp-Mega-Z"), cx),
+                "palafin" => view.preview_form_for_demo(Some("Palafin-Hero"), cx),
+                "compare" => {
+                    view.preview_form_for_demo(None, cx);
+                    view.open_compare_for_demo(cx);
+                }
+                "typechart" => {
+                    view.preview_form_for_demo(None, cx);
+                    view.open_typechart_for_demo(cx);
+                }
+                "pasteset" => {
+                    view.preview_form_for_demo(None, cx);
+                    view.open_paste_set_for_demo(
+                        concat!(
+                            "Dragonite @ Choice Band\n",
+                            "Ability: Multiscale\n",
+                            "SPs: 2 HP / 32 Atk / 32 Spe\n",
+                            "Adamant Nature\n",
+                            "- Extreme Speed\n",
+                            "- Outrage\n",
+                            "- Earthquake\n",
+                            "- Fire Punch",
+                        ),
+                        window,
+                        cx,
+                    );
+                }
+                "pasteset-err" => {
+                    view.preview_form_for_demo(None, cx);
+                    view.open_paste_set_for_demo(
+                        concat!(
+                            "Garchomp @ Garchompite Z\n",
+                            "Ability: Rough Skin\n",
+                            "SPs: 2 HP / 32 Atk / 32 Spe\n",
+                            "Jolly Nature\n",
+                            "- Earthquake\n",
+                            "- Spore",
+                        ),
+                        window,
+                        cx,
+                    );
+                }
+                _ => {}
+            });
+        }
     }
 
     /// Reads the teams again, after a battle or a change elsewhere.
@@ -105,20 +231,11 @@ impl TeamsView {
         }
     }
 
-    fn open_editor(
+    fn open_builder(
         &mut self,
         team: Option<&TeamCardData>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_editor_with(team, None, window, cx);
-    }
-
-    /// Opens the editor, with `paste` in place of the team's own when given.
-    fn open_editor_with(
-        &mut self,
-        team: Option<&TeamCardData>,
-        paste: Option<String>,
+        paste_override: Option<String>,
+        mode: BuilderMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -129,71 +246,75 @@ impl TeamsView {
             },
             None => (None, String::new(), String::new(), false),
         };
-        let paste = paste.unwrap_or(own_paste);
-        let name_state = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("Name (optional)");
-            s.set_value(name, window, cx);
-            s
-        });
-        let paste_state = cx.new(|cx| {
-            let mut s = TextareaState::new(window, cx)
-                .placeholder("Paste from Showdown or the team builder");
-            s.set_value(paste.clone(), window, cx);
-            s
-        });
-        let _subscription = cx.subscribe(&paste_state, |this, state, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                let text = state.read(cx).value().to_string();
-                if let Some(e) = this.editor.as_mut() {
-                    e.check = (!text.trim().is_empty()).then(|| this.backend.check_paste(&text));
-                }
-                cx.notify();
-            }
-        });
-        let check = (!paste.trim().is_empty()).then(|| self.backend.check_paste(&paste));
-        self.editor = Some(Editor {
-            id,
-            name: name_state,
-            paste: paste_state,
-            doubles,
-            check,
-            error: None,
-            _subscription,
-        });
-        cx.notify();
+        let paste = paste_override.unwrap_or(own_paste);
+        self.open_builder_raw(id, name, doubles, paste, mode, window, cx);
     }
 
-    fn save_editor(&mut self, cx: &mut Context<Self>) {
-        let Some(e) = &self.editor else { return };
-        let name = e.name.read(cx).value().to_string();
-        let paste = e.paste.read(cx).value().to_string();
-        let action = match e.id {
-            Some(id) => TeamAction::Update {
-                id,
-                name,
-                doubles: e.doubles,
-                paste,
-            },
-            None => TeamAction::Create {
-                name,
-                doubles: e.doubles,
-                paste,
-            },
-        };
-        match self.backend.team_action(action) {
-            Ok(data) => {
-                self.data = data;
-                self.editor = None;
-                self.tab = 0;
-                cx.notify();
-            }
-            Err(err) => {
-                if let Some(e) = self.editor.as_mut() {
-                    e.error = Some(err);
-                }
-                cx.notify();
-            }
-        }
+    #[allow(clippy::too_many_arguments)]
+    fn open_builder_raw(
+        &mut self,
+        id: Option<i64>,
+        name: String,
+        doubles: bool,
+        paste: String,
+        mode: BuilderMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.scan = None;
+        self.scan_poll = None;
+        let weak = cx.entity().downgrade();
+        let backend = self.backend.clone();
+        let builder = cx.new(|cx| {
+            let mut view =
+                TeamBuilderView::new(backend, id, name, doubles, paste, mode, window, cx);
+            let w_save = weak.clone();
+            view.on_save(move |id, name, doubles, paste, _window, cx| {
+                let _ = w_save.update(cx, |this, cx| {
+                    let action = match id {
+                        Some(id) => TeamAction::Update {
+                            id,
+                            name,
+                            doubles,
+                            paste,
+                        },
+                        None => TeamAction::Create {
+                            name,
+                            doubles,
+                            paste,
+                        },
+                    };
+                    match this.backend.team_action(action) {
+                        Ok(data) => {
+                            this.data = data;
+                            this.builder = None;
+                            this.tab = 0;
+                            if let Some(id) = id {
+                                this.selected = Some(TeamRef::Saved(id));
+                            } else {
+                                this.selected = this.data.saved.first().map(|t| t.team);
+                            }
+                            cx.notify();
+                        }
+                        Err(err) => {
+                            if let Some(b) = &this.builder {
+                                b.update(cx, |view, cx| view.set_error(err, cx));
+                            }
+                        }
+                    }
+                });
+            });
+            let w_cancel = weak.clone();
+            view.on_cancel(move |_window, cx| {
+                let _ = w_cancel.update(cx, |this, cx| {
+                    this.builder = None;
+                    cx.notify();
+                });
+            });
+            view
+        });
+        self.builder = Some(builder);
+        cx.notify();
     }
 
     fn shown(&self, cx: &App) -> Vec<TeamCardData> {
@@ -231,9 +352,9 @@ impl TeamsView {
             this.filter = *i;
             cx.notify();
         });
-        let paste = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
+        let new_team = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
             this.selected = None;
-            this.open_editor(None, window, cx);
+            this.open_builder(None, None, BuilderMode::Visual, window, cx);
         });
         div()
             .flex()
@@ -274,10 +395,202 @@ impl TeamsView {
                     ),
             )
             .child(
-                Button::new("paste-team", "Paste a team")
+                Button::new("new-team", "New team")
                     .primary()
                     .compact()
-                    .on_click(paste),
+                    .on_click(new_team),
+            )
+    }
+
+    fn empty_state(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let scan = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.start_scan(cx));
+        let build = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
+            this.open_builder(None, None, BuilderMode::Visual, window, cx);
+        });
+        let paste = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
+            this.open_builder(None, None, BuilderMode::Paste, window, cx);
+        });
+
+        let hero_card = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(space::S9)
+            .px(space::S10)
+            .py(space::S9)
+            .rounded(radius::SIDE_CARD)
+            .bg(color::YOU_TINT)
+            .border_1()
+            .border_color(color::YOU_EDGE)
+            .shadow(vec![glow::lifted(color::YOU_GLOW)])
+            .child(
+                div()
+                    .size(px(56.))
+                    .rounded(radius::THREAT)
+                    .bg(color::YOU_TINT)
+                    .border_1()
+                    .border_color(color::YOU_SOFT_EDGE)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_none()
+                    .child(
+                        svg()
+                            .path(Icon::Phone.path())
+                            .size(px(26.))
+                            .text_color(color::YOU),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(220.))
+                    .flex()
+                    .flex_col()
+                    .gap(space::S2)
+                    .child(
+                        div()
+                            .self_start()
+                            .px(space::S4)
+                            .py(px(2.))
+                            .rounded(radius::PILL)
+                            .bg(color::YOU)
+                            .type_style(text::PILL, text::STRONG, color::NIGHT)
+                            .child("Recommended"),
+                    )
+                    .child(
+                        div()
+                            .type_style(px(20.), text::STRONG, color::TEXT)
+                            .child("Scan from game"),
+                    )
+                    .child(
+                        div()
+                            .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                            .child("Open Box → Check Summary on your phone or console and flip through your six. Duelnote reads each one's moves, ability, nature and Stat Points automatically."),
+                    ),
+            )
+            .child(
+                Button::new("empty-scan", "Start scanning")
+                    .primary()
+                    .on_click(scan),
+            );
+
+        type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+        let sub_card = |id: &'static str,
+                        glyph: &'static str,
+                        title: &'static str,
+                        desc: &'static str,
+                        btn_label: &'static str,
+                        handler: ClickHandler| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(space::S4)
+                .p(space::S8)
+                .rounded(radius::OPTION)
+                .bg(color::VEIL)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space::S4)
+                        .child(
+                            div()
+                                .size(px(38.))
+                                .rounded(radius::EVENT)
+                                .bg(color::VEIL_2)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_none()
+                                .type_style(px(18.), text::STRONG, color::SOFT)
+                                .child(glyph),
+                        )
+                        .child(
+                            div()
+                                .type_style(px(16.), text::STRONG, color::TEXT)
+                                .child(title),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                        .child(desc),
+                )
+                .child(
+                    div().pt(space::S2).flex().child(
+                        Button::new(id, btn_label)
+                            .compact()
+                            .on_click(move |ev, w, cx| handler(ev, w, cx)),
+                    ),
+                )
+        };
+
+        let sub_grid = div()
+            .grid()
+            .grid_cols(if narrow { 1 } else { 2 })
+            .gap(space::S5)
+            .child(sub_card(
+                "empty-build",
+                "+",
+                "Build a team",
+                "Pick your six visually — search species, items, abilities and moves, and tune Stat Points with live level 50 numbers.",
+                "Build visually",
+                Box::new(build),
+            ))
+            .child(sub_card(
+                "empty-paste",
+                "¶",
+                "Paste a team",
+                "Already have a Showdown or team builder paste? Drop it in and edit it visually or as text anytime.",
+                "Paste text",
+                Box::new(paste),
+            ));
+
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(space::S8)
+            .px(space::S8)
+            .py(space::S10)
+            .child(
+                div()
+                    .max_w(px(540.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(space::S3)
+                    .child(
+                        div()
+                            .type_style(px(28.), text::STRONG, color::TEXT)
+                            .child("Add your first team"),
+                    )
+                    .child(
+                        div()
+                            .text_center()
+                            .type_style(text::BODY, text::REGULAR, color::SOFT)
+                            .child("Duelnote needs your team's moves, abilities, items and Stat Points for accurate live damage ranges and threat warnings."),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(760.))
+                    .flex()
+                    .flex_col()
+                    .gap(space::S5)
+                    .child(hero_card)
+                    .child(sub_grid),
+            )
+            .child(
+                div()
+                    .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                    .child("You can save as many teams as you like and star your favourites."),
             )
     }
 
@@ -285,7 +598,6 @@ impl TeamsView {
         let team = t.team;
         let select = cx.listener(move |this: &mut Self, _: &(), _, cx| {
             this.selected = Some(team);
-            this.editor = None;
             this.confirm_delete = None;
             cx.notify();
         });
@@ -325,7 +637,7 @@ impl TeamsView {
             .children(cards)
     }
 
-    fn list(&self, cols: usize, cx: &mut Context<Self>) -> Div {
+    fn list(&self, cols: usize, narrow: bool, cx: &mut Context<Self>) -> Div {
         let shown = self.shown(cx);
         let mut list = div().flex().flex_col().gap(space::S5);
         if let Some(b) = self.data.banner.clone() {
@@ -350,15 +662,11 @@ impl TeamsView {
             );
         }
         if shown.is_empty() {
-            let message = match (
-                self.tab,
-                self.data.saved.is_empty(),
-                self.data.recent.is_empty(),
-            ) {
-                (0, true, _) => {
-                    "No saved teams yet. Paste one, or save a team you played from Recent."
-                }
-                (1, _, true) => "No battles in the last 30 days.",
+            if self.tab == 0 && self.data.saved.is_empty() {
+                return list.child(self.empty_state(narrow, cx));
+            }
+            let message = match (self.tab, self.data.recent.is_empty()) {
+                (1, true) => "No battles in the last 30 days.",
                 _ => "No teams match these filters.",
             };
             return list.child(
@@ -418,12 +726,13 @@ impl TeamsView {
         match t.team {
             TeamRef::Saved(id) => {
                 let card = t.clone();
-                let edit = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
-                    this.open_editor(Some(&card), window, cx);
-                });
+                let edit_visual =
+                    cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                        this.open_builder(Some(&card), None, BuilderMode::Visual, window, cx);
+                    });
                 let card = t.clone();
-                let rename = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
-                    this.open_editor(Some(&card), window, cx);
+                let edit_paste = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                    this.open_builder(Some(&card), None, BuilderMode::Paste, window, cx);
                 });
                 let duplicate = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
                     this.act(TeamAction::Duplicate(id), cx);
@@ -443,14 +752,15 @@ impl TeamsView {
                 detail = detail
                     .favourite(t.favourite)
                     .action(
-                        Button::new("team-rename", "Rename")
+                        Button::new("team-edit", "Edit")
+                            .primary()
                             .compact()
-                            .on_click(rename),
+                            .on_click(edit_visual),
                     )
                     .action(
-                        Button::new("team-edit", "Edit paste")
+                        Button::new("team-edit-paste", "Edit paste")
                             .compact()
-                            .on_click(edit),
+                            .on_click(edit_paste),
                     )
                     .action(copy)
                     .action(
@@ -475,6 +785,11 @@ impl TeamsView {
                 let save = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
                     this.act(TeamAction::SaveUnsaved(battle), cx);
                 });
+                let card = t.clone();
+                let open_builder =
+                    cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                        this.open_builder(Some(&card), None, BuilderMode::Visual, window, cx);
+                    });
                 detail = detail
                     .action(
                         Button::new("team-save", "Save as a team")
@@ -482,134 +797,20 @@ impl TeamsView {
                             .compact()
                             .on_click(save),
                     )
+                    .action(
+                        Button::new("team-open-builder", "Open in builder")
+                            .compact()
+                            .on_click(open_builder),
+                    )
                     .action(copy);
             }
         }
         detail.into_any_element()
     }
 
-    fn editor_panel(&self, e: &Editor, cx: &mut Context<Self>) -> AnyElement {
-        let format = cx.listener(|this: &mut Self, i: &usize, _, cx| {
-            if let Some(e) = this.editor.as_mut() {
-                e.doubles = *i == 1;
-            }
-            cx.notify();
-        });
-        let cancel = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
-            this.editor = None;
-            cx.notify();
-        });
-        let save = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.save_editor(cx));
-        let field = |child: AnyElement| {
-            div()
-                .px(space::S5)
-                .py(space::S3)
-                .rounded(radius::EVENT)
-                .bg(color::VEIL)
-                .text_size(text::SECONDARY)
-                .child(child)
-        };
-        let read_back = match &e.check {
-            None => div(),
-            Some(Ok(members)) => div()
-                .flex()
-                .flex_col()
-                .gap(space::S2)
-                .child(
-                    div()
-                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                        .child(format!("{} read", members.len())),
-                )
-                .children(members.iter().map(|m| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .type_style(text::CAPTION, text::STRONG, color::TEXT)
-                                .child(m.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .type_style(text::PILL, text::REGULAR, color::SOFT)
-                                .truncate()
-                                .child(m.line.clone()),
-                        )
-                })),
-            Some(Err(err)) => div()
-                .type_style(text::CAPTION, text::REGULAR, color::HP_LOW)
-                .child(err.clone()),
-        };
-        let can_save = matches!(e.check, Some(Ok(_)));
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(space::S5)
-            .p(space::S9)
-            .rounded(radius::SIDE_CARD)
-            .bg(color::VEIL)
-            .child(
-                div()
-                    .type_style(px(22.), text::STRONG, color::TEXT)
-                    .child(if e.id.is_some() {
-                        "Edit team"
-                    } else {
-                        "Paste a team"
-                    }),
-            )
-            .child(field(
-                Input::new(&e.name).appearance(false).into_any_element(),
-            ))
-            .child(
-                Segmented::new("team-format", &["Singles", "Doubles"], e.doubles as usize)
-                    .on_select(move |i, w, cx| format(&i, w, cx)),
-            )
-            .child(field(
-                Textarea::new(&e.paste)
-                    .appearance(false)
-                    .h(px(200.))
-                    .into_any_element(),
-            ))
-            .child(
-                div()
-                    .id("read-back")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(read_back),
-            )
-            .when_some(e.error.clone(), |el, err| {
-                el.child(
-                    div()
-                        .type_style(text::CAPTION, text::REGULAR, color::HP_LOW)
-                        .child(err),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .gap(space::S3)
-                    .child(
-                        Button::new("editor-cancel", "Cancel")
-                            .compact()
-                            .on_click(cancel),
-                    )
-                    .when(can_save, |el| {
-                        el.child(
-                            Button::new("editor-save", "Save team")
-                                .primary()
-                                .compact()
-                                .on_click(save),
-                        )
-                    }),
-            )
-            .into_any_element()
-    }
-
     pub fn start_scan(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
-        self.editor = None;
+        self.builder = None;
         self.scan = Some(self.backend.scan(true));
         self.scan_poll = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -646,7 +847,7 @@ impl TeamsView {
         let paste = d.paste.clone();
         let save = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
             this.stop_scan(cx);
-            this.open_editor_with(None, Some(paste.clone()), window, cx);
+            this.open_builder(None, Some(paste.clone()), BuilderMode::Visual, window, cx);
         });
         let tick = |done: bool, label: &str| {
             div()
@@ -677,7 +878,7 @@ impl TeamsView {
             .child(
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                    .child("In the game, open Box, pick a member of your team and choose Check Summary. Then use the arrows to go through the rest. Duelnote reads each one as it shows. Held items aren't on that screen: add them in the paste before saving."),
+                    .child("In the game, open Box, pick a member of your team and choose Check Summary. Then use the arrows to go through the rest. Duelnote reads each one as it shows, then opens the builder so you can check items and spreads before saving."),
             )
             .children(d.members.iter().map(|m| {
                 div()
@@ -721,7 +922,7 @@ impl TeamsView {
                     .child(Button::new("scan-cancel", "Cancel").compact().on_click(cancel))
                     .when(!d.members.is_empty(), |el| {
                         el.child(
-                            Button::new("scan-save", "Save team")
+                            Button::new("scan-save", "Review & save")
                                 .primary()
                                 .compact()
                                 .on_click(save),
@@ -734,9 +935,6 @@ impl TeamsView {
     fn side_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if let Some(d) = &self.scan {
             return Some(self.scan_panel(d, cx));
-        }
-        if let Some(e) = &self.editor {
-            return Some(self.editor_panel(e, cx));
         }
         let t = self.selected_card()?;
         Some(self.detail(t, cx))
@@ -752,15 +950,78 @@ impl Render for TeamsView {
         } else {
             layout::EDGE
         };
+
+        if let Some(builder) = &self.builder {
+            return backdrop()
+                .font_family(crate::theme::FONT_FAMILY)
+                .text_color(color::TEXT)
+                .text_size(text::BODY)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            AppBar::new(Step::Review, div())
+                                .page(Page::Teams)
+                                .narrow(narrow),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .child(builder.clone()),
+                        ),
+                );
+        }
+
+        let totally_empty = self.tab == 0
+            && self.data.saved.is_empty()
+            && self.data.recent.is_empty()
+            && self.data.banner.is_none()
+            && self.scan.is_none();
+
+        if totally_empty {
+            return backdrop()
+                .font_family(crate::theme::FONT_FAMILY)
+                .text_color(color::TEXT)
+                .text_size(text::BODY)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            AppBar::new(Step::Review, div())
+                                .page(Page::Teams)
+                                .narrow(narrow),
+                        )
+                        .child(
+                            div()
+                                .id("teams-empty-scroll")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scrollbar()
+                                .flex()
+                                .flex_col()
+                                .child(self.empty_state(narrow, cx)),
+                        ),
+                );
+        }
+
         let side_by_side = bp >= Breakpoint::Standard;
-        if side_by_side && self.editor.is_none() && self.selected_card().is_none() {
+        if side_by_side && self.selected_card().is_none() {
             self.selected = self.shown(cx).first().map(|t| t.team);
         }
         let toolbar = self.toolbar(cx);
         let panel = self.side_panel(cx);
         let cols = if narrow { 1 } else { 2 };
         let body = if side_by_side || panel.is_none() {
-            let list = self.list(cols, cx);
+            let list = self.list(cols, narrow, cx);
             div()
                 .flex()
                 .flex_1()
@@ -778,14 +1039,13 @@ impl Render for TeamsView {
                         .child(list),
                 )
                 .when_some(panel, |el, p| {
-                    el.child(div().w(PANEL_W).flex_none().child(p))
+                    el.child(div().w(PANEL_W).flex_none().min_h_0().child(p))
                 })
                 .into_any_element()
         } else {
             // Narrower windows show the panel in place of the list.
             let back = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
                 this.selected = None;
-                this.editor = None;
                 cx.notify();
             });
             div()

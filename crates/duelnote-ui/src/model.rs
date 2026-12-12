@@ -280,6 +280,25 @@ pub trait Backend {
         let _ = species;
         None
     }
+    /// Champions species, moves, items, abilities and type chart for the Visual Team Builder.
+    fn builder_catalog(&self) -> std::rc::Rc<BuilderCatalog> {
+        std::rc::Rc::new(BuilderCatalog::default())
+    }
+    /// Learnset, popular moves/items/spreads and Smogon sample sets for one species.
+    fn species_extras(&self, species: &str, doubles: bool) -> SpeciesBuilderExtras {
+        let _ = (species, doubles);
+        SpeciesBuilderExtras::default()
+    }
+    /// Parses a Showdown paste into builder members for two-way sync.
+    fn parse_builder_team(&self, paste: &str) -> Result<Vec<BuilderMember>, String> {
+        let _ = paste;
+        Err("Pastes can't be read here".into())
+    }
+    /// Formats builder members back to Showdown paste text.
+    fn format_builder_team(&self, members: &[BuilderMember]) -> String {
+        let _ = members;
+        String::new()
+    }
 }
 
 /// How a battler's health is known.
@@ -423,12 +442,18 @@ pub enum TeamRef {
 }
 
 /// One member as the team detail lists it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemberData {
     /// "Pelipper @ Damp Rock".
     pub title: String,
     /// "Drizzle. Hurricane, Weather Ball, Tailwind, Protect".
     pub line: String,
+    /// Structured fields for rich non-truncated detail cards.
+    pub species: String,
+    pub item: Option<String>,
+    pub ability: Option<String>,
+    pub spread: Option<String>,
+    pub moves: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -879,4 +904,337 @@ pub struct ScanData {
     pub note: String,
     /// The team as a paste, once anything has been read.
     pub paste: String,
+}
+
+/// All 25 natures in competitive-first order: `(name, boosted_stat, lowered_stat)`.
+/// Stat indices: `0=HP, 1=Atk, 2=Def, 3=SpA, 4=SpD, 5=Spe`.
+pub const NATURES: [(&str, Option<usize>, Option<usize>); 25] = [
+    ("Adamant", Some(1), Some(3)),
+    ("Jolly", Some(5), Some(3)),
+    ("Modest", Some(3), Some(1)),
+    ("Timid", Some(5), Some(1)),
+    ("Impish", Some(2), Some(3)),
+    ("Careful", Some(4), Some(3)),
+    ("Bold", Some(2), Some(1)),
+    ("Calm", Some(4), Some(1)),
+    ("Brave", Some(1), Some(5)),
+    ("Quiet", Some(3), Some(5)),
+    ("Relaxed", Some(2), Some(5)),
+    ("Sassy", Some(4), Some(5)),
+    ("Naive", Some(5), Some(4)),
+    ("Hasty", Some(5), Some(2)),
+    ("Mild", Some(3), Some(2)),
+    ("Rash", Some(3), Some(4)),
+    ("Lonely", Some(1), Some(2)),
+    ("Naughty", Some(1), Some(4)),
+    ("Gentle", Some(4), Some(2)),
+    ("Lax", Some(2), Some(4)),
+    ("Hardy", None, None),
+    ("Docile", None, None),
+    ("Serious", None, None),
+    ("Bashful", None, None),
+    ("Quirky", None, None),
+];
+
+pub const STAT_LABELS: [&str; 6] = ["HP", "Atk", "Def", "SpA", "SpD", "Spe"];
+pub const STAT_LONG_LABELS: [&str; 6] = ["HP", "Attack", "Defense", "Sp. Atk", "Sp. Def", "Speed"];
+
+/// Showdown-style lowercase ASCII alphanumeric lookup key.
+pub fn dex_id(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+pub fn nature_mods(name: &str) -> (Option<usize>, Option<usize>) {
+    NATURES
+        .iter()
+        .find(|(n, _, _)| n.eq_ignore_ascii_case(name.trim()))
+        .map(|&(_, up, dn)| (up, dn))
+        .unwrap_or((None, None))
+}
+
+/// Exact Champions Level 50 stats for `base` stats, `sps` (0..=32 each, 66 total)
+/// and an optional nature name.
+pub fn champions_stats(base: [u16; 6], sps: [u16; 6], nature: Option<&str>) -> [u16; 6] {
+    let (up, dn) = nature.map(nature_mods).unwrap_or((None, None));
+    let mut out = [0u16; 6];
+    out[0] = base[0].saturating_add(sps[0]).saturating_add(75);
+    for i in 1..6 {
+        let raw = u32::from(base[i]) + u32::from(sps[i]) + 20;
+        let scaled = if up == Some(i) {
+            (raw * 110) / 100
+        } else if dn == Some(i) {
+            (raw * 90) / 100
+        } else {
+            raw
+        };
+        out[i] = scaled as u16;
+    }
+    out
+}
+
+/// One member being edited in the Visual Team Builder.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BuilderMember {
+    pub species: String,
+    pub nickname: Option<String>,
+    /// `Some(true)` = Male, `Some(false)` = Female, `None` = unspecified.
+    pub gender: Option<bool>,
+    pub item: Option<String>,
+    pub ability: Option<String>,
+    pub nature: Option<String>,
+    pub sps: [u16; 6],
+    pub moves: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DexSpeciesInfo {
+    pub id: String,
+    pub name: String,
+    pub num: u16,
+    pub types: Vec<String>,
+    pub base_stats: [u16; 6],
+    /// `(ability_name, is_hidden)` in display order.
+    pub abilities: Vec<(String, bool)>,
+    /// Legal battle-only forms (e.g. `Garchomp-Mega`, `Garchomp-Mega-Z`, `Palafin-Hero`).
+    pub battle_forms: Vec<String>,
+    pub required_item: Option<String>,
+    pub battle_only: bool,
+    pub mega_count: usize,
+}
+
+impl DexSpeciesInfo {
+    pub fn bst(&self) -> u16 {
+        self.base_stats.iter().sum()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DexMoveInfo {
+    pub id: String,
+    pub name: String,
+    pub move_type: String,
+    pub category: String,
+    pub base_power: u16,
+    pub accuracy: Option<u8>,
+    pub pp: Option<u8>,
+    pub short_desc: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DexItemInfo {
+    pub id: String,
+    pub name: String,
+    pub short_desc: String,
+    /// `(base_species_name, mega_form_name)` pairs if this item is a Mega Stone.
+    pub mega_for: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DexAbilityInfo {
+    pub id: String,
+    pub name: String,
+    pub short_desc: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypeChartData {
+    pub types: Vec<String>,
+    /// `matrix[attacker_idx][defender_idx]` = 0.0 | 0.5 | 1.0 | 2.0.
+    pub matrix: Vec<Vec<f32>>,
+}
+
+impl TypeChartData {
+    pub fn index(&self, name: &str) -> Option<usize> {
+        self.types.iter().position(|t| t.eq_ignore_ascii_case(name))
+    }
+
+    pub fn effectiveness(&self, attacker: &str, defender: &str) -> f32 {
+        let (Some(a), Some(d)) = (self.index(attacker), self.index(defender)) else {
+            return 1.0;
+        };
+        self.matrix
+            .get(a)
+            .and_then(|row| row.get(d))
+            .copied()
+            .unwrap_or(1.0)
+    }
+
+    /// Defensive multipliers for a species with `types` and optional `ability`.
+    pub fn defense(
+        &self,
+        types: &[String],
+        ability: Option<&str>,
+    ) -> Vec<(String, f32, Option<String>)> {
+        let ab = ability.map(dex_id).unwrap_or_default();
+        self.types
+            .iter()
+            .map(|atk| {
+                let mut mult = 1.0f32;
+                for def in types {
+                    mult *= self.effectiveness(atk, def);
+                }
+                let mut note = None;
+                let atk_l = atk.to_ascii_lowercase();
+                let mut apply_imm = |label: &str| {
+                    if mult > 0.0 {
+                        mult = 0.0;
+                        note = Some(label.to_string());
+                    }
+                };
+                match ab.as_str() {
+                    "levitate" if atk_l == "ground" => apply_imm("Levitate"),
+                    "eartheater" if atk_l == "ground" => apply_imm("Earth Eater"),
+                    "flashfire" if atk_l == "fire" => apply_imm("Flash Fire"),
+                    "wellbakedbody" if atk_l == "fire" => apply_imm("Well-Baked Body"),
+                    "waterabsorb" if atk_l == "water" => apply_imm("Water Absorb"),
+                    "stormdrain" if atk_l == "water" => apply_imm("Storm Drain"),
+                    "dryskin" if atk_l == "water" => apply_imm("Dry Skin"),
+                    "dryskin" if atk_l == "fire" => {
+                        mult *= 1.25;
+                        note = Some("Dry Skin".into());
+                    }
+                    "voltabsorb" if atk_l == "electric" => apply_imm("Volt Absorb"),
+                    "lightningrod" if atk_l == "electric" => apply_imm("Lightning Rod"),
+                    "motordrive" if atk_l == "electric" => apply_imm("Motor Drive"),
+                    "sapsipper" if atk_l == "grass" => apply_imm("Sap Sipper"),
+                    "thickfat" if atk_l == "fire" || atk_l == "ice" => {
+                        mult *= 0.5;
+                        note = Some("Thick Fat".into());
+                    }
+                    "purifyingsalt" if atk_l == "ghost" => {
+                        mult *= 0.5;
+                        note = Some("Purifying Salt".into());
+                    }
+                    "heatproof" if atk_l == "fire" => {
+                        mult *= 0.5;
+                        note = Some("Heatproof".into());
+                    }
+                    "waterbubble" if atk_l == "fire" => {
+                        mult *= 0.5;
+                        note = Some("Water Bubble".into());
+                    }
+                    _ => {}
+                }
+                (atk.clone(), mult, note)
+            })
+            .collect()
+    }
+
+    /// Offensive STAB/move-type coverage: `(hits_2x, resisted_or_immune_by_all)`.
+    pub fn coverage(&self, move_types: &[String]) -> (Vec<String>, Vec<String>) {
+        if move_types.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let mut hits_2x = Vec::new();
+        let mut walled = Vec::new();
+        for def in &self.types {
+            let best = move_types
+                .iter()
+                .map(|atk| self.effectiveness(atk, def))
+                .fold(0.0f32, f32::max);
+            if best >= 2.0 {
+                hits_2x.push(def.clone());
+            } else if best < 1.0 {
+                walled.push(def.clone());
+            }
+        }
+        (hits_2x, walled)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BuilderCatalog {
+    pub species: Vec<DexSpeciesInfo>,
+    pub species_by_id: std::collections::HashMap<String, usize>,
+    pub moves: Vec<DexMoveInfo>,
+    pub moves_by_id: std::collections::HashMap<String, usize>,
+    pub items: Vec<DexItemInfo>,
+    pub items_by_id: std::collections::HashMap<String, usize>,
+    pub abilities: std::collections::HashMap<String, DexAbilityInfo>,
+    pub typechart: TypeChartData,
+}
+
+impl BuilderCatalog {
+    pub fn species(&self, name: &str) -> Option<&DexSpeciesInfo> {
+        self.species_by_id
+            .get(&dex_id(name))
+            .and_then(|&i| self.species.get(i))
+    }
+
+    pub fn move_info(&self, name: &str) -> Option<&DexMoveInfo> {
+        self.moves_by_id
+            .get(&dex_id(name))
+            .and_then(|&i| self.moves.get(i))
+    }
+
+    pub fn item(&self, name: &str) -> Option<&DexItemInfo> {
+        self.items_by_id
+            .get(&dex_id(name))
+            .and_then(|&i| self.items.get(i))
+    }
+
+    pub fn ability_desc(&self, name: &str) -> &str {
+        self.abilities
+            .get(&dex_id(name))
+            .map(|a| a.short_desc.as_str())
+            .unwrap_or("")
+    }
+
+    pub fn mega_stones_for(&self, species_name: &str) -> Vec<&DexItemInfo> {
+        let target = dex_id(species_name);
+        self.items
+            .iter()
+            .filter(|it| it.mega_for.iter().any(|(b, _)| dex_id(b) == target))
+            .collect()
+    }
+
+    pub fn mega_form_for_item(
+        &self,
+        species_name: &str,
+        item_name: &str,
+    ) -> Option<&DexSpeciesInfo> {
+        let target = dex_id(species_name);
+        let item = self.item(item_name)?;
+        let (_, mega_name) = item.mega_for.iter().find(|(b, _)| dex_id(b) == target)?;
+        self.species(mega_name)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PopularSpreadInfo {
+    pub nature: String,
+    pub sps: [u16; 6],
+    /// Share 0..=1.
+    pub share: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SampleSetInfo {
+    pub label: String,
+    /// e.g. "VGC", "BSS", "OU".
+    pub format_tag: String,
+    pub doubles: Option<bool>,
+    pub ability: Option<String>,
+    pub item: Option<String>,
+    pub nature: Option<String>,
+    pub sps: [u16; 6],
+    pub moves: Vec<String>,
+    /// Short badge like "Mega" or "Mega Z" if the set holds a Mega Stone.
+    pub mega_badge: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpeciesBuilderExtras {
+    /// Move ids this species can learn in Champions.
+    pub learnset: Vec<String>,
+    /// `(move_id, share)` most popular first.
+    pub popular_moves: Vec<(String, f64)>,
+    /// `(item_id, share)` most popular first.
+    pub popular_items: Vec<(String, f64)>,
+    pub popular_spreads: Vec<PopularSpreadInfo>,
+    /// Smogon sample sets, current format first.
+    pub sample_sets: Vec<SampleSetInfo>,
 }

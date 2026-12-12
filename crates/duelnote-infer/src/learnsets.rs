@@ -41,6 +41,20 @@ impl Learnsets {
         })?;
         Some(moves.contains(&id(mv)))
     }
+
+    /// Every move id this species can learn (falls back to base species if a form
+    /// has no separate entry).
+    pub fn moves_of(&self, species: &str) -> Vec<String> {
+        let Some(moves) = self.species.get(&id(species)).or_else(|| {
+            self.species
+                .get(&id(species.split('-').next().unwrap_or(species)))
+        }) else {
+            return Vec::new();
+        };
+        let mut list: Vec<String> = moves.iter().cloned().collect();
+        list.sort();
+        list
+    }
 }
 
 #[cfg(test)]
@@ -57,5 +71,6 @@ mod tests {
         assert_eq!(l.could_know("rotom-wash", "Earthquake"), Some(false));
         assert_eq!(l.could_know("tatsugiri-droopy", "Draco Meteor"), Some(true));
         assert_eq!(l.could_know("Garchomp", "Earthquake"), None);
+        assert_eq!(l.moves_of("Rotom-Wash"), vec!["hydropump", "voltswitch"]);
     }
 }

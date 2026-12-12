@@ -61,16 +61,23 @@ pub mod color {
 
     /// Member chips on team cards.
     pub const YOU_TINT: Rgba = with_alpha(YOU, 0.16);
+    pub const YOU_EDGE: Rgba = with_alpha(YOU, 0.45);
+    pub const YOU_SOFT_EDGE: Rgba = with_alpha(YOU, 0.28);
     pub const THEM_TINT: Rgba = with_alpha(THEM, 0.16);
     pub const THEM_GLOW: Rgba = with_alpha(THEM, 0.20);
     pub const KO_GLOW: Rgba = with_alpha(KO, 0.22);
     pub const KO_WASH: Rgba = with_alpha(KO, 0.12);
     pub const KO_EDGE: Rgba = with_alpha(KO, 0.35);
-    pub const CHECK_WASH: Rgba = with_alpha(CHECK, 0.08);
-    pub const CHECK_EDGE: Rgba = with_alpha(CHECK, 0.40);
+    pub const CHECK_WASH: Rgba = with_alpha(CHECK, 0.14);
+    pub const CHECK_EDGE: Rgba = with_alpha(CHECK, 0.38);
+    pub const OK_WASH: Rgba = with_alpha(HP_OK, 0.15);
+    pub const OK_EDGE: Rgba = with_alpha(HP_OK, 0.35);
     pub const LOW_WASH: Rgba = with_alpha(HP_LOW, 0.15);
+    pub const LOW_STRONG_WASH: Rgba = with_alpha(HP_LOW, 0.22);
     /// The outline of a stop button.
     pub const LOW_EDGE: Rgba = with_alpha(HP_LOW, 0.35);
+    pub const LOW_STRONG_EDGE: Rgba = with_alpha(HP_LOW, 0.48);
+    pub const SCRIM: Rgba = with_alpha(NIGHT, 0.74);
 
     /// Health bar colour for a fraction of maximum health.
     pub fn health(fraction: f32) -> Rgba {
@@ -243,12 +250,29 @@ pub mod glow {
     }
 }
 
-/// Loads the bundled typeface into the app's text system.
-/// Scroll bars everywhere: a thin bar in the hairline colour that shows while
-/// you hover or scroll an area, brighter while grabbed (design README, 1.13.0).
+/// Configures gpui-component's global theme to match Duelnote's dark Direction I
+/// palette (text inputs, carets, selection, popovers and hover scrollbars).
 pub fn apply_scrollbars(cx: &mut App) {
     let theme = gpui_component::Theme::global_mut(cx);
+    theme.font_family = FONT_FAMILY.into();
     theme.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Hover;
+    theme.colors.background = color::NIGHT.into();
+    theme.colors.foreground = color::TEXT.into();
+    theme.colors.muted = color::VEIL_2.into();
+    theme.colors.muted_foreground = color::MUTE.into();
+    theme.colors.caret = color::YOU.into();
+    theme.colors.selection = with_alpha(color::YOU, 0.28).into();
+    theme.colors.input = color::HAIR.into();
+    theme.colors.border = color::HAIR.into();
+    theme.colors.ring = color::YOU.into();
+    theme.colors.accent = color::VEIL_2.into();
+    theme.colors.accent_foreground = color::TEXT.into();
+    theme.colors.popover = color::DEEP.into();
+    theme.colors.popover_foreground = color::TEXT.into();
+    theme.colors.primary = color::TEXT.into();
+    theme.colors.primary_foreground = color::NIGHT.into();
+    theme.colors.secondary = color::VEIL_2.into();
+    theme.colors.secondary_foreground = color::TEXT.into();
     theme.colors.scrollbar = with_alpha(WHITE, 0.).into();
     theme.colors.scrollbar_thumb = color::TRAIL.into();
     theme.colors.scrollbar_thumb_hover = with_alpha(WHITE, 0.32).into();

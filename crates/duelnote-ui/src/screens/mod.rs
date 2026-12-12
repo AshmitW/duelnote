@@ -9,5 +9,6 @@ pub mod review;
 pub mod settings;
 pub mod setup;
 pub mod stats;
+pub mod team_builder;
 pub mod teams;
 pub mod update;

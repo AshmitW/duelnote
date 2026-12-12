@@ -14,18 +14,21 @@ use duelnote_battle::{
     message::parse,
     state::BattleState,
     storage::{Edit, Store, StoreError},
-    team::{draft, parse_team, write_team},
+    team::{Gender, TeamMember, draft, parse_team, write_team},
 };
 use duelnote_calc::Calculator;
 use duelnote_data::{
+    dex::Dex,
     icons::{IconCache, IconError, IconManifest},
     packs::{self, Kind, Packs},
 };
-use duelnote_infer::SetBook;
+use duelnote_infer::{SetBook, learnsets::Learnsets, usage::UsageBook};
 use duelnote_ui::model::{
-    Backend, DeviceRow, HistoryEntry, Link, LiveUpdate, NewerData, PasteCheck, PracticeData,
-    Quality, ReviewAction, ReviewData, ScanData, SettingAction, SettingsData, SourceKind,
-    StatsData, StatsFilter, TeamAction, TeamsData, ViewerState, WaitingData, WindowChoice,
+    Backend, BuilderCatalog, BuilderMember, DeviceRow, DexAbilityInfo, DexItemInfo, DexMoveInfo,
+    DexSpeciesInfo, HistoryEntry, Link, LiveUpdate, NewerData, PasteCheck, PopularSpreadInfo,
+    PracticeData, Quality, ReviewAction, ReviewData, SampleSetInfo, ScanData, SettingAction,
+    SettingsData, SourceKind, SpeciesBuilderExtras, StatsData, StatsFilter, TeamAction, TeamsData,
+    TypeChartData, ViewerState, WaitingData, WindowChoice, dex_id,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -53,10 +56,22 @@ struct Jobs {
     adb_error: Option<String>,
 }
 
+/// Cached Champions dex, learnsets, sets and usage for the Visual Team Builder.
+#[derive(Default)]
+struct BuilderCache {
+    catalog: Rc<BuilderCatalog>,
+    learnsets: Learnsets,
+    sets: SetBook,
+    usage_singles: UsageBook,
+    usage_doubles: UsageBook,
+}
+
 pub struct StoreBackend {
     store: RefCell<Store>,
     /// The calculator and sets for replay steps, loaded on first use.
     calc: RefCell<Option<Option<Engine>>>,
+    /// Visual Team Builder catalog and pack helpers, loaded on first use.
+    builder: RefCell<Option<Rc<BuilderCache>>>,
     status: Status,
     /// Scan from game, shared with the watcher.
     scan: Scan,
@@ -86,6 +101,7 @@ impl StoreBackend {
         Self {
             store: RefCell::new(store),
             calc: RefCell::new(None),
+            builder: RefCell::new(None),
             status: Status::default(),
             picks: RefCell::new(None),
             scan: Scan::default(),
@@ -241,6 +257,23 @@ impl StoreBackend {
         });
         *self.calc.borrow_mut() = Some(loaded.clone());
         loaded
+    }
+
+    /// Loads the Visual Team Builder catalog and helper books once from cached packs.
+    fn builder_cache(&self) -> Rc<BuilderCache> {
+        if let Some(loaded) = self.builder.borrow().as_ref() {
+            return loaded.clone();
+        }
+        let packs = Packs::open(&pack_source(), &Paths::find(self.path.clone()).packs).ok();
+        let cache = match packs {
+            Some(p) => build_cache(&p),
+            None => BuilderCache::default(),
+        };
+        let rc = Rc::new(cache);
+        if !rc.catalog.species.is_empty() {
+            *self.builder.borrow_mut() = Some(rc.clone());
+        }
+        rc
     }
 
     fn check_data(&self) {
@@ -1159,6 +1192,311 @@ impl Backend for StoreBackend {
 
     fn species_picture(&self, species: &str) -> Option<PathBuf> {
         self.icons.path(species)
+    }
+
+    fn builder_catalog(&self) -> Rc<BuilderCatalog> {
+        self.builder_cache().catalog.clone()
+    }
+
+    fn species_extras(&self, species: &str, doubles: bool) -> SpeciesBuilderExtras {
+        let cache = self.builder_cache();
+        let learnset = cache.learnsets.moves_of(species);
+        let usage = if doubles {
+            &cache.usage_doubles
+        } else {
+            &cache.usage_singles
+        };
+        let popular_moves = usage
+            .popular_moves(species, 20)
+            .into_iter()
+            .map(|(m, s)| (dex_id(&m), s))
+            .collect();
+        let popular_items = usage
+            .popular_items(species, 12)
+            .into_iter()
+            .map(|(i, s)| (dex_id(&i), s))
+            .collect();
+        let popular_spreads = usage
+            .popular_spreads(species, 8)
+            .into_iter()
+            .filter_map(|(raw, share)| parse_usage_spread(&raw, share))
+            .collect();
+        let mut sample_sets: Vec<SampleSetInfo> = cache
+            .sets
+            .candidates(species)
+            .iter()
+            .map(|c| {
+                let (format_tag, set_doubles) = match c.format {
+                    Some(Format::Doubles) => ("VGC".to_string(), Some(true)),
+                    Some(Format::Singles) => ("BSS".to_string(), Some(false)),
+                    None => {
+                        let tag = c
+                            .label
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("Smogon")
+                            .to_string();
+                        (tag, None)
+                    }
+                };
+                let mega_badge = c
+                    .item
+                    .as_deref()
+                    .and_then(|it| cache.catalog.mega_form_for_item(species, it))
+                    .map(|f| {
+                        let suffix = f.name.strip_prefix(species).unwrap_or(&f.name);
+                        suffix.trim_start_matches('-').replace('-', " ")
+                    });
+                SampleSetInfo {
+                    label: c.label.clone(),
+                    format_tag,
+                    doubles: set_doubles,
+                    ability: c.ability.clone(),
+                    item: c.item.clone(),
+                    nature: c.nature.clone(),
+                    sps: c.sps,
+                    moves: c.moves.clone(),
+                    mega_badge,
+                }
+            })
+            .collect();
+        // Put the team's active format first, then other formats.
+        sample_sets.sort_by_key(|s| match s.doubles {
+            Some(d) if d == doubles => 0u8,
+            Some(_) => 1u8,
+            None => 2u8,
+        });
+        SpeciesBuilderExtras {
+            learnset,
+            popular_moves,
+            popular_items,
+            popular_spreads,
+            sample_sets,
+        }
+    }
+
+    fn parse_builder_team(&self, paste: &str) -> Result<Vec<BuilderMember>, String> {
+        let team = parse_team(paste).map_err(|e| e.to_string())?;
+        Ok(team
+            .into_iter()
+            .map(|m| BuilderMember {
+                species: m.species,
+                nickname: m.nickname,
+                gender: m.gender.map(|g| g == Gender::Male),
+                item: m.item,
+                ability: m.ability,
+                nature: m.nature,
+                sps: m.sps,
+                moves: m.moves,
+            })
+            .collect())
+    }
+
+    fn format_builder_team(&self, members: &[BuilderMember]) -> String {
+        let team: Vec<TeamMember> = members
+            .iter()
+            .map(|m| TeamMember {
+                species: m.species.clone(),
+                nickname: m.nickname.clone().filter(|s| !s.trim().is_empty()),
+                gender: m
+                    .gender
+                    .map(|male| if male { Gender::Male } else { Gender::Female }),
+                item: m.item.clone().filter(|s| !s.trim().is_empty()),
+                ability: m.ability.clone().filter(|s| !s.trim().is_empty()),
+                nature: m.nature.clone().filter(|s| !s.trim().is_empty()),
+                sps: m.sps,
+                moves: m
+                    .moves
+                    .iter()
+                    .filter(|mv| !mv.trim().is_empty())
+                    .cloned()
+                    .collect(),
+            })
+            .collect();
+        write_team(&team)
+    }
+}
+
+fn parse_usage_spread(raw: &str, share: f64) -> Option<PopularSpreadInfo> {
+    let (nature, nums) = raw.split_once(':')?;
+    let parts: Vec<u16> = nums.split('/').filter_map(|p| p.parse().ok()).collect();
+    if parts.len() != 6 {
+        return None;
+    }
+    let mut sps = [0u16; 6];
+    let is_ev = parts.iter().any(|&v| v > 32) || parts.iter().sum::<u16>() > 66;
+    for (i, &v) in parts.iter().enumerate() {
+        sps[i] = if is_ev {
+            if v == 0 { 0 } else { ((v + 4) / 8).min(32) }
+        } else {
+            v.min(32)
+        };
+    }
+    if sps.iter().sum::<u16>() > 66 {
+        return None;
+    }
+    Some(PopularSpreadInfo {
+        nature: nature.trim().to_string(),
+        sps,
+        share,
+    })
+}
+
+fn build_cache(packs: &Packs) -> BuilderCache {
+    let learnsets = packs
+        .first(Kind::Learnsets)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| Learnsets::from_json(&t).ok())
+        .unwrap_or_default();
+    let sets = packs
+        .first(Kind::Sets)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| SetBook::from_published(&t).ok())
+        .unwrap_or_default();
+    let usage_singles = packs
+        .usage("singles", 1500)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| UsageBook::from_json(&t).ok())
+        .unwrap_or_default();
+    let usage_doubles = packs
+        .usage("doubles", 1500)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| UsageBook::from_json(&t).ok())
+        .unwrap_or_default();
+    let dex = packs
+        .first(Kind::Dex)
+        .and_then(|s| packs.read(s))
+        .and_then(|t| Dex::from_json(&t).ok());
+    let catalog = match dex {
+        Some(dex) => build_catalog(&dex, &usage_singles, &usage_doubles),
+        None => BuilderCatalog::default(),
+    };
+    BuilderCache {
+        catalog: Rc::new(catalog),
+        learnsets,
+        sets,
+        usage_singles,
+        usage_doubles,
+    }
+}
+
+fn build_catalog(dex: &Dex, singles: &UsageBook, doubles: &UsageBook) -> BuilderCatalog {
+    let used = |name: &str| {
+        singles
+            .usage(name)
+            .unwrap_or(0.)
+            .max(doubles.usage(name).unwrap_or(0.))
+    };
+    let mut species: Vec<DexSpeciesInfo> = dex
+        .species
+        .iter()
+        .map(|(id, s)| {
+            let forms = dex.battle_forms(&s.name);
+            let battle_forms: Vec<String> = forms.iter().map(|f| f.name.clone()).collect();
+            let mega_count = forms.iter().filter(|f| f.required_item.is_some()).count();
+            DexSpeciesInfo {
+                id: id.clone(),
+                name: s.name.clone(),
+                num: s.num,
+                types: s.types.clone(),
+                base_stats: s.base_stats.as_array(),
+                abilities: s.ordered_abilities(),
+                battle_forms,
+                required_item: s.required_item.clone(),
+                battle_only: s.battle_only,
+                mega_count,
+            }
+        })
+        .collect();
+    species.sort_by(|a, b| {
+        used(&b.name)
+            .total_cmp(&used(&a.name))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let species_by_id = species
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.id.clone(), i))
+        .collect();
+
+    let mut moves: Vec<DexMoveInfo> = dex
+        .moves
+        .iter()
+        .map(|(id, m)| DexMoveInfo {
+            id: id.clone(),
+            name: m.name.clone(),
+            move_type: m.move_type.clone(),
+            category: m.category.clone(),
+            base_power: m.base_power,
+            accuracy: m.accuracy,
+            pp: m.pp,
+            short_desc: m.short_desc.clone(),
+        })
+        .collect();
+    moves.sort_by(|a, b| a.name.cmp(&b.name));
+    let moves_by_id = moves
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (m.id.clone(), i))
+        .collect();
+
+    let mut items: Vec<DexItemInfo> = dex
+        .items
+        .iter()
+        .map(|(id, it)| DexItemInfo {
+            id: id.clone(),
+            name: it.name.clone(),
+            short_desc: it.short_desc.clone(),
+            mega_for: it
+                .mega_stone
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        })
+        .collect();
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    let items_by_id = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (it.id.clone(), i))
+        .collect();
+
+    let abilities = dex
+        .abilities
+        .iter()
+        .map(|(id, a)| {
+            (
+                id.clone(),
+                DexAbilityInfo {
+                    id: id.clone(),
+                    name: a.name.clone(),
+                    short_desc: a.short_desc.clone(),
+                },
+            )
+        })
+        .collect();
+
+    let types = dex.typechart.types.clone();
+    let matrix: Vec<Vec<f32>> = types
+        .iter()
+        .map(|atk| {
+            types
+                .iter()
+                .map(|def| dex.typechart.effectiveness(atk, def))
+                .collect()
+        })
+        .collect();
+    let typechart = TypeChartData { types, matrix };
+
+    BuilderCatalog {
+        species,
+        species_by_id,
+        moves,
+        moves_by_id,
+        items,
+        items_by_id,
+        abilities,
+        typechart,
     }
 }
 

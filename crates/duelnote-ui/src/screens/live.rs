@@ -103,6 +103,13 @@ impl LiveView {
         }
     }
 
+    /// Waiting screen with no team set up yet, for screenshots.
+    pub fn demo_waiting() -> Self {
+        let mut s = Self::new();
+        s.status = Some((true, "Phone connected".into()));
+        s
+    }
+
     /// A battle where nothing has been read yet, for screenshots.
     pub fn demo_empty() -> Self {
         Self {
@@ -627,11 +634,12 @@ impl LiveView {
             col = col.child(
                 div().mt(space::S7).w_full().child(
                     NoticeCard::new(
-                        "No team yet",
-                        "Paste one, or just play: Duelnote builds it from what it sees, and your side's numbers show as estimates until it knows the sets.",
+                        "No team set up yet",
+                        "Build a team, scan from the game, or paste a Showdown export. You can also just play — Duelnote tracks what it sees and estimates numbers until it knows your sets.",
                     )
                     .action(
-                        Button::new("waiting-paste", "Paste a team")
+                        Button::new("waiting-setup-team", "Set up a team")
+                            .primary()
                             .compact()
                             .when_some(paste, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
                     ),
@@ -908,6 +916,8 @@ fn demo_preview_data() -> PreviewData {
     let member = |title: &str, line: &str| MemberData {
         title: title.into(),
         line: line.into(),
+        species: title.split(" @ ").next().unwrap_or("").into(),
+        ..MemberData::default()
     };
     let slot = |slot, name: &str, line: &str| PreviewSlotData {
         slot,

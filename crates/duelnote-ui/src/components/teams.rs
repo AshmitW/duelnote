@@ -3,6 +3,7 @@
 use super::primitives::{Backing, Pressable};
 use std::rc::Rc;
 
+use gpui_component::scroll::ScrollableElement;
 use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::primitives::{Button, Side, TextStyleExt, picture, species_picture};
@@ -250,12 +251,16 @@ impl RenderOnce for TeamCard {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap(space::S3)
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .type_style(text::TITLE, text::STRONG, color::TEXT)
                             .child(self.name),
                     )
-                    .child(corner),
+                    .child(div().flex_none().child(corner)),
             )
             .child(
                 div()
@@ -420,46 +425,104 @@ impl RenderOnce for TeamDetail {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_start()
                     .justify_between()
+                    .gap(space::S4)
                     .child(
                         div()
-                            .type_style(px(22.), text::STRONG, color::TEXT)
+                            .flex_1()
+                            .min_w_0()
+                            .type_style(px(21.), text::STRONG, color::TEXT)
                             .child(self.name),
                     )
-                    .when_some(self.favourite, |el, on| el.child(star(on))),
+                    .when_some(self.favourite, |el, on| {
+                        el.child(div().flex_none().child(star(on)))
+                    }),
             )
             .child(
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                     .child(self.about),
             )
-            .children(self.sets.into_iter().map(|m| {
-                let name = m.title.split(" @ ").next().unwrap_or("").to_string();
+            .child(
                 div()
+                    .id("team-detail-sets")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
                     .flex()
-                    .items_center()
-                    .gap(space::S5)
-                    .child(MemberChip::new(Some(name)))
-                    .child(
+                    .flex_col()
+                    .gap(space::S4)
+                    .children(self.sets.into_iter().map(|m| {
+                        let species = if m.species.is_empty() {
+                            m.title.split(" @ ").next().unwrap_or("").to_string()
+                        } else {
+                            m.species.clone()
+                        };
+                        let meta: Vec<String> = [m.ability.clone(), m.spread.clone()]
+                            .into_iter()
+                            .flatten()
+                            .collect();
                         div()
-                            .flex_1()
-                            .min_w_0()
                             .flex()
-                            .flex_col()
+                            .items_start()
+                            .gap(space::S4)
+                            .px(space::S4)
+                            .py(space::S3)
+                            .rounded(radius::EVENT)
+                            .bg(color::DEEP)
+                            .child(div().pt(px(2.)).child(MemberChip::new(Some(species))))
                             .child(
                                 div()
-                                    .type_style(text::SECONDARY, text::STRONG, color::TEXT)
-                                    .child(m.title),
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(space::S1)
+                                    .child(
+                                        div()
+                                            .type_style(text::SECONDARY, text::STRONG, color::TEXT)
+                                            .child(m.title),
+                                    )
+                                    .when(!meta.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .type_style(text::PILL, text::REGULAR, color::SOFT)
+                                                .child(meta.join(" · ")),
+                                        )
+                                    })
+                                    .when(!m.moves.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .flex()
+                                                .flex_wrap()
+                                                .gap(space::S1)
+                                                .pt(px(2.))
+                                                .children(m.moves.iter().cloned().map(|mv| {
+                                                    div()
+                                                        .px(space::S3)
+                                                        .py(px(2.))
+                                                        .rounded(radius::PILL)
+                                                        .bg(color::VEIL_2)
+                                                        .type_style(
+                                                            text::PILL,
+                                                            text::REGULAR,
+                                                            color::TEXT,
+                                                        )
+                                                        .child(mv)
+                                                })),
+                                        )
+                                    })
+                                    .when(m.moves.is_empty() && !m.line.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .type_style(text::PILL, text::REGULAR, color::SOFT)
+                                                .child(m.line),
+                                        )
+                                    }),
                             )
-                            .child(
-                                div()
-                                    .type_style(text::PILL, text::REGULAR, color::SOFT)
-                                    .truncate()
-                                    .child(m.line),
-                            ),
-                    )
-            }))
+                    })),
+            )
             .when_some(self.record.filter(|(w, l)| w + l > 0), |el, (w, l)| {
                 el.child(
                     div()
@@ -474,7 +537,6 @@ impl RenderOnce for TeamDetail {
                         ),
                 )
             })
-            .child(div().flex_1())
             .child(
                 div()
                     .flex()

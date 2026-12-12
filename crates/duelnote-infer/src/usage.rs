@@ -14,6 +14,10 @@ struct SpeciesUsage {
     /// (name, share of its games), most used first.
     #[serde(default)]
     moves: Vec<(String, f64)>,
+    #[serde(default)]
+    items: Vec<(String, f64)>,
+    #[serde(default)]
+    spreads: Vec<(String, f64)>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -74,6 +78,27 @@ impl UsageBook {
     pub fn moves(&self, species: &str, top: usize) -> Vec<String> {
         self.get(species)
             .map(|u| u.moves.iter().take(top).map(|m| m.0.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Popular moves with their usage shares (0..=1), most used first.
+    pub fn popular_moves(&self, species: &str, top: usize) -> Vec<(String, f64)> {
+        self.get(species)
+            .map(|u| u.moves.iter().take(top).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Popular held items with their usage shares (0..=1), most used first.
+    pub fn popular_items(&self, species: &str, top: usize) -> Vec<(String, f64)> {
+        self.get(species)
+            .map(|u| u.items.iter().take(top).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Popular spreads ("Jolly:2/32/0/0/0/32", share), most used first.
+    pub fn popular_spreads(&self, species: &str, top: usize) -> Vec<(String, f64)> {
+        self.get(species)
+            .map(|u| u.spreads.iter().take(top).cloned().collect())
             .unwrap_or_default()
     }
 }
