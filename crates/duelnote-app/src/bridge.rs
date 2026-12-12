@@ -127,13 +127,27 @@ pub fn review_data(
     let end = BattleState::from_events(events);
     let curve = |side: Side| -> Vec<f32> {
         // Battlers not seen yet count as full, so the curve only falls.
-        let size = end.side(side).team.len().max(1);
+        // On your side, leave out unbrought preview-only members once leads appear.
+        let own_brought = side == Side::Own && end.own.team.iter().any(|m| m.seen);
+        let size = end
+            .side(side)
+            .team
+            .iter()
+            .filter(|m| !own_brought || m.seen)
+            .count()
+            .max(1);
         steps
             .iter()
             .map(|s| {
-                let team = &s.after.side(side).team;
+                let team: Vec<&MonState> = s
+                    .after
+                    .side(side)
+                    .team
+                    .iter()
+                    .filter(|m| !own_brought || m.seen)
+                    .collect();
                 let unseen = size.saturating_sub(team.len()) as f32;
-                (team.iter().map(health).sum::<f32>() + unseen) / size as f32
+                (team.into_iter().map(health).sum::<f32>() + unseen) / size as f32
             })
             .collect()
     };
@@ -162,7 +176,7 @@ pub fn review_data(
                     })
                 })
                 .collect(),
-            yours: rows(&s.after.own),
+            yours: own_rows(&s.after.own),
             theirs: rows(&s.after.opponent),
         })
         .collect();
@@ -206,7 +220,7 @@ pub fn live_data(
             .team
             .iter()
             .enumerate()
-            .filter(|(i, _)| !on_field.contains(i))
+            .filter(|(i, m)| !on_field.contains(i) && (side == Side::Opponent || m.seen))
             .map(|(_, m)| BenchData {
                 name: Some(display_name(m.mega.as_deref().unwrap_or(&m.name))),
                 percent: (!m.fainted).then(|| (health(m) * 100.).round() as u8),
@@ -242,6 +256,13 @@ pub fn live_data(
         })
         .filter(|t| !t.lines.is_empty())
         .collect();
+    let your_moves_by_slot: Vec<Vec<String>> = now
+        .own
+        .active
+        .iter()
+        .flatten()
+        .map(|&i| now.own.team[i].moves.clone())
+        .collect();
     LiveData {
         doubles: now.format == Some(Format::Doubles),
         turn: now.turn,
@@ -254,14 +275,8 @@ pub fn live_data(
         panels,
         chosen: 0,
         speed_cue: None,
-        your_moves: now
-            .own
-            .active
-            .iter()
-            .flatten()
-            .next()
-            .map(|&i| now.own.team[i].moves.clone())
-            .unwrap_or_default(),
+        your_moves: your_moves_by_slot.first().cloned().unwrap_or_default(),
+        your_moves_by_slot,
         result: now.ended.then(|| result(now.outcome)),
     }
 }
@@ -872,6 +887,25 @@ fn health(m: &MonState) -> f32 {
     } else {
         m.hp.map_or(1., |hp| hp.fraction().clamp(0., 1.))
     }
+}
+
+fn own_rows(side: &SideState) -> Vec<SnapshotRow> {
+    let any_seen = side.team.iter().any(|m| m.seen);
+    side.team
+        .iter()
+        .filter(|m| !any_seen || m.seen)
+        .map(|m| SnapshotRow {
+            name: display_name(m.mega.as_deref().unwrap_or(&m.name)),
+            fraction: health(m),
+            label: match (m.fainted, m.hp) {
+                (true, _) => "0%".into(),
+                (_, Some(Hp::Exact { current, .. })) => current.to_string(),
+                (_, Some(Hp::Percent(p))) => format!("{p}%"),
+                (_, None) => String::new(),
+            },
+            fainted: m.fainted,
+        })
+        .collect()
 }
 
 fn rows(side: &SideState) -> Vec<SnapshotRow> {

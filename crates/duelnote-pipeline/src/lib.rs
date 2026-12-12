@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use duelnote_battle::scan::{Line, Summary, read_summary, read_team_items};
+use duelnote_battle::scan::{Line, Summary, read_summary_with, read_team_items, read_team_list};
 use duelnote_battle::{
     event::{Event, EventKind, Format, Side},
     fixes::WordFixes,
@@ -16,6 +16,7 @@ use duelnote_battle::{
     rules::{CheckResult, RuleData, check_message},
     state::BattleState,
     storage::{Store, StoreError},
+    team::TeamMember,
     tracker::{Observation, Phase, Tracker},
 };
 use duelnote_vision::{
@@ -243,6 +244,23 @@ impl Pipeline {
     /// The current battle's full event list (including any Battle Log updates).
     pub fn events(&self) -> &[Event] {
         self.tracker.events()
+    }
+
+    /// True once the current battle has moved past Team Preview into active play.
+    pub fn battle_started(&self) -> bool {
+        self.tracker.battle_started()
+    }
+
+    /// The screen type detected on the most recent frame.
+    pub fn last_screen(&self) -> Option<ScreenType> {
+        self.last.as_ref().map(|l| l.screen)
+    }
+
+    /// Records your own team as read from Team Preview / Show Summary.
+    pub fn observe_own_preview(&mut self, time: Duration, members: Vec<TeamMember>) {
+        if !members.is_empty() {
+            self.observe(time, Observation::OwnPreview { members });
+        }
     }
 
     pub fn set_fixes(&mut self, fixes: WordFixes) {
@@ -825,6 +843,31 @@ impl Pipeline {
             .collect())
     }
 
+    /// Reads your own 6 Pokémon and held items off the left side of Team
+    /// Preview (or Show Summary's left rail).
+    pub fn scan_own_preview(
+        &mut self,
+        image: &Image,
+        species: &[String],
+        items: &[String],
+    ) -> Result<Vec<(String, Option<String>)>, String> {
+        let flipped = self.last.as_ref().is_some_and(|l| l.flipped);
+        let upright = if flipped {
+            std::borrow::Cow::Owned(image.rotate_180())
+        } else {
+            std::borrow::Cow::Borrowed(image)
+        };
+        let crop_rect = duelnote_vision::PixelRect {
+            x: 0,
+            y: 0,
+            width: ((upright.width as f32) * 0.48) as u32,
+            height: upright.height,
+        };
+        let left = upright.crop(crop_rect);
+        let lines = self.scan_lines(&left)?;
+        Ok(read_team_list(&lines, species, items))
+    }
+
     /// Reads a team member's summary screen and any visible team-list held items.
     /// `species` are the names to look for; when several show (the member list),
     /// the one on the brightest, greenest box is the one chosen.
@@ -834,9 +877,22 @@ impl Pipeline {
         species: &[String],
         items: &[String],
     ) -> Result<ScanRead, String> {
+        self.scan_frame_strict(image, species, items, true)
+    }
+
+    /// Like `scan_frame_with_items`, but when `allow_move_menu` is `false`
+    /// ignores bare in-battle move menus (used in Doubles so a partner's move
+    /// menu can't be attributed to the wrong battler).
+    pub fn scan_frame_strict(
+        &mut self,
+        image: &Image,
+        species: &[String],
+        items: &[String],
+        allow_move_menu: bool,
+    ) -> Result<ScanRead, String> {
         let lines = self.scan_lines(image)?;
         let team_items = read_team_items(&lines, species, items);
-        let active = if let Some(page) = read_summary(&lines) {
+        let active = if let Some(page) = read_summary_with(&lines, allow_move_menu) {
             let named: Vec<(&Line, String)> = lines
                 .iter()
                 .filter_map(|l| {

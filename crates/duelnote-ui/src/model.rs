@@ -414,6 +414,9 @@ pub struct LiveData {
     /// Moves your battler (the one choosing) has used so far, for the move
     /// slots shown before the calc has anything.
     pub your_moves: Vec<String>,
+    /// Per active slot moves (two slots in doubles), so clicking a battler
+    /// switches the displayed moves even when no calc panel is present.
+    pub your_moves_by_slot: Vec<Vec<String>>,
     /// Set once the battle is over.
     pub result: Option<BattleResult>,
 }

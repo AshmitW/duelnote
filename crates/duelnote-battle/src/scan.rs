@@ -181,6 +181,13 @@ fn first_number(text: &str) -> Option<u16> {
 
 /// What a summary screen shows, if it is one.
 pub fn read_summary(lines: &[Line]) -> Option<Summary> {
+    read_summary_with(lines, true)
+}
+
+/// Reads a summary screen; when `allow_move_menu` is `false`, ignores bare
+/// in-battle move menus (used in Doubles where HUD greenness can't tell which
+/// partner's move menu is open).
+pub fn read_summary_with(lines: &[Line], allow_move_menu: bool) -> Option<Summary> {
     let mut out = Summary {
         ability: value_of(lines, "Ability").filter(|s| !is_ui_label(s)),
         item: clean_item(value_of_any(lines, &["Held Item", "Held Items"])),
@@ -237,7 +244,7 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
             .collect();
         moves.sort_by_key(|l| l.y);
         out.moves = moves.iter().map(|l| l.text.trim().to_string()).collect();
-    } else {
+    } else if allow_move_menu {
         // In battle: each move sits on a row with its PP ("7 /8"), or, in the
         // move menu, just above-left of its maximum PP ("/12").
         let mut found: Vec<&Line> = lines
@@ -272,9 +279,91 @@ pub fn read_summary(lines: &[Line]) -> Option<Summary> {
         }
         found.sort_by_key(|l| l.y);
         out.moves = found.iter().map(|l| l.text.trim().to_string()).collect();
+    } else if out.ability.is_some() || out.item.is_some() || out.has_stats() {
+        // In-battle "Moves & More" summary page (has Ability/Held Item/Stats
+        // alongside `7 /8` PP rows, never bare `/12` MoveMenu buttons).
+        let mut found: Vec<&Line> = lines
+            .iter()
+            .filter(|l| is_pp(&l.text))
+            .filter_map(|p| {
+                lines
+                    .iter()
+                    .filter(|l| {
+                        l.x < p.x
+                            && l.beside(p)
+                            && !is_pp(&l.text)
+                            && !is_number(&l.text)
+                            && !is_ui_label(&l.text)
+                    })
+                    .max_by_key(|l| l.x)
+            })
+            .collect();
+        found.sort_by_key(|l| l.y);
+        out.moves = found.iter().map(|l| l.text.trim().to_string()).collect();
     }
     out.moves.truncate(4);
     (out.has_stats() || out.has_moves()).then_some(out)
+}
+
+/// Reads `(species, optional held_item)` rows from a team list (Team Preview's
+/// left column, Show Summary's left rail, or Box team lists), ordered top to
+/// bottom. Includes members even when they hold no item.
+pub fn read_team_list(
+    lines: &[Line],
+    species: &[String],
+    items: &[String],
+) -> Vec<(String, Option<String>)> {
+    use crate::names::similarity;
+    if species.is_empty() {
+        return Vec::new();
+    }
+    let mut rows: Vec<(u32, String, Option<String>)> = Vec::new();
+    let mut seen_species = std::collections::HashSet::new();
+    for sp_line in lines {
+        let Some(sp) = species_on_line(sp_line, lines, species) else {
+            continue;
+        };
+        let norm_sp = normalize(&sp);
+        if !seen_species.insert(norm_sp) {
+            continue;
+        }
+        let item = if items.is_empty() {
+            None
+        } else {
+            let max_dy = (sp_line.height.max(16) * 3).max(90);
+            let candidate = lines
+                .iter()
+                .filter(|l| l.y > sp_line.y && l.y <= sp_line.y + max_dy)
+                .filter(|l| {
+                    l.x + 120 >= sp_line.x && l.x <= sp_line.x + sp_line.width.max(180) + 160
+                })
+                .min_by_key(|l| l.y - sp_line.y);
+            candidate.and_then(|item_line| {
+                let text = item_line.text.trim();
+                if text.is_empty() || is_ui_label(text) {
+                    return None;
+                }
+                let norm_item = normalize(text);
+                items
+                    .iter()
+                    .find(|it| normalize(it) == norm_item)
+                    .or_else(|| {
+                        items
+                            .iter()
+                            .filter_map(|it| {
+                                let s = similarity(text, it);
+                                (s >= 0.86).then_some((it, s))
+                            })
+                            .max_by(|a, b| a.1.total_cmp(&b.1))
+                            .map(|(it, _)| it)
+                    })
+                    .cloned()
+            })
+        };
+        rows.push((sp_line.y, sp, item));
+    }
+    rows.sort_by_key(|(y, _, _)| *y);
+    rows.into_iter().map(|(_, sp, it)| (sp, it)).collect()
 }
 
 /// Reads `(species, held_item)` pairs from team-list rows (such as Team
@@ -285,52 +374,13 @@ pub fn read_team_items(
     species: &[String],
     items: &[String],
 ) -> Vec<(String, String)> {
-    use crate::names::similarity;
-    if species.is_empty() || items.is_empty() {
+    if items.is_empty() {
         return Vec::new();
     }
-    let mut found = Vec::new();
-    let mut seen_species = std::collections::HashSet::new();
-    for sp_line in lines {
-        let Some(sp) = species_on_line(sp_line, lines, species) else {
-            continue;
-        };
-        let norm_sp = normalize(&sp);
-        if !seen_species.insert(norm_sp) {
-            continue;
-        }
-        let max_dy = (sp_line.height.max(16) * 3).max(90);
-        let candidate = lines
-            .iter()
-            .filter(|l| l.y > sp_line.y && l.y <= sp_line.y + max_dy)
-            .filter(|l| l.x + 120 >= sp_line.x && l.x <= sp_line.x + sp_line.width.max(180) + 160)
-            .min_by_key(|l| l.y - sp_line.y);
-        let Some(item_line) = candidate else {
-            continue;
-        };
-        let text = item_line.text.trim();
-        if text.is_empty() || is_ui_label(text) {
-            continue;
-        }
-        let norm_item = normalize(text);
-        let matched = items
-            .iter()
-            .find(|it| normalize(it) == norm_item)
-            .or_else(|| {
-                items
-                    .iter()
-                    .filter_map(|it| {
-                        let s = similarity(text, it);
-                        (s >= 0.86).then_some((it, s))
-                    })
-                    .max_by(|a, b| a.1.total_cmp(&b.1))
-                    .map(|(it, _)| it)
-            });
-        if let Some(it) = matched {
-            found.push((sp, it.clone()));
-        }
-    }
-    found
+    read_team_list(lines, species, items)
+        .into_iter()
+        .filter_map(|(sp, it)| Some((sp, it?)))
+        .collect()
 }
 
 /// The species a line names, from `species`. Forms count: a form word on
@@ -629,5 +679,23 @@ mod tests {
                 ("Charizard".into(), "Charizardite Y".into()),
             ]
         );
+        // read_team_list keeps members even when they hold no item.
+        let list = read_team_list(&lines, &species, &[]);
+        assert_eq!(list.len(), 6);
+        assert_eq!(list[0], ("Slowbro".into(), None));
+    }
+
+    #[test]
+    fn strict_summary_skips_bare_move_menu_in_doubles() {
+        let move_menu = [
+            line(2576, 388, 145, "Battle Info"),
+            line(2745, 569, 82, "12"),
+            line(2412, 591, 180, "Earthquake"),
+            line(2778, 617, 73, "/12"),
+            line(264, 1086, 160, "Slowbro"),
+            line(710, 1086, 160, "Garchomp"),
+        ];
+        assert!(read_summary_with(&move_menu, true).is_some());
+        assert!(read_summary_with(&move_menu, false).is_none());
     }
 }

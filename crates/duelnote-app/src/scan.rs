@@ -223,6 +223,28 @@ impl ScanState {
         }
     }
 
+    /// Records a member seen on your side of Team Preview, keeping any richer
+    /// item/moves/stats already scanned from Show Summary.
+    pub fn set_preview_member(&mut self, species: &str, item: Option<String>) {
+        if let Some(at) = self.index_of(species) {
+            if let Some(it) = item {
+                self.members[at].item = Some(it);
+            }
+        } else if self.members.len() < 6 {
+            self.members.push(Scanned {
+                species: species.to_string(),
+                item,
+                ..Scanned::default()
+            });
+        }
+    }
+
+    /// Resets scanned members between battles.
+    pub fn clear(&mut self) {
+        self.members.clear();
+        self.last = None;
+    }
+
     pub fn team(&self) -> Vec<TeamMember> {
         self.members
             .iter()

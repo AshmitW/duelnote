@@ -23,6 +23,10 @@ pub struct MonState {
     /// Moves seen, in the order they were first used.
     pub moves: Vec<String>,
     pub item: Option<String>,
+    /// Ability, nature and SPs when read from Team Preview's Show Summary.
+    pub ability: Option<String>,
+    pub nature: Option<String>,
+    pub sps: [u16; 6],
     /// The Mega form, once it has Mega Evolved.
     pub mega: Option<String>,
     /// Seen in battle (sent out), not only at team preview.
@@ -388,6 +392,42 @@ impl BattleState {
                     self.opponent.add_previewed(name);
                 }
                 self.opponent.unrecognised = opponents.iter().filter(|o| o.is_none()).count();
+            }
+            EventKind::OwnPreview { members } => {
+                for m in members {
+                    let idx = match self.own.find(&m.species) {
+                        Some(i) => i,
+                        None => {
+                            self.own.team.push(MonState {
+                                name: m.species.clone(),
+                                previewed: true,
+                                ..MonState::default()
+                            });
+                            self.own.team.len() - 1
+                        }
+                    };
+                    let slot = &mut self.own.team[idx];
+                    slot.previewed = true;
+                    if slot.item.is_none() && m.item.is_some() {
+                        slot.item.clone_from(&m.item);
+                    }
+                    if slot.ability.is_none() && m.ability.is_some() {
+                        slot.ability.clone_from(&m.ability);
+                    }
+                    if slot.nature.is_none() && m.nature.is_some() {
+                        slot.nature.clone_from(&m.nature);
+                    }
+                    if slot.sps == [0; 6] && m.sps != [0; 6] {
+                        slot.sps = m.sps;
+                    }
+                    for mv in &m.moves {
+                        if slot.moves.len() < 4
+                            && !slot.moves.iter().any(|k| names::similarity(k, mv) >= 0.85)
+                        {
+                            slot.moves.push(mv.clone());
+                        }
+                    }
+                }
             }
             EventKind::TurnStarted => {}
             EventKind::Hp { mon, hp } => {

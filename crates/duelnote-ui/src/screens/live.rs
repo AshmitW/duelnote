@@ -296,6 +296,9 @@ impl LiveView {
                 if let Some(p) = d.panels.get(d.chosen) {
                     d.panel = p.clone();
                 }
+                if let Some(moves) = d.your_moves_by_slot.get(d.chosen) {
+                    d.your_moves = moves.clone();
+                }
                 Some((d, false))
             }
             None if self.demo => Some((demo_data(), true)),
@@ -789,6 +792,7 @@ fn demo_data() -> LiveData {
         chosen: 0,
         speed_cue: None,
         your_moves: Vec::new(),
+        your_moves_by_slot: Vec::new(),
         result: None,
     }
 }
@@ -906,6 +910,20 @@ fn demo_doubles_data() -> LiveData {
             "Iron Head".into(),
             "Sucker Punch".into(),
             "Protect".into(),
+        ],
+        your_moves_by_slot: vec![
+            vec![
+                "Kowtow Cleave".into(),
+                "Iron Head".into(),
+                "Sucker Punch".into(),
+                "Protect".into(),
+            ],
+            vec![
+                "Population Bomb".into(),
+                "Follow Me".into(),
+                "Tidy Up".into(),
+                "Protect".into(),
+            ],
         ],
         result: None,
     }
@@ -1125,7 +1143,7 @@ fn side_cards(
         .dense(bp == Breakpoint::Narrow)
         .compact(doubles);
         let card = if doubles {
-            card
+            card.tags(tones)
         } else {
             // Unseen members show as empty slots up to the team's size.
             let size = if side == Side::You { 3 } else { 6 };
@@ -1192,14 +1210,20 @@ fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
     }
     if !demo {
         let slots = (0..4).map(|i| move_slot(i + 1, data.your_moves.get(i).map(String::as_str)));
+        let title = if data.doubles {
+            data.you
+                .active
+                .get(data.chosen)
+                .map(|b| format!("{}'s options", b.name))
+                .unwrap_or_else(|| "Your options".to_string())
+        } else {
+            "Your options".to_string()
+        };
         return div()
             .flex()
             .flex_col()
             .gap(space::S6)
-            .child(
-                SectionLabel::new("Your options")
-                    .note("from your saved team, or as moves are seen"),
-            )
+            .child(SectionLabel::new(title).note("from your saved team, or as moves are seen"))
             .child(div().grid().grid_cols(2).gap(space::S5).children(slots))
             .when(data.your_moves.len() < 4, |el| {
                 el.child(NoticeCard::new(

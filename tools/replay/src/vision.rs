@@ -235,6 +235,16 @@ fn print_event(e: &Event) {
                 .collect();
             format!("preview {format:?}: {}", names.join(", "))
         }
+        EventKind::OwnPreview { members } => {
+            let names: Vec<String> = members
+                .iter()
+                .map(|m| match &m.item {
+                    Some(it) => format!("{} @ {it}", m.species),
+                    None => m.species.clone(),
+                })
+                .collect();
+            format!("own preview: {}", names.join(", "))
+        }
         EventKind::TurnStarted => format!("--- turn {}", e.turn),
         EventKind::Message(m) => format!("{m:?}"),
         EventKind::Hp { mon, hp } => format!("{mon} HP {:?} -> {hp:?}", e.hp_before),

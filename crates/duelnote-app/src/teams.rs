@@ -271,29 +271,51 @@ pub fn teams_data(
     }
 }
 
-/// The saved team that best fits a battle's own side, if any fits.
-pub fn best_team(teams: &[StoredTeam], state: &BattleState) -> Option<i64> {
-    let seen: Vec<String> = state
-        .own
-        .team
-        .iter()
-        .filter(|m| m.seen)
-        .map(|m| display(&m.name))
-        .collect();
-    if seen.is_empty() {
+/// The saved team that best fits a list of species on your side, if any fits.
+pub fn best_team_for_species(
+    teams: &[StoredTeam],
+    species: &[String],
+    doubles: Option<bool>,
+) -> Option<i64> {
+    if species.is_empty() {
         return None;
     }
     // The format is preferred, not required: a team saved without one still matches.
-    let doubles = state.format.map(|f| f == Format::Doubles);
     teams
         .iter()
         .filter_map(|t| {
             let team = parse_team(&t.paste).ok()?;
             let same_format = doubles == Some(t.doubles);
-            duelnote_battle::team::fit(&team, &seen).map(|n| (n, same_format, t.favourite, t.id))
+            duelnote_battle::team::fit(&team, species).map(|n| (n, same_format, t.favourite, t.id))
         })
         .max()
         .map(|(.., id)| id)
+}
+
+/// The saved team that best fits a battle's own side, if any fits.
+pub fn best_team(teams: &[StoredTeam], state: &BattleState) -> Option<i64> {
+    let doubles = state.format.map(|f| f == Format::Doubles);
+    // Prefer matching all known (non-pending) species seen or previewed on your
+    // side; if preview included extra members that don't match, fall back to
+    // the ones actually sent out.
+    let all_known: Vec<String> = state
+        .own
+        .team
+        .iter()
+        .filter(|m| !m.pending && (m.seen || m.previewed))
+        .map(|m| display(&m.name))
+        .collect();
+    if let Some(id) = best_team_for_species(teams, &all_known, doubles) {
+        return Some(id);
+    }
+    let seen: Vec<String> = state
+        .own
+        .team
+        .iter()
+        .filter(|m| !m.pending && m.seen)
+        .map(|m| display(&m.name))
+        .collect();
+    best_team_for_species(teams, &seen, doubles)
 }
 
 #[cfg(test)]
@@ -382,5 +404,38 @@ mod tests {
 
         let state = BattleState::from_events(&events);
         assert_eq!(best_team(&teams, &state), Some(sand));
+    }
+
+    #[test]
+    fn bringing_four_of_six_matches_saved_doubles_team() {
+        let mut store = Store::in_memory().unwrap();
+        let paste = "\
+Greninja @ Life Orb
+- Surf
+
+Garchomp @ Choice Scarf
+- Earthquake
+
+Slowbro @ Slowbronite
+- Scald
+
+Incineroar @ Sitrus Berry
+- Flare Blitz
+
+Maushold @ Wide Lens
+- Population Bomb
+
+Charizard @ Charizardite Y
+- Heat Wave
+";
+        let id = store.save_team("Doubles Main", true, paste, 1).unwrap();
+        let teams = store.teams().unwrap();
+        let events = [
+            ev(0, "Go! Maushold and Incineroar the Festive!"),
+            ev(2, "Go! Slowbro!"),
+            ev(4, "Go! Garchomp!"),
+        ];
+        let state = BattleState::from_events(&events);
+        assert_eq!(best_team(&teams, &state), Some(id));
     }
 }

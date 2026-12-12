@@ -92,6 +92,10 @@ pub enum EventKind {
         format: Format,
         opponents: Vec<Option<String>>,
     },
+    /// Your own team read off Team Preview (and Show Summary) before battle.
+    OwnPreview {
+        members: Vec<crate::team::TeamMember>,
+    },
     /// The players picked their moves and a new turn's messages begin.
     TurnStarted,
     /// A battle message, parsed.

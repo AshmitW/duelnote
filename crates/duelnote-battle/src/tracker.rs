@@ -37,6 +37,10 @@ pub enum Observation {
         format: Format,
         opponents: Vec<Option<String>>,
     },
+    /// Your own team read off Team Preview (and Show Summary) before battle.
+    OwnPreview {
+        members: Vec<crate::team::TeamMember>,
+    },
     /// One HUD box as read.
     Hud {
         side: Side,
@@ -204,6 +208,28 @@ impl Tracker {
                 if let Some(event) = self.hud(time, side, name, hp, confidence) {
                     self.battle_started = true;
                     out.push(event);
+                }
+            }
+            Observation::OwnPreview { members } => {
+                if !members.is_empty() && self.active {
+                    if let Some(ev) = self
+                        .events
+                        .iter_mut()
+                        .find(|e| matches!(e.kind, EventKind::OwnPreview { .. }))
+                    {
+                        ev.kind = EventKind::OwnPreview { members };
+                        let cloned = ev.clone();
+                        self.state = BattleState::from_events(&self.events);
+                        out.push(cloned);
+                    } else {
+                        out.push(self.push(
+                            time,
+                            Some(Side::Own),
+                            EventKind::OwnPreview { members },
+                            None,
+                            1.,
+                        ));
+                    }
                 }
             }
             Observation::Identified {

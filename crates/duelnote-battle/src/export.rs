@@ -93,6 +93,11 @@ pub fn showdown_log(events: &[Event], you: &str) -> String {
                 lines.push("|start".into());
                 started = true;
             }
+            EventKind::OwnPreview { members } => {
+                for m in members {
+                    lines.push(format!("|poke|p1|{}, L50|", display(&m.species)));
+                }
+            }
             EventKind::TurnStarted => {
                 hit_end = [None, None];
                 last_attacked = None;

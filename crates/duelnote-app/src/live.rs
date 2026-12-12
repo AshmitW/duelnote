@@ -47,7 +47,7 @@ use crate::{
     bridge::{apply_advice, live_data, live_panel, preview_data, speed_rows},
     history::last_time,
     scan::Scan,
-    teams::best_team,
+    teams::{best_team, best_team_for_species},
 };
 
 /// How long to wait before trying the phone again.
@@ -960,22 +960,59 @@ fn run(
             if frames.is_multiple_of(SCAN_EVERY) && scan.lock().is_ok_and(|s| s.active) {
                 scan_frame(&mut pipeline, &image, calc.as_ref(), &scan);
             }
-            // During a battle, now and then read the whole screen: an info
-            // screen you open shows your moves, ability, item and stats.
+            // Pre-battle Show Summary or in-battle info screens: read your
+            // team's moves, ability, item and stats when no saved team is
+            // already matched. In Doubles, never read bare MoveMenu frames
+            // (HUD greenness can't tell which partner's moves are open).
             let mut seen_more = false;
-            if !events.is_empty() && frames.is_multiple_of(LIVE_SCAN_EVERY) {
+            let in_battle = !events.is_empty() && pipeline.battle_started();
+            let pre_battle_summary = !events.is_empty()
+                && !pipeline.battle_started()
+                && pipeline.last_screen() != Some(duelnote_vision::ScreenType::TeamPreview);
+            if frames.is_multiple_of(LIVE_SCAN_EVERY)
+                && (pre_battle_summary
+                    || (in_battle && playing(&teams, pipeline.state()).is_none()))
+            {
                 let before = live_scan.lock().map(|s| s.members.len()).unwrap_or(0);
-                // Only your own side's names, so their battlers on the same
-                // screen can't take your moves.
-                let yours: Vec<String> = pipeline
-                    .state()
-                    .own
-                    .team
-                    .iter()
-                    .map(|m| m.name.clone())
-                    .collect();
-                if let Some(c) = calc.as_ref().filter(|_| !yours.is_empty()) {
-                    scan_names(&mut pipeline, &image, c, &live_scan, &yours, false);
+                if let Some(c) = calc.as_ref() {
+                    if pre_battle_summary {
+                        // Show Summary opened from Team Preview: any Champions species can appear.
+                        scan_names(
+                            &mut pipeline,
+                            &image,
+                            c,
+                            &live_scan,
+                            &c.scan_names,
+                            true,
+                            true,
+                        );
+                        let scanned = live_scan.lock().map(|s| s.team()).unwrap_or_default();
+                        if !scanned.is_empty() {
+                            pipeline.observe_own_preview(frame.time, scanned);
+                        }
+                    } else {
+                        // Only your own side's names, so their battlers on the same
+                        // screen can't take your moves.
+                        let yours: Vec<String> = pipeline
+                            .state()
+                            .own
+                            .team
+                            .iter()
+                            .map(|m| m.name.clone())
+                            .collect();
+                        if !yours.is_empty() {
+                            let allow_move_menu = pipeline.state().format != Some(Format::Doubles);
+                            scan_names(
+                                &mut pipeline,
+                                &image,
+                                c,
+                                &live_scan,
+                                &yours,
+                                false,
+                                allow_move_menu,
+                            );
+                        }
+                    }
                 }
                 seen_more = live_scan
                     .lock()
@@ -1075,12 +1112,25 @@ fn run(
                         events: done,
                         crops,
                     } => {
-                        let _ = tx.send(LiveUpdate::Battle(Box::new(live_data(
-                            &done,
-                            Vec::new(),
-                            book.as_ref(),
-                        ))));
-                        let team = playing(&teams, &BattleState::from_events(&done)).map(|t| t.0);
+                        let done_state = BattleState::from_events(&done);
+                        let matched = playing(&teams, &done_state);
+                        let team_for_ui = matched.clone().or_else(|| {
+                            let read = live_scan.lock().ok()?.team();
+                            (!read.is_empty()).then_some((0, read))
+                        });
+                        let panels = calc
+                            .as_ref()
+                            .zip(team_for_ui.as_ref())
+                            .map(|(c, (_, t))| panels_for_state(c, t, &done_state))
+                            .unwrap_or_default();
+                        let mut final_data = live_data(&done, panels, book.as_ref());
+                        fill_slot_moves(
+                            &mut final_data,
+                            team_for_ui.as_ref().map(|(_, t)| t.as_slice()),
+                            &live_scan,
+                        );
+                        let _ = tx.send(LiveUpdate::Battle(Box::new(final_data)));
+                        let team = matched.map(|t| t.0);
                         if let Some(store) = store.as_mut() {
                             match save(store, started_at, what, &done, &crops) {
                                 Ok(id) => {
@@ -1107,6 +1157,9 @@ fn run(
                         }
                         events.clear();
                         looked_up.clear();
+                        if let Ok(mut s) = live_scan.lock() {
+                            s.clear();
+                        }
                         changed = false;
                     }
                     Output::Preview {
@@ -1118,7 +1171,50 @@ fn run(
                         if mode.is_some() {
                             battle_mode = mode;
                         }
-                        let team = store.as_ref().and_then(likely_team);
+                        teams = saved_teams(store.as_ref());
+                        // Point 5: scan your own 6 species + held items from
+                        // the left side of Team Preview.
+                        if let Some(c) = calc.as_ref()
+                            && let Ok(own_rows) =
+                                pipeline.scan_own_preview(&image, &c.scan_names, &c.item_names)
+                            && !own_rows.is_empty()
+                        {
+                            if let Ok(mut s) = live_scan.lock() {
+                                for (sp, item) in own_rows {
+                                    s.set_preview_member(&sp, item);
+                                }
+                            }
+                            let scanned = live_scan.lock().map(|s| s.team()).unwrap_or_default();
+                            if !scanned.is_empty() {
+                                pipeline.observe_own_preview(frame.time, scanned);
+                            }
+                        }
+                        let scanned_team = live_scan.lock().map(|s| s.team()).unwrap_or_default();
+                        let team = if !scanned_team.is_empty() {
+                            let scanned_species: Vec<String> =
+                                scanned_team.iter().map(|m| m.species.clone()).collect();
+                            if let Some(matched) =
+                                best_team_for_species(&teams, &scanned_species, Some(doubles))
+                                    .and_then(|id| teams.iter().find(|t| t.id == id))
+                                    .and_then(|t| {
+                                        Some((
+                                            format!("{}, matched from preview", t.name),
+                                            parse_team(&t.paste).ok()?,
+                                        ))
+                                    })
+                            {
+                                Some(matched)
+                            } else {
+                                let label = if teams.is_empty() {
+                                    "Read from team preview".to_string()
+                                } else {
+                                    "New team from preview".to_string()
+                                };
+                                Some((label, scanned_team))
+                            }
+                        } else {
+                            store.as_ref().and_then(likely_team)
+                        };
                         let mut data = preview_data(
                             doubles,
                             &slots,
@@ -1129,7 +1225,22 @@ fn run(
                         // named, so they are worked out again only then.
                         let names: Vec<String> =
                             data.theirs.iter().filter_map(|s| s.name.clone()).collect();
-                        let key = (names.clone(), team.as_ref().map(|(n, _)| n.clone()));
+                        let key = (
+                            names.clone(),
+                            team.as_ref().map(|(n, t)| {
+                                format!(
+                                    "{n}:{}",
+                                    t.iter()
+                                        .map(|m| format!(
+                                            "{}@{}",
+                                            m.species,
+                                            m.item.as_deref().unwrap_or("")
+                                        ))
+                                        .collect::<Vec<_>>()
+                                        .join(",")
+                                )
+                            }),
+                        );
                         if preview_cache.as_ref().map(|c| &c.0) != Some(&key) {
                             let yours = team.as_ref().map_or(&[][..], |t| t.1.as_slice());
                             let worked = calc.as_ref().and_then(|c| {
@@ -1215,17 +1326,11 @@ fn run(
                     .map(|(_, t)| t.iter().map(|m| m.species.clone()).collect())
                     .unwrap_or_else(|| saved_species(&teams));
                 offer_likely(&mut data, pipeline.state(), calc.as_ref(), &own);
-                // Moves read off an info screen count as seen too.
-                if let Some(active) = data.you.active.first()
-                    && let Ok(s) = live_scan.lock()
-                    && let Some(m) = s
-                        .members
-                        .iter()
-                        .find(|m| duelnote_battle::names::same_mon(&active.name, &m.species))
-                    && m.moves.len() > data.your_moves.len()
-                {
-                    data.your_moves = m.moves.clone();
-                }
+                fill_slot_moves(
+                    &mut data,
+                    team.as_ref().map(|(_, t)| t.as_slice()),
+                    &live_scan,
+                );
                 data.speed_cue = calc
                     .as_ref()
                     .zip(team.as_ref())
@@ -1372,7 +1477,7 @@ fn scan_frame(pipeline: &mut Pipeline, image: &Image, calc: Option<&Calc>, scan:
         );
         return;
     };
-    scan_names(pipeline, image, c, scan, &c.scan_names, true);
+    scan_names(pipeline, image, c, scan, &c.scan_names, true, true);
 }
 
 /// Reads a summary and any visible team-list held items into `scan`, for
@@ -1384,8 +1489,9 @@ fn scan_names(
     scan: &Scan,
     names: &[String],
     create_items: bool,
+    allow_move_menu: bool,
 ) {
-    let read = pipeline.scan_frame_with_items(image, names, &c.item_names);
+    let read = pipeline.scan_frame_strict(image, names, &c.item_names, allow_move_menu);
     crate::diag::changed("scan", &scan_note(&read));
     let Ok(read) = read else {
         return;
@@ -1427,9 +1533,44 @@ fn scan_names(
     }
 }
 
+/// Populates `your_moves_by_slot` (and `your_moves` for slot 0) for every
+/// active battler on your side from the matched saved team or scanned summary.
+fn fill_slot_moves(data: &mut LiveData, team: Option<&[TeamMember]>, live_scan: &Scan) {
+    let scanned = live_scan.lock().ok().map(|s| s.team()).unwrap_or_default();
+    if data.your_moves_by_slot.len() < data.you.active.len() {
+        data.your_moves_by_slot
+            .resize(data.you.active.len(), Vec::new());
+    }
+    for (slot, active) in data.you.active.iter().enumerate() {
+        let from_team = team
+            .and_then(|t| {
+                t.iter()
+                    .find(|m| duelnote_battle::names::same_mon(&active.name, &m.species))
+            })
+            .filter(|m| !m.moves.is_empty())
+            .map(|m| m.moves.clone());
+        let from_scan = scanned
+            .iter()
+            .find(|m| duelnote_battle::names::same_mon(&active.name, &m.species))
+            .filter(|m| !m.moves.is_empty())
+            .map(|m| m.moves.clone());
+        if let Some(moves) = from_team.or(from_scan)
+            && moves.len() >= data.your_moves_by_slot[slot].len()
+        {
+            data.your_moves_by_slot[slot] = moves;
+        }
+    }
+    if let Some(first) = data.your_moves_by_slot.first() {
+        data.your_moves = first.clone();
+    }
+}
+
 /// A panel for each of your battlers on the field, by slot.
 fn panels_for(c: &Calc, team: &[TeamMember], pipeline: &Pipeline) -> Vec<Option<LivePanel>> {
-    let state = pipeline.state();
+    panels_for_state(c, team, pipeline.state())
+}
+
+fn panels_for_state(c: &Calc, team: &[TeamMember], state: &BattleState) -> Vec<Option<LivePanel>> {
     let slots = if state.format == Some(Format::Doubles) {
         2
     } else {
@@ -1524,6 +1665,44 @@ mod tests {
                 &popular
             )),
             ["Primarina", "Incineroar", "Garchomp"]
+        );
+    }
+
+    #[test]
+    fn fill_slot_moves_populates_each_doubles_partner_independently() {
+        let mut data = live_data(&[], Vec::new(), None);
+        data.doubles = true;
+        data.you.active = vec![
+            duelnote_ui::model::BattlerData {
+                name: "Slowbro".into(),
+                health: duelnote_ui::model::HealthData::Unknown,
+                previous: None,
+                tags: Vec::new(),
+                shown: None,
+                ask: None,
+            },
+            duelnote_ui::model::BattlerData {
+                name: "Garchomp".into(),
+                health: duelnote_ui::model::HealthData::Unknown,
+                previous: None,
+                tags: Vec::new(),
+                shown: None,
+                ask: None,
+            },
+        ];
+        let team = parse_team(
+            "Slowbro\n- Scald\n- Calm Mind\n- Slack Off\n- Grass Knot\n\nGarchomp\n- Earthquake\n- Dragon Claw\n- Rock Slide\n- Poison Jab\n",
+        )
+        .unwrap();
+        let scan = Scan::default();
+        fill_slot_moves(&mut data, Some(&team), &scan);
+        assert_eq!(
+            data.your_moves_by_slot[0],
+            ["Scald", "Calm Mind", "Slack Off", "Grass Knot"]
+        );
+        assert_eq!(
+            data.your_moves_by_slot[1],
+            ["Earthquake", "Dragon Claw", "Rock Slide", "Poison Jab"]
         );
     }
 }

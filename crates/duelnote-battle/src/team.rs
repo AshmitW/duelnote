@@ -217,21 +217,32 @@ pub fn write_team(team: &[TeamMember]) -> String {
 
 /// How well a saved team fits the species seen on your side so far: the
 /// number seen that are in it, or `None` when any seen one is missing.
+/// Matches by species name or saved nickname.
 pub fn fit(team: &[TeamMember], seen: &[String]) -> Option<usize> {
     seen.iter()
-        .all(|s| team.iter().any(|m| crate::names::same_mon(s, &m.species)))
+        .all(|s| {
+            team.iter().any(|m| {
+                crate::names::same_mon(s, &m.species)
+                    || m.nickname
+                        .as_deref()
+                        .is_some_and(|n| crate::names::same_mon(s, n))
+            })
+        })
         .then_some(seen.len())
 }
 
-/// A team made from what a battle showed of your side: species, the items
-/// and moves seen. Spreads are unknown, so they are left at zero.
+/// A team made from what a battle (and team preview) showed of your side:
+/// species, items, abilities, spreads and moves seen.
 pub fn draft(side: &crate::state::SideState) -> Vec<TeamMember> {
     side.team
         .iter()
-        .filter(|m| m.seen)
+        .filter(|m| m.seen || m.previewed)
         .map(|m| TeamMember {
             species: crate::names::display(&m.name),
             item: m.item.clone(),
+            ability: m.ability.clone(),
+            nature: m.nature.clone(),
+            sps: m.sps,
             moves: m.moves.clone(),
             ..TeamMember::default()
         })
