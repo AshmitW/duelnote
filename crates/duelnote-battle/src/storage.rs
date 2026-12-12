@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
-    event::{Event, Format, Outcome},
+    event::{Event, EventKind, Format, Outcome},
     state::BattleState,
 };
 
@@ -88,6 +88,20 @@ impl Filter {
 
 pub struct Store {
     db: Connection,
+}
+
+/// True when an event list contains only team-preview / end markers and no
+/// actual battle messages, HUD readings, or turns.
+pub fn is_preview_only(events: &[Event]) -> bool {
+    !events.iter().any(|e| {
+        matches!(
+            e.kind,
+            EventKind::Message(_)
+                | EventKind::Hp { .. }
+                | EventKind::TurnStarted
+                | EventKind::Identified { .. }
+        )
+    })
 }
 
 /// Where a store at schema `version` is copied before being upgraded:
@@ -255,6 +269,23 @@ impl Store {
                     made_at INTEGER NOT NULL,
                     PRIMARY KEY (side, trainer, shown)
                 );",
+            )?;
+        }
+        if version < 8 {
+            // Remove empty 0-turn unfinished preview-only stubs left behind by
+            // the pre-1.62.0 split-preview bug (no opponent, no outcome, 0 turns,
+            // and no message/HUD/turn events).
+            self.db.execute(
+                "DELETE FROM battles
+                 WHERE turns = 0 AND outcome IS NULL AND opponent IS NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM events
+                       WHERE events.battle_id = battles.id
+                         AND events.kind NOT LIKE '{\"Preview\":%'
+                         AND events.kind NOT LIKE '{\"OwnPreview\":%'
+                         AND events.kind NOT LIKE '{\"Ended\":%'
+                   )",
+                [],
             )?;
         }
         self.db
@@ -1103,6 +1134,90 @@ mod tests {
         );
         assert_eq!((version, battles), (SCHEMA_VERSION - 1, 1));
         drop((store, copy));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn is_preview_only_distinguishes_stubs_from_real_battles() {
+        let stub = vec![
+            Event {
+                turn: 0,
+                time_ms: 0,
+                side: None,
+                kind: EventKind::Preview {
+                    format: Format::Doubles,
+                    opponents: vec![Some("farigiraf".into()), Some("rillaboom".into())],
+                },
+                raw: None,
+                confidence: 1.0,
+                hp_before: None,
+                hp_after: None,
+            },
+            Event {
+                turn: 0,
+                time_ms: 1000,
+                side: None,
+                kind: EventKind::Ended { outcome: None },
+                raw: None,
+                confidence: 1.0,
+                hp_before: None,
+                hp_after: None,
+            },
+        ];
+        assert!(is_preview_only(&stub));
+        assert!(!is_preview_only(&events()));
+    }
+
+    #[test]
+    fn schema_8_migration_removes_preview_only_stub_and_keeps_real_casual_battle() {
+        let dir = scratch("prune_stubs");
+        let path = dir.join("battles.db");
+        {
+            let mut store = Store::open(&path).unwrap();
+            let stub = vec![
+                Event {
+                    turn: 0,
+                    time_ms: 0,
+                    side: None,
+                    kind: EventKind::Preview {
+                        format: Format::Doubles,
+                        opponents: vec![Some("farigiraf".into()), Some("rillaboom".into())],
+                    },
+                    raw: None,
+                    confidence: 1.0,
+                    hp_before: None,
+                    hp_after: None,
+                },
+                Event {
+                    turn: 0,
+                    time_ms: 1000,
+                    side: None,
+                    kind: EventKind::Ended { outcome: None },
+                    raw: None,
+                    confidence: 1.0,
+                    hp_before: None,
+                    hp_after: None,
+                },
+            ];
+            let stub_id = store.save(1_000, "phone", &stub).unwrap();
+            store
+                .set_battle_meta(stub_id, Some("casual"), Some("M-D"))
+                .unwrap();
+            let real_id = store.save(2_000, "phone", &events()).unwrap();
+            store
+                .set_battle_meta(real_id, Some("casual"), Some("M-D"))
+                .unwrap();
+            assert_eq!(store.list().unwrap().len(), 2);
+            // Simulate upgrading a schema 7 store that already contained the stub.
+            store.db.pragma_update(None, "user_version", 7).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let list = store.list().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].mode.as_deref(), Some("casual"));
+        assert_eq!(list[0].regulation.as_deref(), Some("M-D"));
+        assert_eq!(list[0].turns, 2);
+        drop(store);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

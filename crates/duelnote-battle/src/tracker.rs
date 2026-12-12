@@ -166,10 +166,14 @@ impl Tracker {
                 if self.active && !self.battle_started {
                     // Returned to team preview from stats/summary pages: keep
                     // the same battle and merge any newly-recognised slots.
+                    // If the format changed or multiple slots disagree, the old
+                    // preview was cancelled before battle started: drop it and
+                    // start fresh instead of mixing two opponents' teams.
                     if let Some(EventKind::Preview {
                         format: prev_fmt,
                         opponents: prev_opp,
                     }) = self.events.first_mut().map(|e| &mut e.kind)
+                        && same_preview(*prev_fmt, prev_opp, format, &opponents)
                     {
                         *prev_fmt = format;
                         for (i, slot) in opponents.into_iter().enumerate() {
@@ -513,6 +517,29 @@ impl Tracker {
     }
 }
 
+/// True when a second team-preview reading looks like a return to the same
+/// battle's preview (e.g. after checking Show Summary) rather than a new match
+/// after backing out or disconnecting before leads.
+fn same_preview(
+    prev_fmt: Format,
+    prev_opp: &[Option<String>],
+    next_fmt: Format,
+    next_opp: &[Option<String>],
+) -> bool {
+    if prev_fmt != next_fmt {
+        return false;
+    }
+    let mismatches = prev_opp
+        .iter()
+        .zip(next_opp)
+        .filter(|(a, b)| match (a, b) {
+            (Some(x), Some(y)) => !names::same_mon(x, y),
+            _ => false,
+        })
+        .count();
+    mismatches <= 1
+}
+
 /// The side a message is about, when it names one.
 fn side_of(message: &Message) -> Option<Side> {
     match message {
@@ -769,5 +796,47 @@ mod tests {
         assert!(slowbro.moves.contains(&"Scald".to_string()));
         let farigiraf = t.state().mon(Side::Opponent, "Farigiraf").unwrap();
         assert_eq!(farigiraf.status, Some(crate::message::Status::Burn));
+    }
+
+    #[test]
+    fn different_preview_after_cancelled_preview_drops_stub_and_starts_fresh() {
+        let mut t = Tracker::new();
+        // Match 1 preview, then player cancels/disconnects before leads.
+        t.observe(
+            s(0),
+            Observation::Preview {
+                format: Format::Doubles,
+                opponents: vec![
+                    Some("farigiraf".into()),
+                    Some("grapploct".into()),
+                    Some("kingambit".into()),
+                    Some("rillaboom".into()),
+                ],
+            },
+        );
+        // Match 2 preview with a different opponent team (slot 3 still unrecognised).
+        t.observe(
+            s(40),
+            Observation::Preview {
+                format: Format::Doubles,
+                opponents: vec![
+                    Some("garchomp".into()),
+                    Some("incineroar".into()),
+                    Some("charizard".into()),
+                    None,
+                ],
+            },
+        );
+        // Cancelled match 1 must not be emitted as a finished 0-turn battle.
+        assert!(t.take_finished().is_empty());
+        // Match 2 must not inherit slot 3 ("rillaboom") from match 1.
+        let opp_names: Vec<&str> = t
+            .state()
+            .opponent
+            .team
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect();
+        assert_eq!(opp_names, vec!["garchomp", "incineroar", "charizard"]);
     }
 }

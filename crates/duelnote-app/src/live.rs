@@ -1112,6 +1112,15 @@ fn run(
                         events: done,
                         crops,
                     } => {
+                        if duelnote_battle::storage::is_preview_only(&done) {
+                            events.clear();
+                            looked_up.clear();
+                            if let Ok(mut s) = live_scan.lock() {
+                                s.clear();
+                            }
+                            changed = false;
+                            continue;
+                        }
                         let done_state = BattleState::from_events(&done);
                         let matched = playing(&teams, &done_state);
                         let team_for_ui = matched.clone().or_else(|| {
