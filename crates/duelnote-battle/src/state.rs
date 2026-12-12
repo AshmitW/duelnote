@@ -406,6 +406,13 @@ impl BattleState {
                             s.active.iter_mut().take(slots).find(|a| a.is_none())
                         {
                             *free = Some(i);
+                        } else if let Some(fainted) = s
+                            .active
+                            .iter_mut()
+                            .take(slots)
+                            .find(|a| a.is_some_and(|j| s.team[j].fainted))
+                        {
+                            *fainted = Some(i);
                         }
                     }
                 }
@@ -424,13 +431,16 @@ impl BattleState {
     }
 
     fn apply_message(&mut self, message: &Message) {
-        let slots = self.slots();
         match message {
             Message::SentOut {
                 side,
                 trainer,
                 mons,
             } => {
+                if self.format.is_none() && mons.len() == 2 {
+                    self.format = Some(Format::Doubles);
+                }
+                let slots = self.slots();
                 let s = self.side_mut(*side);
                 if trainer.is_some() {
                     s.trainer.clone_from(trainer);
@@ -495,6 +505,22 @@ impl BattleState {
                     self.mon_mut(mon).status = Some(*status);
                 }
             }
+            Message::CuredStatus { mon, status } => {
+                let m = self.mon_mut(mon);
+                if m.status == Some(*status) {
+                    m.status = None;
+                }
+            }
+            Message::StatusDamage { mon, status } => {
+                if let Some(status) = status
+                    && *status != Status::Confusion
+                {
+                    let m = self.mon_mut(mon);
+                    if m.status.is_none() {
+                        m.status = Some(*status);
+                    }
+                }
+            }
             Message::WeatherStarted(w) => {
                 self.field.weather = Some(*w);
                 self.field.weather_since = self.turn;
@@ -548,6 +574,19 @@ impl BattleState {
             | Message::Protected { .. }
             | Message::LostHp { .. }
             | Message::EnergyDrained { .. }
+            | Message::HpRestored { .. }
+            | Message::WeatherDamage { .. }
+            | Message::FlashFire { .. }
+            | Message::MoveFailed { .. }
+            | Message::SealedMoves { .. }
+            | Message::ChoiceLocked { .. }
+            | Message::MenuNotice(_)
+            | Message::CannotMove { .. }
+            | Message::MoveEffect { .. }
+            | Message::Hazard { .. }
+            | Message::HazardDamage { .. }
+            | Message::FieldCleared
+            | Message::TimeOut
             | Message::AutoChosen
             | Message::Unknown(_) => {}
         }

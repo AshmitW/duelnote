@@ -1,9 +1,14 @@
 //! `--vision`: runs the screen reader over the frames and prints what changes.
 
-use std::path::Path;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use duelnote_battle::{
     event::{Event, EventKind, Side},
+    rules::RuleData,
     state::BattleState,
     storage::Store,
 };
@@ -34,14 +39,14 @@ impl VisionLog {
             Some(store) => store.learned_icons().map_err(|e| e.to_string())?,
             None => Vec::new(),
         };
-        let pipeline = Pipeline::new(Config {
+        let mut pipeline = Pipeline::new(Config {
             models: models.to_path_buf(),
             icons: Some(models.join("../icon-cache")),
             keep_crops: battle_only,
             fixes,
             learned,
         })?;
-        let mut pipeline = pipeline;
+        pipeline.set_rules(load_replay_rules());
         if battle_only {
             pipeline.record_observations();
         }
@@ -101,6 +106,63 @@ struct Saved {
     end: u64,
 }
 
+/// Loads Champions dex move names and learnsets from `duelnote-data/out/` (or
+/// the user's cached packs) so the replay tool runs the same rule checker as
+/// the app.
+fn load_replay_rules() -> RuleData {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pack_dirs: Vec<PathBuf> = [
+        root.join("duelnote-data/out"),
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|h| h.join(".local/share/duelnote/packs/duelnote"))
+            .unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|p| p.is_dir())
+    .collect();
+
+    if let Some(ls_path) = pack_dirs
+        .iter()
+        .map(|d| d.join("learnsets/champions.json"))
+        .find(|p| p.is_file())
+        && let Ok(text) = std::fs::read_to_string(&ls_path)
+        && let Ok(map) = serde_json::from_str::<HashMap<String, Vec<String>>>(&text)
+    {
+        let map = Arc::new(map);
+        duelnote_battle::names::set_move_check(Box::new(move |species, mv| {
+            let sp = duelnote_battle::names::normalize(species);
+            let mv = duelnote_battle::names::normalize(mv);
+            let list = map.get(&sp).or_else(|| {
+                let base = species.split('-').next().unwrap_or(species);
+                map.get(&duelnote_battle::names::normalize(base))
+            })?;
+            Some(list.iter().any(|m| m == &mv))
+        }));
+    }
+
+    let known_moves = pack_dirs
+        .iter()
+        .map(|d| d.join("dex/champions.json"))
+        .find(|p| p.is_file())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| {
+            v.get("moves")?.as_object().map(|m| {
+                m.values()
+                    .filter_map(|mv| mv.get("name")?.as_str().map(String::from))
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+
+    RuleData {
+        own_team: Vec::new(),
+        own_team_matched: false,
+        known_moves,
+    }
+}
+
 /// Rebuilds the battles from saved observations, without the video: for
 /// changes to the battle logic only. Prints and stores them like `--battle`.
 pub fn replay_saved(path: &Path, db: &Path) -> Result<(), String> {
@@ -110,6 +172,7 @@ pub fn replay_saved(path: &Path, db: &Path) -> Result<(), String> {
     let saved: Saved = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let mut store = Store::open(db).map_err(|e| e.to_string())?;
     let mut tracker = duelnote_battle::tracker::Tracker::new();
+    tracker.set_rules(load_replay_rules());
     for (ms, o) in saved.observations {
         tracker.observe(Duration::from_millis(ms), o);
     }

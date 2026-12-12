@@ -5,17 +5,16 @@ use std::{collections::VecDeque, time::Duration};
 
 use crate::{image::Image, profile::Profile};
 
-/// Crops kept while waiting for their message to be voted in. A message is
-/// voted within a few seconds of first showing, so this covers it easily.
-const KEEP: usize = 32;
+/// Crops kept in memory while waiting for their message to be voted in or
+/// reread if a rule check flags it.
+const KEEP: usize = 48;
 
-/// Crops are stored at half size: still legible, a quarter of the bytes.
+/// Evidence PNGs are stored at half size: still legible, a quarter of the bytes.
 const SCALE: u32 = 2;
 
 #[derive(Default)]
 pub struct EvidenceKeeper {
     recent: VecDeque<(Duration, Image)>,
-    last_text: Option<String>,
 }
 
 impl EvidenceKeeper {
@@ -23,8 +22,9 @@ impl EvidenceKeeper {
         Self::default()
     }
 
-    /// Looks at one frame and what message was read on it. Keeps a crop only
-    /// when a new message first appears, which is the time the voter reports.
+    /// Keeps the full-resolution message band crop for every frame where a
+    /// message was read, so both evidence crops (taken at the settled middle
+    /// frame) and rule-breaker rereads have clean pixels in memory.
     /// `flipped`: the frame is upside down (the phone held the other way).
     pub fn frame(
         &mut self,
@@ -34,9 +34,7 @@ impl EvidenceKeeper {
         message: Option<&str>,
         flipped: bool,
     ) {
-        let new = message.is_some_and(|t| self.last_text.as_deref() != Some(t));
-        self.last_text = message.map(str::to_string);
-        if !new {
+        if message.is_none() {
             return;
         }
         let Ok(region) = profile.region("message") else {
@@ -51,23 +49,57 @@ impl EvidenceKeeper {
         if flipped {
             crop = crop.rotate_180();
         }
-        let small = crop.resize((crop.width / SCALE).max(1), (crop.height / SCALE).max(1));
-        self.recent.push_back((time, small));
+        self.recent.push_back((time, crop));
         while self.recent.len() > KEEP {
             self.recent.pop_front();
         }
     }
 
-    /// The crop for a message first read at `time`, as PNG.
+    /// The crop closest to `time` (within 2 seconds), downscaled and encoded
+    /// as PNG for storage.
+    pub fn take_near(&mut self, time: Duration) -> Option<Vec<u8>> {
+        let (idx, _) = self
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(i, (t, _))| (i, t.abs_diff(time)))
+            .filter(|&(_, d)| d <= Duration::from_secs(2))
+            .min_by_key(|&(_, d)| d)?;
+        let (_, crop) = self.recent.remove(idx)?;
+        let small = crop.resize((crop.width / SCALE).max(1), (crop.height / SCALE).max(1));
+        encode_png(&small)
+    }
+
+    /// The crop for a message at exact `time`, as PNG.
     pub fn take(&mut self, time: Duration) -> Option<Vec<u8>> {
         let i = self.recent.iter().position(|(t, _)| *t == time)?;
-        let (_, image) = self.recent.remove(i)?;
-        encode_png(&image)
+        let (_, crop) = self.recent.remove(i)?;
+        let small = crop.resize((crop.width / SCALE).max(1), (crop.height / SCALE).max(1));
+        encode_png(&small)
+    }
+
+    /// Up to 3 evenly-spaced settled crops within `[start, end]`, for rereading
+    /// a message that failed the rule checker.
+    pub fn crops_in_range(&self, start: Duration, end: Duration) -> Vec<Image> {
+        let matches: Vec<&Image> = self
+            .recent
+            .iter()
+            .filter(|(t, _)| *t >= start && *t <= end)
+            .map(|(_, img)| img)
+            .collect();
+        match matches.len() {
+            0 => Vec::new(),
+            1..=3 => matches.into_iter().cloned().collect(),
+            n => vec![
+                matches[n / 4].clone(),
+                matches[n / 2].clone(),
+                matches[(n * 3) / 4].clone(),
+            ],
+        }
     }
 
     pub fn clear(&mut self) {
         self.recent.clear();
-        self.last_text = None;
     }
 }
 
@@ -102,7 +134,7 @@ mod tests {
             Some("Latias used Psychic!"),
             false,
         );
-        assert!(keeper.take(ms(200)).is_none());
+        assert!(keeper.take(ms(200)).is_some());
         let png = keeper.take(ms(100)).unwrap();
         assert_eq!(&png[1..4], b"PNG");
         assert!(keeper.take(ms(100)).is_none());

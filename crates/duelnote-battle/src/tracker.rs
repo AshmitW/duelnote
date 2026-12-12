@@ -10,6 +10,7 @@ use crate::{
     event::{Event, EventKind, Format, Hp, Outcome, Side},
     message::{self, Message},
     names,
+    rules::{self, CheckResult, RuleData},
     state::BattleState,
 };
 
@@ -42,6 +43,8 @@ pub enum Observation {
         name: String,
         hp: String,
         confidence: f32,
+        #[serde(default)]
+        slot: Option<u8>,
     },
     /// A message that has finished showing.
     Message { text: String, confidence: f32 },
@@ -51,6 +54,9 @@ pub enum Observation {
         name: String,
         species: String,
     },
+    /// Lines read off the game's own battle log during a battle, used to
+    /// resolve unclear readings and fill gaps for `turn`.
+    BattleLog { turn: u16, lines: Vec<String> },
 }
 
 #[derive(Default)]
@@ -58,17 +64,38 @@ pub struct Tracker {
     events: Vec<Event>,
     state: BattleState,
     active: bool,
+    /// True once at least one battle message, HUD box or turn has been seen
+    /// since `start`. Returning to team preview before this stays in the same
+    /// battle rather than splitting it.
+    battle_started: bool,
     format: Option<Format>,
-    /// The players were seen choosing since the last message.
+    /// The players were seen choosing since the last turn began, and when that
+    /// choosing phase first appeared. Messages whose timestamp is earlier than
+    /// `choosing_since` started during the previous turn and never open a new one.
     choosing: bool,
+    choosing_since: Option<Duration>,
     /// The last reading of each HUD box, to tell when it has settled.
     hud: HashMap<(Side, String), String>,
+    rules: RuleData,
     finished: Vec<Vec<Event>>,
 }
 
 impl Tracker {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_rules(&mut self, rules: RuleData) {
+        self.rules = rules;
+    }
+
+    pub fn rules(&self) -> &RuleData {
+        &self.rules
+    }
+
+    /// True once the battle has left team preview and recorded battle activity.
+    pub fn battle_started(&self) -> bool {
+        self.battle_started
     }
 
     /// The current battle's events so far.
@@ -90,6 +117,14 @@ impl Tracker {
         if !self.active {
             return Vec::new();
         }
+        if !self.battle_started {
+            // Only team preview was seen (e.g. disconnected before leads):
+            // drop the empty preview stub instead of saving a 0-turn battle.
+            self.active = false;
+            self.events.clear();
+            self.state = BattleState::default();
+            return Vec::new();
+        }
         let event = self.event(time, None, EventKind::Ended { outcome: None }, None, 1.);
         self.close();
         vec![event]
@@ -101,18 +136,54 @@ impl Tracker {
             Observation::Screen { phase, format } => {
                 if format.is_some() {
                     self.format = format;
+                    if self.active && self.state.format.is_none() {
+                        self.state.format = format;
+                    }
                 }
                 match phase {
-                    Phase::Choosing => self.choosing = true,
-                    Phase::Results if self.active => {
+                    Phase::Choosing => {
+                        self.choosing = true;
+                        self.choosing_since.get_or_insert(time);
+                    }
+                    Phase::Results if self.active && self.battle_started => {
                         let outcome = self.state.outcome;
                         out.push(self.push(time, None, EventKind::Ended { outcome }, None, 1.));
                         self.close();
+                    }
+                    Phase::Results if self.active => {
+                        self.active = false;
+                        self.events.clear();
+                        self.state = BattleState::default();
                     }
                     _ => {}
                 }
             }
             Observation::Preview { format, opponents } => {
+                if self.active && !self.battle_started {
+                    // Returned to team preview from stats/summary pages: keep
+                    // the same battle and merge any newly-recognised slots.
+                    if let Some(EventKind::Preview {
+                        format: prev_fmt,
+                        opponents: prev_opp,
+                    }) = self.events.first_mut().map(|e| &mut e.kind)
+                    {
+                        *prev_fmt = format;
+                        for (i, slot) in opponents.into_iter().enumerate() {
+                            if let Some(name) = slot {
+                                if i < prev_opp.len() {
+                                    prev_opp[i] = Some(name);
+                                } else {
+                                    prev_opp.push(Some(name));
+                                }
+                            }
+                        }
+                        self.state = BattleState::from_events(&self.events);
+                        if let Some(ev) = self.events.first().cloned() {
+                            out.push(ev);
+                        }
+                        return out;
+                    }
+                }
                 out.extend(self.finish(time));
                 self.start(Some(format));
                 out.push(self.push(
@@ -128,8 +199,10 @@ impl Tracker {
                 name,
                 hp,
                 confidence,
+                ..
             } => {
                 if let Some(event) = self.hud(time, side, name, hp, confidence) {
+                    self.battle_started = true;
                     out.push(event);
                 }
             }
@@ -139,6 +212,7 @@ impl Tracker {
                 species,
             } => {
                 if self.active {
+                    self.battle_started = true;
                     out.push(self.push(
                         time,
                         Some(side),
@@ -148,25 +222,61 @@ impl Tracker {
                     ));
                 }
             }
+            Observation::BattleLog { turn, lines } => {
+                if self.active && self.battle_started && turn <= self.state.turn {
+                    out.extend(self.apply_battle_log(time, turn, lines));
+                }
+            }
             Observation::Message { text, confidence } => {
-                let parsed = message::parse(&text);
+                let raw_parsed = message::parse(&text);
+                let hud_noise = rules::looks_like_hud_noise(&text);
                 // Unrecognised short readings ("N WAW" off the edge of a bar)
                 // are scenery, not messages: one would start a turn of its own.
                 let letters = text.chars().filter(|c| c.is_alphabetic()).count();
-                if matches!(parsed, Message::Unknown(_))
+                if matches!(raw_parsed, Message::Unknown(_))
+                    && !hud_noise
                     && (text.split_whitespace().count() < 3 || letters < 8)
                 {
                     return out;
                 }
+                let (parsed, effective_conf, rule_broken) =
+                    match rules::check_message(&self.rules, &self.state, &text) {
+                        CheckResult::Valid(m) => (m, confidence, false),
+                        CheckResult::Unclear(_) => {
+                            // Never drop a reading and never use a rule-breaking
+                            // reading as-is: keep it as unclear for checking.
+                            let broken = !matches!(raw_parsed, Message::Unknown(_)) || hud_noise;
+                            (
+                                Message::Unknown(text.clone()),
+                                if broken {
+                                    confidence.min(0.35)
+                                } else {
+                                    confidence
+                                },
+                                broken,
+                            )
+                        }
+                    };
                 if !self.active {
-                    // Footage that starts mid-battle: begin on the first message.
-                    if matches!(parsed, Message::Unknown(_)) {
+                    // Footage that starts mid-battle: begin on the first valid
+                    // battle message (ignoring NPC/lobby dialogue and menu popups).
+                    if matches!(
+                        parsed,
+                        Message::Unknown(_) | Message::MenuNotice(_) | Message::ChoiceLocked { .. }
+                    ) {
                         return out;
                     }
                     self.start(self.format);
                 }
-                if self.choosing {
+                self.battle_started = true;
+                // A message that first appeared before Choosing started belongs
+                // to the previous turn; end-of-turn lines, menu notices and
+                // rule-broken readings can never open a new turn.
+                let after_choosing = self.choosing_since.is_none_or(|t| time >= t);
+                let opens_turn = rules::can_open_turn(&parsed) && !rule_broken;
+                if self.choosing && after_choosing && opens_turn {
                     self.choosing = false;
+                    self.choosing_since = None;
                     self.state.turn += 1;
                     out.push(self.push(time, None, EventKind::TurnStarted, None, 1.));
                 }
@@ -177,7 +287,7 @@ impl Tracker {
                     side,
                     EventKind::Message(parsed),
                     Some(text),
-                    confidence,
+                    effective_conf,
                 ));
                 if ends {
                     let outcome = self.state.outcome;
@@ -187,6 +297,89 @@ impl Tracker {
             }
         }
         out
+    }
+
+    /// Resolves unclear lines and fills missing messages in `turn` from the
+    /// game's own battle log.
+    fn apply_battle_log(&mut self, time: Duration, turn: u16, lines: Vec<String>) -> Vec<Event> {
+        let mut added = Vec::new();
+        let mut changed = false;
+        for line in lines {
+            let CheckResult::Valid(msg) = rules::check_message(&self.rules, &self.state, &line)
+            else {
+                continue;
+            };
+            if matches!(
+                msg,
+                Message::Unknown(_) | Message::MenuNotice(_) | Message::ChoiceLocked { .. }
+            ) {
+                continue;
+            }
+            // Locate events belonging to `turn`.
+            let indices: Vec<usize> = self
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.turn == turn)
+                .map(|(i, _)| i)
+                .collect();
+            // Already recorded? Upgrade confidence if it was marked unclear.
+            if let Some(&idx) = indices.iter().find(|&&i| {
+                let e = &self.events[i];
+                matches!(&e.kind, EventKind::Message(m) if *m == msg)
+                    || e.raw
+                        .as_deref()
+                        .is_some_and(|r| names::similarity(r, &line) >= 0.85)
+            }) {
+                let e = &mut self.events[idx];
+                if e.confidence < crate::replay::CHECK_BELOW
+                    || matches!(e.kind, EventKind::Message(Message::Unknown(_)))
+                {
+                    e.kind = EventKind::Message(msg.clone());
+                    e.side = side_of(&msg);
+                    e.raw = Some(line);
+                    e.confidence = 1.0;
+                    changed = true;
+                }
+                continue;
+            }
+            // Unclear event in the same turn that matches closely: replace it.
+            if let Some(&idx) = indices.iter().find(|&&i| {
+                let e = &self.events[i];
+                (e.confidence < crate::replay::CHECK_BELOW
+                    || matches!(e.kind, EventKind::Message(Message::Unknown(_))))
+                    && e.raw
+                        .as_deref()
+                        .is_some_and(|r| names::similarity(r, &line) >= 0.45)
+            }) {
+                let e = &mut self.events[idx];
+                e.kind = EventKind::Message(msg.clone());
+                e.side = side_of(&msg);
+                e.raw = Some(line);
+                e.confidence = 1.0;
+                changed = true;
+                continue;
+            }
+            // Missing message (gap in that turn): insert at the end of `turn`.
+            let insert_at = indices.last().map(|&i| i + 1).unwrap_or(self.events.len());
+            let event = Event {
+                turn,
+                time_ms: time.as_millis() as u64,
+                side: side_of(&msg),
+                kind: EventKind::Message(msg),
+                raw: Some(line),
+                confidence: 1.0,
+                hp_before: None,
+                hp_after: None,
+            };
+            self.events.insert(insert_at, event.clone());
+            added.push(event);
+            changed = true;
+        }
+        if changed {
+            self.state = BattleState::from_events(&self.events);
+        }
+        added
     }
 
     fn hud(
@@ -200,6 +393,7 @@ impl Tracker {
         if !self.active {
             return None;
         }
+        let name = rules::resolve_hud_name(&self.state, side, &name)?;
         let key = (side, names::normalize(&name));
         let settled = self.hud.get(&key) == Some(&text);
         self.hud.insert(key, text.clone());
@@ -245,11 +439,16 @@ impl Tracker {
         };
         self.hud.clear();
         self.choosing = false;
+        self.choosing_since = None;
+        self.battle_started = false;
         self.active = true;
     }
 
     fn close(&mut self) {
         self.active = false;
+        self.battle_started = false;
+        self.choosing = false;
+        self.choosing_since = None;
         self.finished.push(std::mem::take(&mut self.events));
     }
 
@@ -290,37 +489,9 @@ impl Tracker {
 
 /// The side a message is about, when it names one.
 fn side_of(message: &Message) -> Option<Side> {
-    use Message::*;
     match message {
-        SentOut { side, .. }
-        | Withdrew { side, .. }
-        | Tailwind { side }
-        | TailwindEnded { side }
-        | Screen { side, .. }
-        | ScreenEnded { side, .. } => Some(*side),
-        UsedMove { mon, .. }
-        | Fainted { mon }
-        | StatChange { mon, .. }
-        | MegaReacting { mon, .. }
-        | MegaEvolved { mon, .. }
-        | Recoil { mon }
-        | Flinched { mon }
-        | Protected { mon }
-        | LostHp { mon }
-        | EnergyDrained { mon }
-        | StatusInflicted { mon, .. }
-        | TrickRoom { mon }
-        | ItemUsed { mon, .. } => Some(mon.side),
-        Effective { target, .. } | CriticalHit { target } => target.as_ref().map(|m| m.side),
-        Won { .. } | Lost { .. } => Some(Side::Own),
-        HitTimes { .. }
-        | WeatherStarted(_)
-        | TerrainStarted(_)
-        | WeatherEnded
-        | TerrainEnded
-        | TrickRoomEnded
-        | AutoChosen
-        | Unknown(_) => None,
+        Message::Won { .. } | Message::Lost { .. } => Some(Side::Own),
+        other => other.side(),
     }
 }
 
@@ -354,6 +525,7 @@ mod tests {
             name: name.into(),
             hp: hp.into(),
             confidence: 1.,
+            slot: None,
         }
     }
 
@@ -457,7 +629,10 @@ mod tests {
     #[test]
     fn footage_from_mid_battle() {
         let mut t = Tracker::new();
-        assert!(t.observe(s(0), msg("Tidying up complete!")).is_empty());
+        assert!(
+            t.observe(s(0), msg("Welcome to Casual Battles!"))
+                .is_empty()
+        );
         t.observe(
             s(1),
             Observation::Screen {
@@ -470,5 +645,103 @@ mod tests {
         assert_eq!(t.state().format, Some(Format::Doubles));
         let end = t.finish(s(3));
         assert_eq!(end[0].kind, EventKind::Ended { outcome: None });
+    }
+
+    #[test]
+    fn returning_to_preview_does_not_split_the_battle() {
+        let mut t = Tracker::new();
+        t.observe(
+            s(10),
+            Observation::Preview {
+                format: Format::Doubles,
+                opponents: vec![Some("farigiraf".into()), None],
+            },
+        );
+        // Player opened Show Summary and came back to team preview.
+        t.observe(
+            s(30),
+            Observation::Preview {
+                format: Format::Doubles,
+                opponents: vec![Some("farigiraf".into()), Some("rillaboom".into())],
+            },
+        );
+        assert!(t.take_finished().is_empty(), "must not close battle 1");
+        t.observe(s(40), msg("Sim sent out Farigiraf and Rillaboom!"));
+        t.observe(s(45), msg("You lost to Sim!"));
+        let finished = t.take_finished();
+        assert_eq!(finished.len(), 1);
+        let state = BattleState::from_events(&finished[0]);
+        assert_eq!(state.format, Some(Format::Doubles));
+        assert_eq!(state.opponent.team.len(), 2);
+    }
+
+    #[test]
+    fn late_end_of_turn_and_menu_messages_do_not_create_false_turns() {
+        let mut t = Tracker::new();
+        t.observe(
+            s(0),
+            Observation::Preview {
+                format: Format::Doubles,
+                opponents: vec![Some("farigiraf".into()), Some("rillaboom".into())],
+            },
+        );
+        t.observe(s(10), msg("Sim sent out Farigiraf and Rillaboom!"));
+        t.observe(s(12), msg("Go! Maushold and Incineroar the Festive!"));
+        t.observe(s(15), screen(Phase::Choosing));
+        // Turn 1
+        t.observe(s(20), msg("The opposing Rillaboom used Fake Out!"));
+        // Choosing for Turn 2 starts at 30s, but end-of-turn HP restore from 28s arrives late.
+        t.observe(s(30), screen(Phase::Choosing));
+        let late = t.observe(s(28), msg("Maushold had its HP restored."));
+        assert!(late.iter().all(|e| e.kind != EventKind::TurnStarted));
+        assert_eq!(t.state().turn, 1);
+        // Choice Scarf menu notice during Turn 2 choosing must not start Turn 2.
+        let lock = t.observe(
+            s(32),
+            msg("The Choice Scarf only allows the use of Earthquake!"),
+        );
+        assert!(lock.iter().all(|e| e.kind != EventKind::TurnStarted));
+        assert_eq!(t.state().turn, 1);
+        // Real Turn 2 opener.
+        let turn2 = t.observe(s(35), msg("Sim withdrew Rillaboom!"));
+        assert_eq!(turn2[0].kind, EventKind::TurnStarted);
+        assert_eq!(t.state().turn, 2);
+    }
+
+    #[test]
+    fn battle_log_resolves_unclear_lines_and_fills_gaps() {
+        let mut t = Tracker::new();
+        t.observe(
+            s(0),
+            Observation::Preview {
+                format: Format::Singles,
+                opponents: vec![Some("farigiraf".into())],
+            },
+        );
+        t.observe(s(5), msg("Sim sent out Farigiraf!"));
+        t.observe(s(6), msg("Go! Slowbro!"));
+        t.observe(s(10), screen(Phase::Choosing));
+        t.observe(
+            s(12),
+            Observation::Message {
+                text: "Slowbro used Scld!".into(),
+                confidence: 0.3,
+            },
+        );
+        // User opens the game's Battle Log for Turn 1.
+        t.observe(
+            s(20),
+            Observation::BattleLog {
+                turn: 1,
+                lines: vec![
+                    "Slowbro used Scald!".into(),
+                    "The opposing Farigiraf was burned!".into(),
+                ],
+            },
+        );
+        let slowbro = t.state().mon(Side::Own, "Slowbro").unwrap();
+        assert!(slowbro.moves.contains(&"Scald".to_string()));
+        let farigiraf = t.state().mon(Side::Opponent, "Farigiraf").unwrap();
+        assert_eq!(farigiraf.status, Some(crate::message::Status::Burn));
     }
 }

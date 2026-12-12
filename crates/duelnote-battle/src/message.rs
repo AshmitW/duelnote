@@ -52,7 +52,18 @@ impl Message {
             | EnergyDrained { mon, .. }
             | StatusInflicted { mon, .. }
             | TrickRoom { mon, .. }
-            | ItemUsed { mon, .. } => Some(mon.side),
+            | ItemUsed { mon, .. }
+            | HpRestored { mon }
+            | StatusDamage { mon, .. }
+            | WeatherDamage { mon }
+            | FlashFire { mon }
+            | SealedMoves { mon }
+            | CuredStatus { mon, .. }
+            | CannotMove { mon }
+            | MoveEffect { mon }
+            | HazardDamage { mon } => Some(mon.side),
+            Hazard { side } => Some(*side),
+            MoveFailed { mon, .. } => mon.as_ref().map(|m| m.side),
             Effective { target, .. } | CriticalHit { target, .. } => {
                 target.as_ref().map(|m| m.side)
             }
@@ -79,9 +90,22 @@ impl Message {
             | EnergyDrained { mon }
             | StatusInflicted { mon, .. }
             | TrickRoom { mon }
-            | ItemUsed { mon, .. } => {
+            | ItemUsed { mon, .. }
+            | HpRestored { mon }
+            | StatusDamage { mon, .. }
+            | WeatherDamage { mon }
+            | FlashFire { mon }
+            | SealedMoves { mon }
+            | CuredStatus { mon, .. }
+            | CannotMove { mon }
+            | MoveEffect { mon }
+            | HazardDamage { mon } => {
                 (!mon.name.is_empty()).then_some((mon.side, mon.name.as_str()))
             }
+            MoveFailed { mon, .. } => mon
+                .as_ref()
+                .filter(|m| !m.name.is_empty())
+                .map(|m| (m.side, m.name.as_str())),
             Effective { target, .. } | CriticalHit { target } => target
                 .as_ref()
                 .filter(|m| !m.name.is_empty())
@@ -243,6 +267,64 @@ pub enum Message {
         mon: Mon,
         item: String,
     },
+    /// "X had its HP restored." (Grassy Terrain, Recover, Slack Off, etc.).
+    HpRestored {
+        mon: Mon,
+    },
+    /// "X was hurt by its burn!" / poison / Leech Seed.
+    StatusDamage {
+        mon: Mon,
+        status: Option<Status>,
+    },
+    /// "X is buffeted by the sandstorm!"
+    WeatherDamage {
+        mon: Mon,
+    },
+    /// "The power of X's Fire-type moves rose!" (Flash Fire).
+    FlashFire {
+        mon: Mon,
+    },
+    /// "X cannot use Y!", "But it failed!", "X avoided the attack!", "X's attack missed!".
+    MoveFailed {
+        mon: Option<Mon>,
+        move_name: Option<String>,
+    },
+    /// "X sealed any moves its target shares with it!" (Imprison).
+    SealedMoves {
+        mon: Mon,
+    },
+    /// "The Choice Scarf only allows the use of Earthquake!" (move menu notice).
+    ChoiceLocked {
+        item: String,
+        move_name: String,
+    },
+    /// Move-selection warning shown in the menu while choosing (no PP, Taunt, Assault Vest, etc.).
+    MenuNotice(String),
+    /// "X woke up!", "X thawed out!", "X snapped out of its confusion!".
+    CuredStatus {
+        mon: Mon,
+        status: Status,
+    },
+    /// "X is fast asleep.", "X is paralyzed! It can't move!", etc.
+    CannotMove {
+        mon: Mon,
+    },
+    /// "X used up all its electricity!" and other post-move side effects.
+    MoveEffect {
+        mon: Mon,
+    },
+    /// Entry hazards set on a side ("Pointed stones float in the air...").
+    Hazard {
+        side: Side,
+    },
+    /// Entry hazard damage ("Pointed stones dug into X!").
+    HazardDamage {
+        mon: Mon,
+    },
+    /// "Tidying up complete!"
+    FieldCleared,
+    /// "Your time has run out!" / "You have been idle for too long!" / forfeit.
+    TimeOut,
     /// The turn timer ran out and the game picked a move.
     AutoChosen,
     Won {
@@ -314,20 +396,39 @@ fn clean(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Strips a Ribbon/Mark title ("the Festive", "the Former Titan",
+/// "the Catch of the Day") from a battler's name on either side.
+pub fn strip_title(text: &str) -> String {
+    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s+\bthe\b\s+.+$").unwrap());
+    let cleaned = clean(text);
+    let stripped = clean(&TITLE.replace(&cleaned, ""));
+    if stripped.is_empty() {
+        cleaned
+    } else {
+        stripped
+    }
+}
+
+/// Strips a leading "the opposing " prefix from an already-split name.
+fn strip_opposing(text: &str) -> String {
+    static OPP: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^\s*the\s+opposing\s+").unwrap());
+    clean(&OPP.replace(text, ""))
+}
+
 fn names(list: &str) -> Vec<String> {
     static AND: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\s*\band\b\s*|\s*,\s*").unwrap());
-    // Opponents' battlers can carry a title: "Basculegion the Sociable".
-    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s+the\s+\S+$").unwrap());
     AND.split(list)
-        .map(|name| clean(&TITLE.replace(name, "")))
+        .map(|name| strip_title(&strip_opposing(name)))
         // A name the reader left out leaves only punctuation.
         .filter(|name| name.chars().any(char::is_alphanumeric))
         .filter(|s| !s.is_empty())
         .collect()
 }
 
-/// Splits "Pawmot and Maushold", as named by a move that hits both.
+/// Splits "Pawmot and Maushold" or "Farigiraf and the opposing Rillaboom",
+/// stripping any repeated "the opposing" prefix and any ribbon/mark title.
 pub fn split_names(list: &str) -> Vec<String> {
     names(list)
 }
@@ -356,28 +457,28 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
-                mons: vec![clean(c[0]), clean(c[1])],
+                mons: vec![strip_title(c[0]), strip_title(c[1])],
             })
         }),
         t("Go! {a}!", |c| {
             Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
-                mons: vec![clean(c[0])],
+                mons: vec![strip_title(c[0])],
             })
         }),
         t("You're in charge, {a}!", |c| {
             Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
-                mons: vec![clean(c[0])],
+                mons: vec![strip_title(c[0])],
             })
         }),
         t("Your foe's weak! Get 'em, {a}!", |c| {
             Some(Message::SentOut {
                 side: Side::Own,
                 trainer: None,
-                mons: vec![clean(c[0])],
+                mons: vec![strip_title(c[0])],
             })
         }),
         t("{trainer} sent out {mons}!", |c| {
@@ -387,23 +488,59 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
                 mons: names(c[1]),
             })
         }),
+        t("Good! Come back, {a}!", |c| {
+            Some(Message::Withdrew {
+                side: Side::Own,
+                mon: strip_title(c[0]),
+            })
+        }),
+        t("OK, {a}! Come back!", |c| {
+            Some(Message::Withdrew {
+                side: Side::Own,
+                mon: strip_title(c[0]),
+            })
+        }),
+        t("{a}, that's enough! Come back!", |c| {
+            Some(Message::Withdrew {
+                side: Side::Own,
+                mon: strip_title(c[0]),
+            })
+        }),
         t("Come back, {a}!", |c| {
             Some(Message::Withdrew {
                 side: Side::Own,
-                mon: clean(c[0]),
+                mon: strip_title(c[0]),
             })
         }),
         t("{a}, come back!", |c| {
             Some(Message::Withdrew {
                 side: Side::Own,
-                mon: clean(c[0]),
+                mon: strip_title(c[0]),
             })
         }),
         t("{trainer} withdrew {a}!", |c| {
             Some(Message::Withdrew {
                 side: Side::Opponent,
-                mon: clean(c[1]),
+                mon: strip_title(c[1]),
             })
+        }),
+        t("{mon} went back to {trainer}!", |c| {
+            let m = mon(c[0]);
+            Some(Message::Withdrew {
+                side: m.side,
+                mon: strip_title(&m.name),
+            })
+        }),
+        t("{mon} was dragged out!", |c| {
+            let m = mon(c[0]);
+            Some(Message::SentOut {
+                side: m.side,
+                trainer: None,
+                mons: vec![strip_title(&m.name)],
+            })
+        }),
+        t("{mon} used up all its electricity!", |c| {
+            Some(Message::MoveEffect { mon: mon(c[0]) })
         }),
         t("{mon} used {move}!", |c| {
             Some(Message::UsedMove {
@@ -421,6 +558,18 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             })
         }),
         t("It's super effective on {mon}!", |c| {
+            Some(Message::Effective {
+                kind: E::Super,
+                target: Some(mon(c[0])),
+            })
+        }),
+        t("It's extremely effective!", |_| {
+            Some(Message::Effective {
+                kind: E::Super,
+                target: None,
+            })
+        }),
+        t("It's extremely effective on {mon}!", |c| {
             Some(Message::Effective {
                 kind: E::Super,
                 target: Some(mon(c[0])),
@@ -685,6 +834,179 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
                 item: clean(c[1]),
             })
         }),
+        t("{mon} held up its {item} against {target}!", |c| {
+            Some(Message::ItemUsed {
+                mon: mon(c[0]),
+                item: clean(c[1]),
+            })
+        }),
+        t("Pointed stones float in the air on your side!", |_| {
+            Some(Message::Hazard { side: Side::Own })
+        }),
+        t(
+            "Pointed stones float in the air on the opposing side!",
+            |_| {
+                Some(Message::Hazard {
+                    side: Side::Opponent,
+                })
+            },
+        ),
+        t("Pointed stones dug into {mon}!", |c| {
+            Some(Message::HazardDamage { mon: mon(c[0]) })
+        }),
+        t("{mon} had its HP restored.", |c| {
+            Some(Message::HpRestored { mon: mon(c[0]) })
+        }),
+        t("{mon} regained health!", |c| {
+            Some(Message::HpRestored { mon: mon(c[0]) })
+        }),
+        t("{mon} was hurt by its burn!", |c| {
+            Some(Message::StatusDamage {
+                mon: mon(c[0]),
+                status: Some(Status::Burn),
+            })
+        }),
+        t("{mon} was hurt by poison!", |c| {
+            Some(Message::StatusDamage {
+                mon: mon(c[0]),
+                status: Some(Status::Poison),
+            })
+        }),
+        t("{mon} is hurt by poison!", |c| {
+            Some(Message::StatusDamage {
+                mon: mon(c[0]),
+                status: Some(Status::Poison),
+            })
+        }),
+        t("{mon}'s health is sapped by Leech Seed!", |c| {
+            Some(Message::StatusDamage {
+                mon: mon(c[0]),
+                status: None,
+            })
+        }),
+        t("{mon} is buffeted by the sandstorm!", |c| {
+            Some(Message::WeatherDamage { mon: mon(c[0]) })
+        }),
+        t("The power of {mon}'s Fire-type moves rose!", |c| {
+            Some(Message::FlashFire { mon: mon(c[0]) })
+        }),
+        t("The {item} only allows the use of {move}!", |c| {
+            Some(Message::ChoiceLocked {
+                item: clean(c[0]),
+                move_name: clean(c[1]),
+            })
+        }),
+        t("There's no PP left for this move!", |_| {
+            Some(Message::MenuNotice(
+                "There's no PP left for this move!".into(),
+            ))
+        }),
+        t(
+            "The effects of the Assault Vest prevent status moves from being used!",
+            |_| {
+                Some(Message::MenuNotice(
+                    "The effects of the Assault Vest prevent status moves from being used!".into(),
+                ))
+            },
+        ),
+        t("{mon} can't use {move} after the taunt!", |c| {
+            Some(Message::MenuNotice(format!(
+                "{} can't use {} after the taunt!",
+                clean(c[0]),
+                clean(c[1])
+            )))
+        }),
+        t("{mon} can't use the sealed {move}!", |c| {
+            Some(Message::MenuNotice(format!(
+                "{} can't use the sealed {}!",
+                clean(c[0]),
+                clean(c[1])
+            )))
+        }),
+        t("{mon}'s {move} is disabled!", |c| {
+            Some(Message::MenuNotice(format!(
+                "{}'s {} is disabled!",
+                clean(c[0]),
+                clean(c[1])
+            )))
+        }),
+        t("{mon} cannot use {move}!", |c| {
+            Some(Message::MoveFailed {
+                mon: Some(mon(c[0])),
+                move_name: Some(clean(c[1])),
+            })
+        }),
+        t("{mon} can't use {move}!", |c| {
+            Some(Message::MoveFailed {
+                mon: Some(mon(c[0])),
+                move_name: Some(clean(c[1])),
+            })
+        }),
+        t("{mon} avoided the attack!", |c| {
+            Some(Message::MoveFailed {
+                mon: Some(mon(c[0])),
+                move_name: None,
+            })
+        }),
+        t("{mon}'s attack missed!", |c| {
+            Some(Message::MoveFailed {
+                mon: Some(mon(c[0])),
+                move_name: None,
+            })
+        }),
+        t("But it failed!", |_| {
+            Some(Message::MoveFailed {
+                mon: None,
+                move_name: None,
+            })
+        }),
+        t("{mon} sealed any moves its target shares with it!", |c| {
+            Some(Message::SealedMoves { mon: mon(c[0]) })
+        }),
+        t("{mon} woke up!", |c| {
+            Some(Message::CuredStatus {
+                mon: mon(c[0]),
+                status: Status::Sleep,
+            })
+        }),
+        t("{mon} thawed out!", |c| {
+            Some(Message::CuredStatus {
+                mon: mon(c[0]),
+                status: Status::Freeze,
+            })
+        }),
+        t("{mon} snapped out of its confusion!", |c| {
+            Some(Message::CuredStatus {
+                mon: mon(c[0]),
+                status: Status::Confusion,
+            })
+        }),
+        t("{mon} is fast asleep.", |c| {
+            Some(Message::CannotMove { mon: mon(c[0]) })
+        }),
+        t("{mon} is paralyzed! It can't move!", |c| {
+            Some(Message::CannotMove { mon: mon(c[0]) })
+        }),
+        t("{mon} is frozen solid!", |c| {
+            Some(Message::CannotMove { mon: mon(c[0]) })
+        }),
+        t("It hurt itself in its confusion!", |_| {
+            Some(Message::MoveFailed {
+                mon: None,
+                move_name: None,
+            })
+        }),
+        t("Tidying up complete!", |_| Some(Message::FieldCleared)),
+        t("Your time has run out!", |_| Some(Message::TimeOut)),
+        t("You have been idle for too long!", |_| {
+            Some(Message::TimeOut)
+        }),
+        t("The opposing trainer's time has run out!", |_| {
+            Some(Message::TimeOut)
+        }),
+        t("The battle has ended due to a forfeit.", |_| {
+            Some(Message::TimeOut)
+        }),
         t(
             "The server did not receive your input, so a move was automatically chosen for you.",
             |_| Some(Message::AutoChosen),
@@ -704,9 +1026,15 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
         templates.push(Template {
             pattern: compile(&format!("{{mon}}'s {{stat}} {wording}!")),
             build: Box::new(move |c: &[&str]| {
+                let raw_stats = names(c[1]);
+                let stats: Option<Vec<String>> = raw_stats
+                    .iter()
+                    .map(|s| crate::rules::canonical_stat(s).map(str::to_string))
+                    .collect();
+                let stats = stats.filter(|v| !v.is_empty())?;
                 Some(Message::StatChange {
                     mon: mon(c[0]),
-                    stats: names(c[1]),
+                    stats,
                     stages,
                 })
             }),
@@ -900,6 +1228,129 @@ mod tests {
                 side: Side::Opponent,
                 trainer: Some("Rin".into()),
                 mons: vec!["Venusaur".into()]
+            }
+        );
+        assert_eq!(
+            parse("Go! Maushold and Incineroar the Festive!"),
+            Message::SentOut {
+                side: Side::Own,
+                trainer: None,
+                mons: vec!["Maushold".into(), "Incineroar".into()]
+            }
+        );
+        assert_eq!(
+            parse("Go! Garchomp the Former Titan and Slowbro the Catch of the Day!"),
+            Message::SentOut {
+                side: Side::Own,
+                trainer: None,
+                mons: vec!["Garchomp".into(), "Slowbro".into()]
+            }
+        );
+        assert_eq!(
+            parse("Rin sent out Dragonite the Reliable Partner and Heatran the Early Riser!"),
+            Message::SentOut {
+                side: Side::Opponent,
+                trainer: Some("Rin".into()),
+                mons: vec!["Dragonite".into(), "Heatran".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn flash_fire_and_multi_opposing_stat_changes_never_make_phantom_mons() {
+        assert_eq!(
+            parse("The power of the opposing Heatran's Fire-type moves rose!"),
+            Message::FlashFire {
+                mon: opp("Heatran")
+            }
+        );
+        let intimidate = parse("The opposing Farigiraf and the opposing Rillaboom's Attack fell!");
+        assert_eq!(
+            intimidate,
+            Message::StatChange {
+                mon: opp("Farigiraf and the opposing Rillaboom"),
+                stats: vec!["Attack".into()],
+                stages: -1
+            }
+        );
+        assert_eq!(
+            split_names("Farigiraf and the opposing Rillaboom"),
+            vec!["Farigiraf", "Rillaboom"]
+        );
+        assert!(matches!(
+            parse("The power of something's weird aura rose!"),
+            Message::Unknown(_)
+        ));
+    }
+
+    #[test]
+    fn champions_messages_parse_cleanly() {
+        assert_eq!(
+            parse("The opposing Rillaboom went back to Sim!"),
+            Message::Withdrew {
+                side: Side::Opponent,
+                mon: "Rillaboom".into()
+            }
+        );
+        assert_eq!(
+            parse("It's extremely effective on the opposing Heatran!"),
+            Message::Effective {
+                kind: Effectiveness::Super,
+                target: Some(opp("Heatran"))
+            }
+        );
+        assert_eq!(
+            parse("Maushold had its HP restored."),
+            Message::HpRestored {
+                mon: own("Maushold")
+            }
+        );
+        assert_eq!(
+            parse("The opposing Grapploct was hurt by its burn!"),
+            Message::StatusDamage {
+                mon: opp("Grapploct"),
+                status: Some(Status::Burn)
+            }
+        );
+        assert_eq!(
+            parse("The Choice Scarf only allows the use of Earthquake!"),
+            Message::ChoiceLocked {
+                item: "Choice Scarf".into(),
+                move_name: "Earthquake".into()
+            }
+        );
+        assert_eq!(
+            parse("The opposing Farigiraf sealed any moves its target shares with it!"),
+            Message::SealedMoves {
+                mon: opp("Farigiraf")
+            }
+        );
+        assert_eq!(
+            parse("Incineroar cannot use Fake Out!"),
+            Message::MoveFailed {
+                mon: Some(own("Incineroar")),
+                move_name: Some("Fake Out".into())
+            }
+        );
+        assert_eq!(parse("Tidying up complete!"), Message::FieldCleared);
+        assert_eq!(parse("Your time has run out!"), Message::TimeOut);
+        assert_eq!(
+            parse("Pawmot used up all its electricity!"),
+            Message::MoveEffect { mon: own("Pawmot") }
+        );
+        assert_eq!(
+            parse("The opposing Steelix held up its Red Card against Pawmot!"),
+            Message::ItemUsed {
+                mon: opp("Steelix"),
+                item: "Red Card".into()
+            }
+        );
+        assert_eq!(
+            parse("Metagross was dragged out!"),
+            Message::SentOut {
+                side: Side::Own,
+                trainer: None,
+                mons: vec!["Metagross".into()]
             }
         );
     }

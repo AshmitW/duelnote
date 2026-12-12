@@ -22,6 +22,13 @@ pub struct Voted {
     pub frames: u32,
     /// When the message was first read.
     pub time: Duration,
+    /// A settled (middle) frame where the winning text was read, for crisp
+    /// evidence crops rather than mid-slide-in first frames.
+    pub best_time: Duration,
+    /// When the message was last read.
+    pub last_time: Duration,
+    /// Distinct candidate texts seen in this group, most-voted first.
+    pub candidates: Vec<String>,
 }
 
 /// Two readings show the same message when they are close, or when one is a
@@ -41,7 +48,7 @@ fn same_message(a: &str, b: &str) -> bool {
 
 #[derive(Default)]
 pub struct MessageVoter {
-    group: Vec<Reading>,
+    group: Vec<(Duration, Reading)>,
     first: Duration,
     last: Duration,
 }
@@ -59,7 +66,7 @@ impl MessageVoter {
                 let same = self
                     .group
                     .last()
-                    .is_some_and(|prev| same_message(&prev.text, &r.text));
+                    .is_some_and(|(_, prev)| same_message(&prev.text, &r.text));
                 let done = if same || self.group.is_empty() {
                     None
                 } else {
@@ -68,7 +75,7 @@ impl MessageVoter {
                 if self.group.is_empty() {
                     self.first = time;
                 }
-                self.group.push(r.clone());
+                self.group.push((time, r.clone()));
                 self.last = time;
                 done
             }
@@ -79,7 +86,7 @@ impl MessageVoter {
         }
     }
 
-    /// Ends the current message, at the end of a recording.
+    /// Ends the current message, at the end of a recording or before a screen transition.
     pub fn flush(&mut self) -> Option<Voted> {
         self.finish()
     }
@@ -90,28 +97,35 @@ impl MessageVoter {
         if self.last.saturating_sub(self.first) < SHOWN_AT_LEAST {
             return None;
         }
-        let mut tally: Vec<(String, u32, f32)> = Vec::new();
-        for r in &group {
-            match tally.iter_mut().find(|(t, _, _)| *t == r.text) {
+        let mut tally: Vec<(String, u32, f32, Vec<Duration>)> = Vec::new();
+        for (at, r) in &group {
+            match tally.iter_mut().find(|(t, _, _, _)| *t == r.text) {
                 Some(entry) => {
                     entry.1 += 1;
                     entry.2 = entry.2.max(r.confidence);
+                    entry.3.push(*at);
                 }
-                None => tally.push((r.text.clone(), 1, r.confidence)),
+                None => tally.push((r.text.clone(), 1, r.confidence, vec![*at])),
             }
         }
         // Most votes, then the longest text (a frame caught mid-fade is
         // usually cut short), then the most confident.
-        let (text, votes, _) = tally.into_iter().max_by(|a, b| {
-            a.1.cmp(&b.1)
-                .then(a.0.chars().count().cmp(&b.0.chars().count()))
-                .then(a.2.total_cmp(&b.2))
-        })?;
+        tally.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then(b.0.chars().count().cmp(&a.0.chars().count()))
+                .then(b.2.total_cmp(&a.2))
+        });
+        let candidates: Vec<String> = tally.iter().map(|(t, _, _, _)| t.clone()).collect();
+        let (text, votes, _, times) = tally.into_iter().next()?;
+        let best_time = times[times.len() / 2];
         Some(Voted {
             text,
             votes,
             frames,
             time: self.first,
+            best_time,
+            last_time: self.last,
+            candidates,
         })
     }
 }

@@ -280,6 +280,100 @@ impl ScreenReader {
         self.read_region(image, name)
     }
 
+    /// Rereads a kept full-resolution message-band crop (bypassing the frame
+    /// cache), used when a voted reading broke a game rule.
+    pub fn read_message_crop(&mut self, band: &Image) -> Result<Option<Reading>, ScreenError> {
+        let line_height = band.height as f32 * 0.25;
+        let mut lines: Vec<_> = self
+            .detector
+            .detect(band, 1.)?
+            .into_iter()
+            .filter(|b| b.rect.height as f32 >= line_height && b.rect.width > b.rect.height * 2)
+            .collect();
+        lines.sort_by_key(|b| b.rect.y);
+        let mut text = String::new();
+        let mut confidence: f32 = 1.;
+        for line in lines {
+            let reading = self.engine.read_line(&band.crop(line.rect))?;
+            if reading.confidence < MIN_CONFIDENCE {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&reading.text);
+            confidence = confidence.min(reading.confidence);
+        }
+        let reading = Reading {
+            confidence: if text.is_empty() { 0. } else { confidence },
+            text,
+        };
+        Ok(useful_message(&reading))
+    }
+
+    /// Reads the game's own Battle Log panel when `ScreenType::BattleLog` is up:
+    /// returns `(turn_number, lines)` if the panel changed since the last read.
+    pub fn read_battle_log(
+        &mut self,
+        frame: &Image,
+    ) -> Result<Option<(u16, Vec<String>)>, ScreenError> {
+        let image = if self.flipped {
+            Cow::Owned(frame.rotate_180())
+        } else {
+            Cow::Borrowed(frame)
+        };
+        let image = image.as_ref();
+        let header = self.read_region(image, "log_turn")?;
+        let turn: u16 = header
+            .text
+            .split_whitespace()
+            .find_map(|w| w.parse::<u16>().ok())
+            .filter(|&t| t > 0)
+            .unwrap_or(0);
+        if turn == 0 {
+            return Ok(None);
+        }
+        // The scrollable battle-log modal occupies the centre 60% width and
+        // 13%..86% height of the fitted game area.
+        let panel_rect = crate::image::PixelRect {
+            x: (image.width as f32 * 0.20) as u32,
+            y: (image.height as f32 * 0.13) as u32,
+            width: (image.width as f32 * 0.60) as u32,
+            height: (image.height as f32 * 0.73) as u32,
+        };
+        let panel = image.crop(panel_rect);
+        let thumb = thumbnail(&panel);
+        if let Some(cached) = self.cache.get("battle_log_panel")
+            && unchanged(&cached.thumb, &thumb)
+        {
+            return Ok(None);
+        }
+        self.cache.insert(
+            "battle_log_panel".into(),
+            Cached {
+                thumb,
+                reading: Reading {
+                    text: String::new(),
+                    confidence: 1.,
+                },
+            },
+        );
+        let boxes = self.detector.detect(&panel, 0.5)?;
+        let mut items: Vec<(u32, String)> = Vec::new();
+        for b in boxes {
+            // Skip narrow badge pills ("HP Restored", "Fainted") on the left rail.
+            if b.rect.width < b.rect.height * 3 {
+                continue;
+            }
+            let reading = self.engine.read_line(&panel.crop(b.rect))?;
+            if reading.confidence >= MIN_CONFIDENCE && !reading.text.trim().is_empty() {
+                items.push((b.rect.y, reading.text));
+            }
+        }
+        items.sort_by_key(|(y, _)| *y);
+        Ok(Some((turn, items.into_iter().map(|(_, t)| t).collect())))
+    }
+
     fn read_region(&mut self, image: &Image, name: &str) -> Result<Reading, ScreenError> {
         let region = *self.profile.region(name)?;
         let rect = self.profile.rect(&region, image.width, image.height);

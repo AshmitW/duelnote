@@ -6,6 +6,7 @@ pub mod fixes;
 pub mod message;
 pub mod names;
 pub mod replay;
+pub mod rules;
 pub mod scan;
 pub mod state;
 pub mod stats;

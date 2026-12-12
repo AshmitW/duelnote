@@ -15,7 +15,8 @@ use std::{
 };
 
 use duelnote_battle::{
-    event::{Event, Format, Side},
+    event::{Event, EventKind, Format, Side},
+    rules::RuleData,
     state::BattleState,
     storage::{Store, StoredTeam},
     team::{TeamMember, parse_team},
@@ -271,6 +272,8 @@ struct Calc {
     scan_names: Vec<String>,
     /// Known Champions held items for team-list / summary scanning.
     item_names: Vec<String>,
+    /// Canonical Champions move names for the rule-based game checker.
+    move_names: Vec<String>,
 }
 
 /// The pack source: the official one, or a local one for development
@@ -338,6 +341,10 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
         .as_ref()
         .map(|d| d.items.values().map(|it| it.name.clone()).collect())
         .unwrap_or_default();
+    let move_names: Vec<String> = dex
+        .as_ref()
+        .map(|d| d.moves.values().map(|mv| mv.name.clone()).collect())
+        .unwrap_or_default();
     if let Ok(mut known) = KNOWN_MOVES.write() {
         *known = (learnsets.clone(), usage.iter().flatten().cloned().collect());
     }
@@ -361,6 +368,7 @@ fn load_calc(packs: &Packs, book: SetBook) -> Option<Calc> {
         learnsets,
         scan_names,
         item_names,
+        move_names,
     })
 }
 
@@ -782,6 +790,14 @@ fn run(
             .map_or(0, |d| d.count())
     ));
     pipeline.set_own_species(saved_species(&teams));
+    pipeline.set_rules(RuleData {
+        own_team: Vec::new(),
+        own_team_matched: false,
+        known_moves: calc
+            .as_ref()
+            .map(|c| c.move_names.clone())
+            .unwrap_or_default(),
+    });
     type PreviewKey = (Vec<String>, Option<String>);
     let mut preview_cache: Option<(PreviewKey, Vec<SpeedRow>, Advice)> = None;
     let mut history_cache: Option<(String, Option<LastTimeData>)> = None;
@@ -1036,8 +1052,23 @@ fn run(
                             if book.is_none() {
                                 (book, calc) = load();
                             }
+                            pipeline.set_rules(RuleData {
+                                own_team: Vec::new(),
+                                own_team_matched: false,
+                                known_moves: calc
+                                    .as_ref()
+                                    .map(|c| c.move_names.clone())
+                                    .unwrap_or_default(),
+                            });
                         }
-                        events.push(e);
+                        if matches!(e.kind, EventKind::Preview { .. })
+                            && events.len() == 1
+                            && matches!(events[0].kind, EventKind::Preview { .. })
+                        {
+                            events[0] = e;
+                        } else {
+                            events = pipeline.events().to_vec();
+                        }
                         changed = true;
                     }
                     Output::Finished {
@@ -1162,8 +1193,16 @@ fn run(
                     let read = live_scan.lock().ok()?.team();
                     (!read.is_empty()).then_some((0, read))
                 });
-                if let Some((_, t)) = &team {
+                if let Some((id, t)) = &team {
                     pipeline.set_own_species(t.iter().map(|m| m.species.clone()).collect());
+                    pipeline.set_rules(RuleData {
+                        own_team: t.clone(),
+                        own_team_matched: *id != 0,
+                        known_moves: calc
+                            .as_ref()
+                            .map(|c| c.move_names.clone())
+                            .unwrap_or_default(),
+                    });
                 }
                 let panels = calc
                     .as_ref()

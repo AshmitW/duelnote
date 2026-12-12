@@ -10,9 +10,10 @@ use std::{
 
 use duelnote_battle::scan::{Line, Summary, read_summary, read_team_items};
 use duelnote_battle::{
-    event::{Event, Format, Side},
+    event::{Event, EventKind, Format, Side},
     fixes::WordFixes,
     replay::checks,
+    rules::{CheckResult, RuleData, check_message},
     state::BattleState,
     storage::{Store, StoreError},
     tracker::{Observation, Phase, Tracker},
@@ -146,6 +147,8 @@ pub struct Pipeline {
     trainer_votes: Vec<(String, u32)>,
     /// Casual or Ranked, from the preview header.
     mode: Option<String>,
+    /// Battle format seen during team preview, preserved across transitions.
+    preview_format: Option<BattleFormat>,
     voter: MessageVoter,
     last: Option<ScreenReading>,
     tracker: Tracker,
@@ -218,6 +221,7 @@ impl Pipeline {
             own_species: Vec::new(),
             hud_yours: None,
             mode: None,
+            preview_format: None,
             voter: MessageVoter::new(),
             last: None,
             tracker: Tracker::new(),
@@ -236,8 +240,18 @@ impl Pipeline {
         self.tracker.state()
     }
 
+    /// The current battle's full event list (including any Battle Log updates).
+    pub fn events(&self) -> &[Event] {
+        self.tracker.events()
+    }
+
     pub fn set_fixes(&mut self, fixes: WordFixes) {
         self.fixes = fixes;
+    }
+
+    /// Supplies regulation moves and your saved team to the rule checker.
+    pub fn set_rules(&mut self, rules: RuleData) {
+        self.tracker.set_rules(rules);
     }
 
     /// Frames read and the average time a frame took, in milliseconds.
@@ -289,9 +303,23 @@ impl Pipeline {
                 now.screen,
                 now.format.map(|f| format!(" {f:?}")).unwrap_or_default()
             ));
-            let phase = phase(now.screen);
+            let next_phase = phase(now.screen);
+            // Entering the choosing screen means any message that was still
+            // debouncing in the voter belongs to the turn that just ended.
+            if next_phase == Phase::Choosing
+                && let Some(voted) = self.voter.flush()
+            {
+                self.message(voted);
+                self.messages_seen += 1;
+            }
             let format = now.format.map(format_of);
-            self.observe(time, Observation::Screen { phase, format });
+            self.observe(
+                time,
+                Observation::Screen {
+                    phase: next_phase,
+                    format,
+                },
+            );
         }
         if let Some(evidence) = &mut self.evidence {
             evidence.frame(
@@ -306,6 +334,12 @@ impl Pipeline {
             self.message(voted);
             self.messages_seen += 1;
         }
+        if now.screen == ScreenType::BattleLog
+            && let Ok(Some((turn, lines))) = self.reader.read_battle_log(image)
+        {
+            self.note(format!("{at}  log     turn {turn} ({} lines)", lines.len()));
+            self.observe(time, Observation::BattleLog { turn, lines });
+        }
         if now.opponents.iter().chain(&now.own).any(Option::is_some) {
             self.health_seen += 1;
         }
@@ -318,12 +352,14 @@ impl Pipeline {
             self.note(format!("{at}  you     {own}"));
         }
         for (side, boxes) in [(Side::Opponent, &now.opponents), (Side::Own, &now.own)] {
-            for b in boxes.iter().flatten() {
+            for (slot, b) in boxes.iter().enumerate() {
+                let Some(b) = b else { continue };
                 let hud = Observation::Hud {
                     side,
                     name: b.name.text.clone(),
                     hp: b.hp.text.clone(),
                     confidence: b.name.confidence.min(b.hp.confidence),
+                    slot: Some(slot as u8),
                 };
                 self.observe(time, hud);
             }
@@ -334,17 +370,26 @@ impl Pipeline {
             self.match_hud_icons(time, image, &now);
         }
         let in_preview = now.screen == ScreenType::TeamPreview;
+        if in_preview && now.format.is_some() {
+            self.preview_format = now.format;
+        }
         if in_preview
-            && let Some(matcher) = &self.icons
+            && self.icons.is_some()
             && self.preview_matched.is_none_or(|t| time >= t + ICON_EVERY)
         {
+            if self.tracker.battle_started() {
+                // Starting a brand-new battle's preview after a previous battle.
+                self.reset_preview_votes();
+            }
             self.preview_matched = Some(time);
             let profile = self.reader.profile();
-            for (slot, votes) in self.preview.iter_mut().enumerate() {
-                if let Ok(region) = profile.region(&format!("opp_icon_{}", slot + 1)) {
-                    let crop = image.crop(profile.rect(region, image.width, image.height));
-                    votes.add(&matcher.rank(&crop, 5));
-                    self.preview_crops[slot] = Some(crop);
+            if let Some(matcher) = &self.icons {
+                for (slot, votes) in self.preview.iter_mut().enumerate() {
+                    if let Ok(region) = profile.region(&format!("opp_icon_{}", slot + 1)) {
+                        let crop = image.crop(profile.rect(region, image.width, image.height));
+                        votes.add(&matcher.rank(&crop, 5));
+                        self.preview_crops[slot] = Some(crop);
+                    }
                 }
             }
             if let Ok(reading) = self.reader.read_named(image, "preview_trainer")
@@ -371,7 +416,7 @@ impl Pipeline {
                 };
             }
             let slots = self.preview_slots();
-            let doubles = now.format == Some(BattleFormat::Doubles);
+            let doubles = now.format.or(self.preview_format) == Some(BattleFormat::Doubles);
             let trainer = self
                 .trainer_votes
                 .iter()
@@ -384,7 +429,13 @@ impl Pipeline {
                 mode: self.mode.clone(),
             });
         } else if !in_preview && self.preview_matched.take().is_some() {
-            self.end_preview(time, &at, now.format.or(last.and_then(|l| l.format)));
+            self.end_preview(
+                time,
+                &at,
+                now.format
+                    .or(last.and_then(|l| l.format))
+                    .or(self.preview_format),
+            );
         }
         self.last = Some(now);
         Ok(std::mem::take(&mut self.out))
@@ -424,8 +475,26 @@ impl Pipeline {
             r.push((time.as_millis() as u64, observation.clone()));
         }
         let events = self.tracker.observe(time, observation);
-        self.out.extend(events.into_iter().map(Output::Event));
-        self.take_finished();
+        // If an observation closed a previous battle and opened a new one in
+        // the same call (e.g. Preview after an unfinished battle), emit the
+        // old battle's Finished before the new battle's first event so the UI
+        // never wipes the new battle's Preview.
+        let ended_at = events
+            .iter()
+            .position(|e| matches!(e.kind, EventKind::Ended { .. }));
+        if let Some(i) = ended_at {
+            let mut iter = events.into_iter();
+            for _ in 0..=i {
+                if let Some(e) = iter.next() {
+                    self.out.push(Output::Event(e));
+                }
+            }
+            self.take_finished();
+            self.out.extend(iter.map(Output::Event));
+        } else {
+            self.out.extend(events.into_iter().map(Output::Event));
+            self.take_finished();
+        }
     }
 
     fn take_finished(&mut self) {
@@ -441,16 +510,73 @@ impl Pipeline {
                 })
                 .collect();
             self.crops.clear();
+            self.reset_preview_votes();
             self.out.push(Output::Finished { events, crops });
         }
     }
 
-    fn message(&mut self, voted: Voted) {
-        if let Some(png) = self.evidence.as_mut().and_then(|e| e.take(voted.time)) {
+    fn reset_preview_votes(&mut self) {
+        self.preview = Default::default();
+        self.preview_crops = Default::default();
+        self.picks = Default::default();
+        self.trainer_votes.clear();
+        self.mode = None;
+        self.preview_format = None;
+    }
+
+    fn message(&mut self, mut voted: Voted) {
+        let mut text = self.fixes.apply(&voted.text);
+        let mut confidence = voted.votes as f32 / voted.frames.max(1) as f32;
+        // If the top-voted reading breaks a game rule or is unrecognised, check
+        // other candidates from the same group, then reread settled frames kept
+        // in memory before falling back to marking it unclear.
+        if matches!(
+            check_message(self.tracker.rules(), self.tracker.state(), &text),
+            CheckResult::Unclear(_)
+        ) {
+            let mut rescued = None;
+            for cand in voted.candidates.iter().skip(1) {
+                let fixed = self.fixes.apply(cand);
+                if matches!(
+                    check_message(self.tracker.rules(), self.tracker.state(), &fixed),
+                    CheckResult::Valid(_)
+                ) {
+                    rescued = Some((fixed, confidence.max(0.6)));
+                    break;
+                }
+            }
+            if rescued.is_none()
+                && let Some(evidence) = self.evidence.as_ref()
+            {
+                let crops = evidence.crops_in_range(voted.time, voted.last_time);
+                for crop in crops {
+                    if let Ok(Some(reread)) = self.reader.read_message_crop(&crop) {
+                        let fixed = self.fixes.apply(&reread.text);
+                        if matches!(
+                            check_message(self.tracker.rules(), self.tracker.state(), &fixed),
+                            CheckResult::Valid(_)
+                        ) {
+                            rescued = Some((fixed, reread.confidence));
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some((fixed, conf)) = rescued {
+                voted.text = fixed.clone();
+                text = fixed;
+                confidence = conf;
+            }
+        }
+        // Take the evidence crop from the settled middle frame (`best_time`),
+        // not the sliding-in first frame (`time`), keyed by `time` for lookup.
+        if let Some(png) = self
+            .evidence
+            .as_mut()
+            .and_then(|e| e.take_near(voted.best_time))
+        {
             self.crops.push((voted.time.as_millis() as u64, png));
         }
-        let confidence = voted.votes as f32 / voted.frames.max(1) as f32;
-        let text = self.fixes.apply(&voted.text);
         let time = voted.time;
         self.out.push(Output::Message(voted));
         self.observe(time, Observation::Message { text, confidence });
@@ -799,17 +925,16 @@ impl Pipeline {
     }
 
     /// Notes the preview's icons and hands the sure ones to the tracker.
+    /// Votes are kept until the battle actually starts or finishes, so opening
+    /// "Show Summary" and returning to team preview keeps accumulating them.
     fn end_preview(&mut self, time: Duration, at: &str, format: Option<BattleFormat>) {
         let mut opponents = Vec::new();
-        let picks = std::mem::take(&mut self.picks);
-        self.preview_crops = Default::default();
-        self.trainer_votes.clear();
-        self.mode = None;
-        for (slot, votes) in std::mem::take(&mut self.preview).iter().enumerate() {
+        let mut notes = Vec::new();
+        for (slot, votes) in self.preview.iter().enumerate() {
             let ranked = votes.ranked(3);
             let sure = duelnote_vision::is_sure(&ranked);
-            if let Some(name) = &picks[slot] {
-                self.note(format!("{at}  icon {}  picked  {name}", slot + 1));
+            if let Some(name) = &self.picks[slot] {
+                notes.push(format!("{at}  icon {}  picked  {name}", slot + 1));
                 opponents.push(Some(name.clone()));
                 continue;
             }
@@ -818,14 +943,20 @@ impl Pipeline {
                 .map(|m| format!("{} {:.2}", m.name, m.score))
                 .collect();
             let label = if sure { "sure" } else { "unsure" };
-            self.note(format!(
+            notes.push(format!(
                 "{at}  icon {}  {label:6}  {}",
                 slot + 1,
                 list.join(", ")
             ));
             opponents.push(sure.then(|| ranked[0].name.clone()));
         }
-        let format = format.map(format_of).unwrap_or(Format::Singles);
+        for n in notes {
+            self.note(n);
+        }
+        let format = format
+            .or(self.preview_format)
+            .map(format_of)
+            .unwrap_or(Format::Singles);
         self.hud_preview = opponents.iter().flatten().cloned().collect();
         self.hud_theirs = None;
         self.hud_votes.clear();
