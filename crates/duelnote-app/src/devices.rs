@@ -96,6 +96,7 @@ fn phone_name(adb: &Path, serial: &str, model: Option<String>) -> String {
     let name = prop("ro.product.marketname")
         .or_else(|| prop("ro.product.model"))
         .or(model)
+        .map(|n| capitalised(&n))
         .unwrap_or_else(|| "Android phone".into());
     if let Ok(mut names) = NAMES.lock() {
         names
@@ -103,6 +104,23 @@ fn phone_name(adb: &Path, serial: &str, model: Option<String>) -> String {
             .insert(serial.to_string(), name.clone());
     }
     name
+}
+
+/// Some makers give the name all in lower case ("motorola razr 60 ultra");
+/// those get capital initials. Names with any capitals are kept as they are.
+fn capitalised(name: &str) -> String {
+    if name.chars().any(char::is_uppercase) {
+        return name.to_string();
+    }
+    name.split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
 }
 
 /// The phones adb can see right now.
@@ -279,6 +297,11 @@ mod tests {
         assert!(is_wireless("adb-ZY22-abc._adb-tls-connect._tcp"));
         assert!(!is_wireless("ZY22ABC"));
         assert_eq!(address("192.168.1.7:5555"), "192.168.1.7");
+        assert_eq!(
+            capitalised("motorola razr 60 ultra"),
+            "Motorola Razr 60 Ultra"
+        );
+        assert_eq!(capitalised("Galaxy S24 Ultra"), "Galaxy S24 Ultra");
     }
 
     #[test]

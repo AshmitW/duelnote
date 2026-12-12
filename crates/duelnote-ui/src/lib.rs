@@ -119,6 +119,12 @@ fn set_viewer_open(open: bool, cx: &mut App) {
         .try_global::<components::ViewerStatus>()
         .cloned()
         .unwrap_or_default();
+    // A card opened afresh doesn't carry the last attempt's error.
+    if open && status.look.error.is_some() {
+        let mut look = (*status.look).clone();
+        look.error = None;
+        status.look = std::rc::Rc::new(look);
+    }
     status.open = open;
     cx.set_global(status);
 }
