@@ -15,6 +15,7 @@ mod speed;
 mod spine;
 mod stats;
 mod teams;
+mod viewer;
 mod window_list;
 
 pub use cards::{
@@ -39,4 +40,8 @@ pub use speed::{SpeedMode, SpeedPanel};
 pub use spine::{Spine, SpineEvent, SpineItem};
 pub use stats::{RecordLine, RecordList, stat_tile};
 pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};
+pub use viewer::{
+    DeviceCard, DeviceItem, DeviceList, ViewerActions, ViewerButton, ViewerCard, ViewerLook,
+    ViewerStatus,
+};
 pub use window_list::{WindowList, screen_recording_note};

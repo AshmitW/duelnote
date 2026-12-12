@@ -589,6 +589,23 @@ impl LiveView {
                     el.child(status_tag(status.0, status.1))
                 }
             }));
+        let source_icon = match w.source {
+            SourceKind::Phone => Some(Icon::Phone),
+            SourceKind::Card => Some(Icon::Card),
+            SourceKind::Window | SourceKind::Recording => None,
+        };
+        if let Some(source_icon) = source_icon.filter(|_| !w.adb_missing) {
+            let look = cx
+                .try_global::<ViewerStatus>()
+                .map(|s| s.look.clone())
+                .unwrap_or_default();
+            col = col.child(
+                div()
+                    .mt(space::S5)
+                    .w_full()
+                    .child(DeviceCard::new(source_icon, look)),
+            );
+        }
         if !w.has_team {
             col = col.child(
                 div().mt(space::S7).w_full().child(
@@ -604,7 +621,6 @@ impl LiveView {
                 ),
             );
         }
-        let _ = cx;
         div()
             .flex_1()
             .flex()

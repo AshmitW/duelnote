@@ -23,6 +23,9 @@ pub enum Icon {
     Card,
     Window,
     Recording,
+    Wifi,
+    WifiOff,
+    Usb,
 }
 
 impl Icon {
@@ -43,6 +46,9 @@ impl Icon {
             Icon::Card => "icons/duelnote/gamepad.svg",
             Icon::Window => "icons/duelnote/monitor.svg",
             Icon::Recording => "icons/duelnote/file-video.svg",
+            Icon::Wifi => "icons/duelnote/wifi.svg",
+            Icon::WifiOff => "icons/duelnote/wifi-off.svg",
+            Icon::Usb => "icons/duelnote/usb.svg",
         }
     }
 }
@@ -109,6 +115,18 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/chevron-up.svg"),
     ),
     (
+        "icons/duelnote/wifi.svg",
+        include_bytes!("../assets/icons/wifi.svg"),
+    ),
+    (
+        "icons/duelnote/wifi-off.svg",
+        include_bytes!("../assets/icons/wifi-off.svg"),
+    ),
+    (
+        "icons/duelnote/usb.svg",
+        include_bytes!("../assets/icons/usb.svg"),
+    ),
+    (
         "brand/duelnote.png",
         include_bytes!("../../../assets/icons/duelnote-128.png"),
     ),
@@ -157,6 +175,13 @@ mod tests {
             Icon::Help,
             Icon::Expand,
             Icon::Collapse,
+            Icon::Phone,
+            Icon::Card,
+            Icon::Window,
+            Icon::Recording,
+            Icon::Wifi,
+            Icon::WifiOff,
+            Icon::Usb,
         ] {
             assert!(UiAssets.load(icon.path()).unwrap().is_some(), "{:?}", icon);
         }

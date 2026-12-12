@@ -251,6 +251,7 @@ impl RenderOnce for AppBar {
                     .justify_end()
                     .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
                     .child(self.info)
+                    .child(super::viewer::ViewerButton)
                     .child(
                         div()
                             .id("settings")

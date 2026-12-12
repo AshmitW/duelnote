@@ -8,7 +8,7 @@ use gpui_component::scroll::ScrollableElement;
 
 use crate::{
     components::*,
-    model::{Backend, SettingAction, SettingsData, SourceKind, WindowChoice},
+    model::{Backend, Link, Quality, SettingAction, SettingsData, SourceKind, WindowChoice},
     motion::{MotionLevel, MotionSetting},
     theme::{color, layout, layout::Breakpoint, space, text},
 };
@@ -23,6 +23,11 @@ pub struct SettingsView {
     /// Open windows, listed when the source is a window and the app must ask.
     windows: Vec<WindowChoice>,
     polling: Option<Task<()>>,
+    /// Which connection's viewer settings are shown; follows the watched
+    /// phone until switched by hand.
+    viewer_wireless: Option<bool>,
+    /// Keeps the device list fresh while Settings is open.
+    devices_poll: Option<Task<()>>,
 }
 
 /// Applies the motion setting to the whole window.
@@ -72,13 +77,42 @@ impl SettingsView {
             data,
             windows,
             polling: None,
+            viewer_wireless: None,
+            devices_poll: None,
         }
+    }
+
+    /// Reads the devices again every two seconds, so a phone plugged in
+    /// shows up without leaving the page.
+    fn follow_devices(&mut self, cx: &mut Context<Self>) {
+        if self.devices_poll.is_some() {
+            return;
+        }
+        self.devices_poll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let gone = this
+                    .update(cx, |this, cx| {
+                        let now = this.backend.settings();
+                        if now.devices != this.data.devices {
+                            this.data.devices = now.devices;
+                            cx.notify();
+                        }
+                    })
+                    .is_err();
+                if gone {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.data = self.backend.settings();
         self.windows = self.backend.windows();
+        self.viewer_wireless = None;
         self.poll_while_busy(cx);
+        self.follow_devices(cx);
         cx.notify();
     }
 
@@ -136,6 +170,139 @@ impl SettingsView {
         let act =
             cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.act(action.clone(), cx));
         Button::new(id, label.to_string()).compact().on_click(act)
+    }
+}
+
+impl SettingsView {
+    /// The phone screen viewer's quality, per connection.
+    fn viewer_group(&self, d: &SettingsData, cx: &mut Context<Self>) -> Div {
+        let watched_wireless = d
+            .devices
+            .iter()
+            .find(|r| r.chosen)
+            .is_some_and(|r| r.link == Link::Wireless);
+        let wireless = self.viewer_wireless.unwrap_or(watched_wireless);
+        let q = if wireless {
+            d.viewer_wireless
+        } else {
+            d.viewer_usb
+        };
+        let set = move |q: Quality| SettingAction::Viewer {
+            wireless,
+            quality: q,
+        };
+        let tab = cx.listener(|this: &mut Self, i: &usize, _, cx| {
+            this.viewer_wireless = Some(*i == 1);
+            cx.notify();
+        });
+        let pick = |options: &[u32], value: u32| options.iter().position(|v| *v == value);
+        let size = cx.listener(move |this: &mut Self, i: &usize, _, cx| {
+            this.act(
+                set(Quality {
+                    size: Quality::SIZES[*i],
+                    ..q
+                }),
+                cx,
+            )
+        });
+        let fps = cx.listener(move |this: &mut Self, i: &usize, _, cx| {
+            this.act(
+                set(Quality {
+                    fps: Quality::FPS[*i],
+                    ..q
+                }),
+                cx,
+            )
+        });
+        let mbps = cx.listener(move |this: &mut Self, i: &usize, _, cx| {
+            this.act(
+                set(Quality {
+                    mbps: Quality::MBPS[*i],
+                    ..q
+                }),
+                cx,
+            )
+        });
+        let reset = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.act(SettingAction::ResetViewer, cx)
+        });
+        let sizes: Vec<String> = Quality::SIZES
+            .iter()
+            .map(|s| {
+                if *s == 0 {
+                    "Full".into()
+                } else {
+                    s.to_string()
+                }
+            })
+            .collect();
+        let fpss: Vec<String> = Quality::FPS.iter().map(u32::to_string).collect();
+        let rates: Vec<String> = Quality::MBPS.iter().map(|m| format!("{m} Mbps")).collect();
+        let group = SettingGroup::new("Screen viewer")
+            .action(
+                div()
+                    .id("viewer-reset")
+                    .px(space::S3)
+                    .rounded(gpui_kit::px(999.))
+                    .pressable(Backing::Clear)
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .underline()
+                    .on_click(reset)
+                    .child("Reset to recommended"),
+            )
+            .row(
+                SettingRow::new("Settings for")
+                    .line("Each connection keeps its own; the viewer uses the one you're on")
+                    .control(
+                        Segmented::new("viewer-link", &["USB", "Wireless"], usize::from(wireless))
+                            .on_select(move |i, w, cx| tab(&i, w, cx)),
+                    ),
+            )
+            .row(
+                SettingRow::new("Resolution")
+                    .line("The longer side, in pixels")
+                    .control(
+                        Segmented::new(
+                            "viewer-size",
+                            &sizes.iter().map(String::as_str).collect::<Vec<_>>(),
+                            pick(&Quality::SIZES, q.size).unwrap_or(usize::MAX),
+                        )
+                        .on_select(move |i, w, cx| size(&i, w, cx)),
+                    ),
+            )
+            .row(
+                SettingRow::new("Frame rate").control(
+                    Segmented::new(
+                        "viewer-fps",
+                        &fpss.iter().map(String::as_str).collect::<Vec<_>>(),
+                        pick(&Quality::FPS, q.fps).unwrap_or(usize::MAX),
+                    )
+                    .on_select(move |i, w, cx| fps(&i, w, cx)),
+                ),
+            )
+            .row(
+                SettingRow::new("Bit rate")
+                    .line("Lower it if the picture stutters")
+                    .control(
+                        Segmented::new(
+                            "viewer-mbps",
+                            &rates.iter().map(String::as_str).collect::<Vec<_>>(),
+                            pick(&Quality::MBPS, q.mbps).unwrap_or(usize::MAX),
+                        )
+                        .on_select(move |i, w, cx| mbps(&i, w, cx)),
+                    ),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
+            .child(group)
+            .child(
+                div()
+                    .px(space::S2)
+                    .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                    .child("The viewer is scrcpy: you can see and play your phone from this computer. Duelnote itself only watches."),
+            )
     }
 }
 
@@ -223,6 +390,42 @@ impl Render for SettingsView {
         if let Some((ok, status)) = d.status.clone() {
             watching = watching.row(SettingRow::new("Status").control(status_tag(ok, status)));
         }
+        let lists_devices = match d.source {
+            SourceKind::Phone => d.adb.is_some(),
+            SourceKind::Card => true,
+            _ => false,
+        };
+        if lists_devices {
+            let choose = cx.listener(|this: &mut Self, id: &String, _, cx| {
+                this.act(SettingAction::Device(id.clone()), cx)
+            });
+            let (caption, empty) = if d.source == SourceKind::Phone {
+                (
+                    "Device: the phones adb can see right now",
+                    "No phone found: connect one over USB, or turn on wireless debugging",
+                )
+            } else {
+                (
+                    "Device: the capture cards on this computer",
+                    "No capture card found",
+                )
+            };
+            let items = d
+                .devices
+                .iter()
+                .map(|r| DeviceItem {
+                    id: r.id.clone(),
+                    name: r.name.clone(),
+                    detail: r.detail.clone(),
+                    chosen: r.chosen,
+                })
+                .collect();
+            watching = watching.extra(
+                DeviceList::new(caption, empty, items)
+                    .on_choose(move |id, w, cx| choose(&id, w, cx)),
+            );
+        }
+        let viewer = (d.source == SourceKind::Phone).then(|| self.viewer_group(&d, cx));
         let check = if d.data_busy {
             status_tag(true, "Checking").into_any_element()
         } else {
@@ -337,6 +540,7 @@ impl Render for SettingsView {
                                     .child(watching)
                                     .children(adb_card)
                                     .children(window_list)
+                                    .children(viewer)
                                     .child(data)
                                     .child(battles)
                                     .child(look)

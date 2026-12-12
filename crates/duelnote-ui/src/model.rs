@@ -240,6 +240,24 @@ pub trait Backend {
     fn waiting(&self) -> WaitingData {
         WaitingData::default()
     }
+    /// The source's device and screen viewer, for the top bar.
+    fn viewer_state(&self) -> ViewerState {
+        ViewerState::default()
+    }
+    /// Opens the phone screen viewer (scrcpy) for the watched phone.
+    fn open_viewer(&self) -> Result<(), String> {
+        Err("There's no screen viewer here".into())
+    }
+    /// The capture card's latest picture as (width, height, BGRA pixels),
+    /// for Duelnote's own viewer window.
+    fn latest_picture(&self) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> {
+        None
+    }
+    /// Starts or stops keeping every capture card picture for the viewer
+    /// window; off unless that window is open.
+    fn want_pictures(&self, on: bool) {
+        let _ = on;
+    }
     /// Set when the battle store was written by a newer Duelnote: the whole
     /// app then asks for an update.
     fn newer_data(&self) -> Option<NewerData> {
@@ -525,6 +543,94 @@ pub struct SettingsData {
     /// The diagnostic log is on, and the folder it writes to.
     pub diagnostic_log: bool,
     pub log_folder: String,
+    /// What the chosen source can see right now: phones adb lists, or
+    /// capture cards.
+    pub devices: Vec<DeviceRow>,
+    /// The phone screen viewer's quality on each connection.
+    pub viewer_usb: Quality,
+    pub viewer_wireless: Quality,
+}
+
+/// How the source is connected, which picks the screen viewer button's icon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Link {
+    /// A phone source with no phone connected.
+    #[default]
+    None,
+    Usb,
+    Wireless,
+    Card,
+    Window,
+    Recording,
+}
+
+/// One device the source could watch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceRow {
+    /// A phone's adb serial, or a capture card's index.
+    pub id: String,
+    /// "Razr Ultra 60", or the card's name.
+    pub name: String,
+    /// "Wireless, 192.168.1.7", "USB" or "Capture card".
+    pub detail: String,
+    pub link: Link,
+    /// This is the one being watched.
+    pub chosen: bool,
+}
+
+/// The phone screen viewer's quality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quality {
+    /// The longer side in pixels; 0 keeps the phone's own.
+    pub size: u32,
+    pub fps: u32,
+    pub mbps: u32,
+}
+
+impl Quality {
+    pub const USB: Self = Self {
+        size: 0,
+        fps: 60,
+        mbps: 16,
+    };
+    pub const WIRELESS: Self = Self {
+        size: 1920,
+        fps: 30,
+        mbps: 8,
+    };
+    pub const SIZES: [u32; 4] = [0, 1920, 1600, 1280];
+    pub const FPS: [u32; 3] = [30, 60, 120];
+    pub const MBPS: [u32; 4] = [4, 8, 16, 24];
+
+    /// "1920 px", or "Full" for the phone's own size.
+    pub fn size_label(size: u32) -> String {
+        if size == 0 {
+            "Full".into()
+        } else {
+            format!("{size} px")
+        }
+    }
+}
+
+impl Default for Quality {
+    fn default() -> Self {
+        Self::USB
+    }
+}
+
+/// What the top bar's screen viewer button and the waiting screen show.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ViewerState {
+    pub link: Link,
+    /// The device is there right now.
+    pub connected: bool,
+    /// The device being watched, when there is one.
+    pub name: Option<String>,
+    pub detail: String,
+    /// The viewer's quality on this connection; phones only.
+    pub quality: Option<Quality>,
+    /// Why there's no viewer for this source, when there isn't one.
+    pub no_viewer: Option<String>,
 }
 
 impl SettingsData {
@@ -557,6 +663,15 @@ pub enum SettingAction {
     DownloadPictures,
     /// Downloads adb from Google. Only on the user's click.
     GetAdb,
+    /// Watches this device: a phone's serial or a card's index.
+    Device(String),
+    /// Sets the phone viewer's quality on USB or on wireless.
+    Viewer {
+        wireless: bool,
+        quality: Quality,
+    },
+    /// Puts both connections back to the recommended quality.
+    ResetViewer,
     DiagnosticLog(bool),
 }
 

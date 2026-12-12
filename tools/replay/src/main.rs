@@ -232,6 +232,7 @@ fn watch_card(index: &str, args: &Args) -> Result<(), String> {
     let options = CardOptions {
         index,
         sample_fps: args.fps,
+        tap: None,
     };
     let limit = args.end.unwrap_or(Duration::from_secs(5));
     report(

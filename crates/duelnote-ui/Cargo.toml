@@ -11,6 +11,8 @@ gpui-kit.workspace = true
 gpui-component.workspace = true
 gpui-base.workspace = true
 log.workspace = true
+# Builds the capture card viewer's pictures for GPUI, which uses this crate.
+image = { version = "0.25", default-features = false }
 
 [lints]
 workspace = true

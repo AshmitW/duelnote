@@ -1,6 +1,12 @@
 //! Capture cards (and any camera-class device), through nokhwa.
 
-use std::time::Instant;
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 
 use nokhwa::{
     Buffer, Camera,
@@ -38,6 +44,28 @@ pub fn list_cards() -> Result<Vec<CardInfo>> {
 pub struct CardOptions {
     pub index: u32,
     pub sample_fps: f32,
+    /// Every frame for a viewer window, while it asks for them.
+    pub tap: Option<PictureTap>,
+}
+
+/// The card's newest picture at its full frame rate, for showing it: only
+/// filled while `wanted` is set, since decoding every frame costs.
+#[derive(Clone, Debug, Default)]
+pub struct PictureTap {
+    pub wanted: Arc<AtomicBool>,
+    /// (width, height, BGRA pixels), the order GPUI draws.
+    pub latest: Arc<Mutex<Option<Picture>>>,
+}
+
+pub type Picture = (u32, u32, Arc<Vec<u8>>);
+
+/// RGB rows as BGRA, opaque.
+pub fn bgra(rgb: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
+    for px in rgb.as_chunks::<3>().0 {
+        out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    }
+    out
 }
 
 /// The message for a card another program already has open.
@@ -95,7 +123,12 @@ pub fn start_card(options: CardOptions) -> FrameStream {
             };
             index += 1;
             let time = started.elapsed();
-            if !sampler.wants(time) {
+            let shown = options
+                .tap
+                .as_ref()
+                .filter(|t| t.wanted.load(Ordering::Relaxed));
+            let sampled = sampler.wants(time);
+            if !sampled && shown.is_none() {
                 continue;
             }
             let (width, height, rgb) = match to_rgb(&buffer) {
@@ -105,6 +138,14 @@ pub fn start_card(options: CardOptions) -> FrameStream {
                     continue;
                 }
             };
+            if let Some(tap) = shown
+                && let Ok(mut latest) = tap.latest.lock()
+            {
+                *latest = Some((width, height, Arc::new(bgra(&rgb))));
+            }
+            if !sampled {
+                continue;
+            }
             let frame = Frame {
                 width,
                 height,
@@ -119,4 +160,14 @@ pub fn start_card(options: CardOptions) -> FrameStream {
         let _ = camera.stop_stream();
         result
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bgra;
+
+    #[test]
+    fn rgb_turns_into_opaque_bgra() {
+        assert_eq!(bgra(&[1, 2, 3, 4, 5, 6]), [3, 2, 1, 255, 6, 5, 4, 255]);
+    }
 }

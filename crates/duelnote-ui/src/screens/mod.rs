@@ -1,5 +1,6 @@
 //! Screens compose components; they never restyle them.
 
+pub mod card_viewer;
 pub mod downloads;
 pub mod history;
 pub mod live;

@@ -10,7 +10,7 @@ pub mod theme;
 
 use std::rc::Rc;
 
-use gpui_kit::*;
+use gpui_kit::{prelude::FluentBuilder, *};
 
 const APP_TITLE: &str = "Duelnote";
 
@@ -84,7 +84,74 @@ impl Render for Root {
                 .into_any_element(),
             _ => page.into_any_element(),
         };
-        components::backdrop().child(page)
+        let status = cx
+            .try_global::<components::ViewerStatus>()
+            .cloned()
+            .unwrap_or_default();
+        components::backdrop()
+            .child(page)
+            .when(status.open, |el| el.child(viewer_overlay(status.look)))
+    }
+}
+
+/// The viewer card under the top bar's button, over a clear layer that
+/// closes it when clicked.
+fn viewer_overlay(look: std::rc::Rc<components::ViewerLook>) -> impl IntoElement {
+    gpui_kit::div()
+        .id("viewer-overlay")
+        .absolute()
+        .inset_0()
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            set_viewer_open(false, cx);
+            window.refresh();
+        })
+        .child(
+            gpui_kit::div()
+                .absolute()
+                .top(px(62.))
+                .right(px(28.))
+                .child(components::ViewerCard::new(look)),
+        )
+}
+
+fn set_viewer_open(open: bool, cx: &mut App) {
+    let mut status = cx
+        .try_global::<components::ViewerStatus>()
+        .cloned()
+        .unwrap_or_default();
+    status.open = open;
+    cx.set_global(status);
+}
+
+/// The screen viewer's look from the backend's state.
+pub fn viewer_look(state: &model::ViewerState) -> components::ViewerLook {
+    use model::Link;
+    let icon = match state.link {
+        Link::None => assets::Icon::WifiOff,
+        Link::Usb => assets::Icon::Usb,
+        Link::Wireless => assets::Icon::Wifi,
+        Link::Card => assets::Icon::Card,
+        Link::Window => assets::Icon::Window,
+        Link::Recording => assets::Icon::Recording,
+    };
+    components::ViewerLook {
+        icon: Some(icon),
+        connected: state.connected,
+        dimmed: state.no_viewer.is_some(),
+        name: state.name.clone(),
+        detail: state.detail.clone(),
+        pills: state
+            .quality
+            .map(|q| {
+                vec![
+                    model::Quality::size_label(q.size),
+                    format!("{} fps", q.fps),
+                    format!("{} Mbps", q.mbps),
+                ]
+            })
+            .unwrap_or_default(),
+        no_viewer: state.no_viewer.clone(),
+        error: None,
     }
 }
 
@@ -285,6 +352,81 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                     changes: 0,
                     backend: backend.clone(),
                 });
+                // The top bar's screen viewer: its state, kept fresh, and
+                // what its buttons do.
+                cx.set_global(components::ViewerStatus {
+                    look: Rc::new(viewer_look(&backend.viewer_state())),
+                    open: false,
+                });
+                {
+                    let backend = backend.clone();
+                    root.update(cx, |_, cx| {
+                        cx.spawn(async move |_, cx| {
+                            loop {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_secs(2))
+                                    .await;
+                                let mut look = viewer_look(&backend.viewer_state());
+                                cx.update(|cx| {
+                                    let mut status = cx
+                                        .try_global::<components::ViewerStatus>()
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    look.error = status.look.error.clone();
+                                    if *status.look != look {
+                                        status.look = Rc::new(look);
+                                        cx.set_global(status);
+                                        cx.refresh_windows();
+                                    }
+                                });
+                            }
+                        })
+                        .detach();
+                    });
+                }
+                {
+                    let backend = backend.clone();
+                    let viewer_error = |error: Option<String>, cx: &mut App| {
+                        let mut status = cx
+                            .try_global::<components::ViewerStatus>()
+                            .cloned()
+                            .unwrap_or_default();
+                        let mut look = (*status.look).clone();
+                        // A failure keeps the card open to say why; success closes it.
+                        status.open = error.is_some();
+                        look.error = error;
+                        status.look = Rc::new(look);
+                        cx.set_global(status);
+                    };
+                    cx.set_global(components::ViewerActions {
+                        toggle: Rc::new(|window, cx| {
+                            let open = cx
+                                .try_global::<components::ViewerStatus>()
+                                .is_some_and(|s| s.open);
+                            set_viewer_open(!open, cx);
+                            window.refresh();
+                        }),
+                        open_viewer: Rc::new(move |window, cx| {
+                            let card = cx
+                                .try_global::<components::ViewerStatus>()
+                                .is_some_and(|s| s.look.icon == Some(assets::Icon::Card));
+                            // A capture card gets Duelnote's own window; a phone, scrcpy.
+                            if card {
+                                viewer_error(None, cx);
+                                screens::card_viewer::open(backend.clone(), cx);
+                            } else {
+                                viewer_error(backend.open_viewer().err(), cx);
+                            }
+                            window.refresh();
+                        }),
+                        open_settings: Rc::new(|window, cx| {
+                            set_viewer_open(false, cx);
+                            if let Some(nav) = cx.try_global::<components::Navigate>().cloned() {
+                                (nav.0)(components::Page::Settings, window, cx);
+                            }
+                        }),
+                    });
+                }
                 let weak = root.downgrade();
                 let show = move |page, cx: &mut App| {
                     weak.update(cx, |root, cx| {

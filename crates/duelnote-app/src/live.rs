@@ -22,8 +22,8 @@ use duelnote_battle::{
 use duelnote_calc::Calculator;
 use duelnote_capture::{
     CHOOSES_WINDOW, CardOptions, DEFAULT_FPS, FileOptions, FrameStream, Pace, PhoneOptions,
-    ServerFile, SourceEvent, WindowOptions, find_window, list_windows, play_file, start_card,
-    start_phone, start_window,
+    PictureTap, ServerFile, SourceEvent, WindowOptions, find_window, list_windows, play_file,
+    start_card, start_phone, start_window,
 };
 use duelnote_data::{
     icons::{IconCache, IconManifest},
@@ -72,6 +72,11 @@ pub mod keys {
     /// Windows and macOS: the window to read, by its app and title.
     pub const WINDOW_APP: &str = "window_app";
     pub const WINDOW_TITLE: &str = "window_title";
+    /// The device to watch: a phone's adb serial, or "card:N".
+    pub const DEVICE: &str = "device";
+    /// The phone screen viewer's quality per connection, "size,fps,mbps".
+    pub const VIEWER_USB: &str = "viewer_usb";
+    pub const VIEWER_WIRELESS: &str = "viewer_wireless";
 }
 
 /// A yes/no setting, "on" or "off" in the store.
@@ -183,6 +188,37 @@ impl Paths {
     /// background server.
     pub fn adb(&self) -> Option<PathBuf> {
         duelnote_capture::find_adb().or_else(|| duelnote_data::adb::installed(&self.adb_dir))
+    }
+
+    /// scrcpy's program, the phone screen viewer: the bundled one, else one
+    /// installed on the system.
+    pub fn viewer(&self) -> Option<PathBuf> {
+        let name = if cfg!(windows) {
+            "scrcpy.exe"
+        } else {
+            "scrcpy"
+        };
+        let exe_dir = env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf));
+        let bundled = exe_dir.into_iter().flat_map(|d| {
+            [
+                d.join("scrcpy"),
+                d.join("../lib/duelnote/scrcpy"),
+                d.join("../Resources/scrcpy"),
+                d.join("../scrcpy"),
+            ]
+        });
+        bundled
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+            .or_else(|| {
+                env::var_os("PATH").and_then(|paths| {
+                    env::split_paths(&paths)
+                        .map(|d| d.join(name))
+                        .find(|p| p.is_file())
+                })
+            })
     }
 
     /// The pictures folder, when there is one.
@@ -443,11 +479,12 @@ pub fn start(
     status: Status,
     picks: Receiver<Pick>,
     scan: Scan,
+    tap: PictureTap,
 ) -> Receiver<LiveUpdate> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("duelnote-watch".into())
-        .spawn(move || run(paths, tx, status, picks, scan))
+        .spawn(move || run(paths, tx, status, picks, scan, tap))
         .expect("watcher thread");
     rx
 }
@@ -471,6 +508,21 @@ fn adb_devices(adb: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The source, recording and device chosen, as one string to compare.
+fn wanted_source(store: Option<&Store>) -> String {
+    let setting = |key| {
+        store
+            .and_then(|s| s.setting(key).ok().flatten())
+            .unwrap_or_default()
+    };
+    format!(
+        "{}|{}|{}",
+        source_setting(store),
+        setting(keys::RECORDING),
+        setting(keys::DEVICE)
+    )
+}
+
 fn source_setting(store: Option<&Store>) -> String {
     store
         .and_then(|s| s.setting(keys::SOURCE).ok().flatten())
@@ -480,6 +532,7 @@ fn source_setting(store: Option<&Store>) -> String {
 fn open_source(
     store: Option<&Store>,
     paths: &Paths,
+    tap: &PictureTap,
 ) -> Result<(FrameStream, &'static str), String> {
     if let Some(path) = env::var_os("DUELNOTE_FILE") {
         // Plays a recording as if it were live, for development.
@@ -509,8 +562,9 @@ fn open_source(
         }
         "card" => Ok((
             start_card(CardOptions {
-                index: 0,
+                index: crate::devices::chosen_card(store),
                 sample_fps: DEFAULT_FPS,
+                tap: Some(tap.clone()),
             }),
             "capture card",
         )),
@@ -561,17 +615,18 @@ fn open_source(
             }
             let mut options = PhoneOptions::new(server);
             options.adb = Some(adb);
-            // adb refuses unnamed commands when it sees more than one device,
-            // as when one phone is on both USB and wireless: name one.
+            // The phone chosen in Settings while it's connected. adb also
+            // refuses unnamed commands when it sees more than one device, as
+            // when one phone is on both USB and wireless, so one is always named.
             options.serial = env::var("DUELNOTE_PHONE").ok().or_else(|| {
                 let devices = adb_devices(options.adb.as_deref()?);
-                if devices.len() < 2 {
-                    return None;
-                }
-                let saved = store.and_then(|s| s.setting(keys::PHONE_ADDRESS).ok().flatten());
-                saved
-                    .filter(|a| devices.contains(a))
-                    .or_else(|| devices.into_iter().next())
+                let setting = |key| store.and_then(|s| s.setting(key).ok().flatten());
+                let (chosen, saved) = (setting(keys::DEVICE), setting(keys::PHONE_ADDRESS));
+                [chosen, saved]
+                    .into_iter()
+                    .flatten()
+                    .find(|a| devices.contains(a))
+                    .or_else(|| (devices.len() > 1).then(|| devices[0].clone()))
             });
             options.display_id = env::var("DUELNOTE_PHONE_DISPLAY")
                 .ok()
@@ -581,7 +636,14 @@ fn open_source(
     }
 }
 
-fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pick>, scan: Scan) {
+fn run(
+    paths: Paths,
+    tx: Sender<LiveUpdate>,
+    status: Status,
+    picks: Receiver<Pick>,
+    scan: Scan,
+    tap: PictureTap,
+) {
     let tell = |ok: bool, text: String| {
         eprintln!("watch: {text}");
         crate::diag::line(&format!("status: {text}"));
@@ -684,20 +746,13 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
     // A recording is read once; after that the watcher waits for a new choice.
     let mut finished: Option<String> = None;
     loop {
-        let wanted = format!(
-            "{}:{}",
-            source_setting(store.as_ref()),
-            store
-                .as_ref()
-                .and_then(|s| s.setting(keys::RECORDING).ok().flatten())
-                .unwrap_or_default()
-        );
+        let wanted = wanted_source(store.as_ref());
         if finished.as_ref() == Some(&wanted) {
             thread::sleep(Duration::from_secs(1));
             continue;
         }
         finished = None;
-        let (stream, what) = match open_source(store.as_ref(), &paths) {
+        let (stream, what) = match open_source(store.as_ref(), &paths, &tap) {
             Ok(opened) => opened,
             Err(e) => {
                 tell(false, e);
@@ -736,10 +791,8 @@ fn run(paths: Paths, tx: Sender<LiveUpdate>, status: Status, picks: Receiver<Pic
                 }
             };
             frames += 1;
-            // Every few seconds, notice a new choice of source in Settings.
-            if frames.is_multiple_of(40)
-                && source_setting(store.as_ref()) != wanted.split(':').next().unwrap_or("")
-            {
+            // Every few seconds, notice a new choice of source or device in Settings.
+            if frames.is_multiple_of(40) && wanted_source(store.as_ref()) != wanted {
                 tell(true, "Switching source".into());
                 break;
             }

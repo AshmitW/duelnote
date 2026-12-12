@@ -10,7 +10,7 @@ pub mod phone;
 pub mod pipeline;
 pub mod window;
 
-pub use card::{CardInfo, CardOptions, list_cards, start_card};
+pub use card::{CardInfo, CardOptions, Picture, PictureTap, list_cards, start_card};
 pub use error::{CaptureError, Result};
 pub use file::{FileOptions, Pace, VideoFile, play_file};
 pub use frame::Frame;

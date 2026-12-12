@@ -69,6 +69,10 @@ impl RenderOnce for SettingRow {
 pub struct SettingGroup {
     title: SharedString,
     rows: Vec<SettingRow>,
+    /// Below the rows on the same panel, such as a list of devices.
+    extra: Option<AnyElement>,
+    /// On the heading's right, such as "Reset to recommended".
+    action: Option<AnyElement>,
 }
 
 impl SettingGroup {
@@ -76,11 +80,23 @@ impl SettingGroup {
         Self {
             title: title.into(),
             rows: Vec::new(),
+            extra: None,
+            action: None,
         }
     }
 
     pub fn row(mut self, row: SettingRow) -> Self {
         self.rows.push(row);
+        self
+    }
+
+    pub fn extra(mut self, extra: impl IntoElement) -> Self {
+        self.extra = Some(extra.into_any_element());
+        self
+    }
+
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
         self
     }
 }
@@ -100,15 +116,25 @@ impl RenderOnce for SettingGroup {
             }
             panel = panel.child(row);
         }
+        if let Some(extra) = self.extra {
+            panel = panel.child(div().h(px(1.)).bg(color::HAIR)).child(extra);
+        }
         div()
             .flex()
             .flex_col()
             .gap(space::S4)
             .child(
                 div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
                     .px(space::S2)
-                    .type_style(text::LABEL, text::STRONG, color::TEXT)
-                    .child(self.title),
+                    .child(
+                        div()
+                            .type_style(text::LABEL, text::STRONG, color::TEXT)
+                            .child(self.title),
+                    )
+                    .children(self.action),
             )
             .child(panel)
     }

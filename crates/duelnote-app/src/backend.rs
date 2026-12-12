@@ -23,9 +23,9 @@ use duelnote_data::{
 };
 use duelnote_infer::SetBook;
 use duelnote_ui::model::{
-    Backend, HistoryEntry, LiveUpdate, NewerData, PasteCheck, PracticeData, ReviewAction,
-    ReviewData, ScanData, SettingAction, SettingsData, SourceKind, StatsData, StatsFilter,
-    TeamAction, TeamsData, WaitingData, WindowChoice,
+    Backend, DeviceRow, HistoryEntry, Link, LiveUpdate, NewerData, PasteCheck, PracticeData,
+    Quality, ReviewAction, ReviewData, ScanData, SettingAction, SettingsData, SourceKind,
+    StatsData, StatsFilter, TeamAction, TeamsData, ViewerState, WaitingData, WindowChoice,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -69,6 +69,12 @@ pub struct StoreBackend {
     crops: PathBuf,
     /// The store on disk is from a newer Duelnote, so the app asks for an update.
     newer: Option<NewerData>,
+    /// Devices seen lately; started with the watcher.
+    seen: RefCell<Option<crate::devices::Seen>>,
+    /// The phone screen viewer, while it's open.
+    viewer: RefCell<Option<std::process::Child>>,
+    /// The capture card's pictures for Duelnote's own viewer window.
+    tap: duelnote_capture::PictureTap,
 }
 
 impl StoreBackend {
@@ -83,6 +89,9 @@ impl StoreBackend {
             path: None,
             crops,
             newer: None,
+            seen: RefCell::new(None),
+            viewer: RefCell::new(None),
+            tap: Default::default(),
         }
     }
 
@@ -153,6 +162,64 @@ impl StoreBackend {
 }
 
 impl StoreBackend {
+    /// The phones seen lately.
+    fn phones(&self) -> Vec<crate::devices::Phone> {
+        self.seen
+            .borrow()
+            .as_ref()
+            .and_then(|s| s.phones.lock().ok().map(|p| p.clone()))
+            .unwrap_or_default()
+    }
+
+    /// The devices the source can watch, the chosen one marked.
+    fn device_rows(&self, store: &Store, source: SourceKind) -> Vec<DeviceRow> {
+        let seen = self.seen.borrow();
+        if let Some(s) = seen.as_ref()
+            && let Ok(mut w) = s.cards_wanted.lock()
+        {
+            *w = source == SourceKind::Card;
+        }
+        let setting = |key| store.setting(key).ok().flatten();
+        match source {
+            SourceKind::Phone => {
+                let phones = self.phones();
+                let chosen = crate::devices::chosen_phone(
+                    &phones,
+                    setting(keys::DEVICE).as_deref(),
+                    setting(keys::PHONE_ADDRESS).as_deref(),
+                )
+                .map(|p| p.serial.clone());
+                phones
+                    .iter()
+                    .map(|p| p.row(chosen.as_deref() == Some(p.serial.as_str())))
+                    .collect()
+            }
+            SourceKind::Card => {
+                let cards = seen
+                    .as_ref()
+                    .and_then(|s| s.cards.lock().ok().map(|c| c.clone()))
+                    .unwrap_or_default();
+                let want = crate::devices::chosen_card(Some(store));
+                let chosen = cards
+                    .iter()
+                    .find(|c| c.0 == want)
+                    .or(cards.first())
+                    .map(|c| c.0);
+                cards
+                    .into_iter()
+                    .map(|(index, name)| DeviceRow {
+                        id: format!("card:{index}"),
+                        name,
+                        detail: "Capture card".into(),
+                        link: Link::Card,
+                        chosen: Some(index) == chosen,
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The calculator and sets from the cached packs, started once.
     fn calculator(&self) -> Option<Engine> {
         if let Some(loaded) = self.calc.borrow().as_ref() {
@@ -255,6 +322,15 @@ impl StoreBackend {
     }
 }
 
+fn source_of(store: &Store) -> SourceKind {
+    match store.setting(keys::SOURCE).ok().flatten().as_deref() {
+        Some("card") => SourceKind::Card,
+        Some("window") => SourceKind::Window,
+        Some("recording") => SourceKind::Recording,
+        _ => SourceKind::Phone,
+    }
+}
+
 /// A failed fetch, said plainly; the details go to the diagnostic log.
 const OFFLINE: &str = "Couldn't reach the data source. Check your internet connection.";
 
@@ -269,6 +345,8 @@ fn setting_note(action: &SettingAction) -> String {
                 .unwrap_or("no extension")
         ),
         SettingAction::Window(w) => format!("window chosen from {}", w.app),
+        SettingAction::Device(id) if id.starts_with("card:") => format!("capture card {id} chosen"),
+        SettingAction::Device(_) => "phone chosen".into(),
         other => format!("{other:?}"),
     }
 }
@@ -282,6 +360,102 @@ impl Backend for StoreBackend {
         match text.strip_prefix("problem: ") {
             Some(problem) => crate::diag::warn(problem),
             None => crate::diag::line(text),
+        }
+    }
+
+    fn viewer_state(&self) -> ViewerState {
+        let store = self.store.borrow();
+        let source = source_of(&store);
+        let rows = self.device_rows(&store, source);
+        let chosen = rows.iter().find(|r| r.chosen);
+        match source {
+            SourceKind::Window => ViewerState {
+                link: Link::Window,
+                connected: true,
+                no_viewer: Some("You're already looking at this window".into()),
+                detail: "A window".into(),
+                ..Default::default()
+            },
+            SourceKind::Recording => ViewerState {
+                link: Link::Recording,
+                connected: true,
+                no_viewer: Some("Open the recording in any video player".into()),
+                detail: "A recording".into(),
+                ..Default::default()
+            },
+            SourceKind::Phone | SourceKind::Card => match chosen {
+                Some(row) => ViewerState {
+                    link: row.link,
+                    connected: true,
+                    name: Some(row.name.clone()),
+                    detail: row.detail.clone(),
+                    quality: match row.link {
+                        Link::Usb => Some(crate::devices::quality(&store, false)),
+                        Link::Wireless => Some(crate::devices::quality(&store, true)),
+                        _ => None,
+                    },
+                    no_viewer: None,
+                },
+                None => ViewerState {
+                    link: if source == SourceKind::Card {
+                        Link::Card
+                    } else {
+                        Link::None
+                    },
+                    connected: false,
+                    detail: if source == SourceKind::Card {
+                        "No capture card found".into()
+                    } else {
+                        "No phone connected".into()
+                    },
+                    ..Default::default()
+                },
+            },
+        }
+    }
+
+    fn open_viewer(&self) -> Result<(), String> {
+        let paths = Paths::find(self.path.clone());
+        let store = self.store.borrow();
+        let adb = paths.adb().ok_or("adb wasn't found: get it in Settings")?;
+        let phones = self.phones();
+        let setting = |key| store.setting(key).ok().flatten();
+        let phone = crate::devices::chosen_phone(
+            &phones,
+            setting(keys::DEVICE).as_deref(),
+            setting(keys::PHONE_ADDRESS).as_deref(),
+        )
+        .ok_or("No phone connected")?;
+        let q = crate::devices::quality(&store, phone.wireless);
+        crate::diag::line(&format!(
+            "viewer: opening over {} at {}, {} fps, {} Mbps",
+            if phone.wireless { "wireless" } else { "USB" },
+            Quality::size_label(q.size),
+            q.fps,
+            q.mbps
+        ));
+        let result =
+            crate::devices::open_viewer(&paths, &adb, phone, q, &mut self.viewer.borrow_mut());
+        if let Err(e) = &result {
+            crate::diag::warn(&format!("viewer: {e}"));
+        }
+        result
+    }
+
+    fn latest_picture(&self) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> {
+        self.tap.latest.lock().ok()?.clone()
+    }
+
+    fn want_pictures(&self, on: bool) {
+        crate::diag::line(&format!(
+            "viewer: capture card window {}",
+            if on { "opened" } else { "closed" }
+        ));
+        self.tap
+            .wanted
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+        if !on && let Ok(mut l) = self.tap.latest.lock() {
+            *l = None;
         }
     }
 
@@ -300,6 +474,7 @@ impl Backend for StoreBackend {
         crate::diag::set(flag(&self.store.borrow(), keys::DIAGNOSTIC_LOG, false));
         // New data comes in the background; the watcher starts with what's cached.
         self.check_data();
+        *self.seen.borrow_mut() = Some(crate::devices::Seen::start(Paths::find(self.path.clone())));
         let (picks, received) = mpsc::channel();
         *self.picks.borrow_mut() = Some(picks);
         Some(crate::live::start(
@@ -307,6 +482,7 @@ impl Backend for StoreBackend {
             self.status.clone(),
             received,
             self.scan.clone(),
+            self.tap.clone(),
         ))
     }
 
@@ -480,12 +656,7 @@ impl Backend for StoreBackend {
         });
         let (data_busy, data_error, pictures, pictures_error) =
             jobs.unwrap_or((false, None, None, None));
-        let source = match store.setting(keys::SOURCE).ok().flatten().as_deref() {
-            Some("card") => SourceKind::Card,
-            Some("window") => SourceKind::Window,
-            Some("recording") => SourceKind::Recording,
-            _ => SourceKind::Phone,
-        };
+        let source = source_of(&store);
         let recording = store.setting(keys::RECORDING).ok().flatten().map(|p| {
             PathBuf::from(&p)
                 .file_name()
@@ -587,6 +758,9 @@ impl Backend for StoreBackend {
             reduced_motion: flag(&store, keys::REDUCED_MOTION, false),
             diagnostic_log: flag(&store, keys::DIAGNOSTIC_LOG, false),
             log_folder: crate::diag::folder().display().to_string(),
+            devices: self.device_rows(&store, source),
+            viewer_usb: crate::devices::quality(&store, false),
+            viewer_wireless: crate::devices::quality(&store, true),
         }
     }
 
@@ -620,6 +794,26 @@ impl Backend for StoreBackend {
                     crate::diag::set(*b);
                     store.set_setting(keys::DIAGNOSTIC_LOG, on(*b))
                 }
+                SettingAction::Device(id) => store.set_setting(keys::DEVICE, id),
+                SettingAction::Viewer { wireless, quality } => store.set_setting(
+                    if *wireless {
+                        keys::VIEWER_WIRELESS
+                    } else {
+                        keys::VIEWER_USB
+                    },
+                    &crate::devices::quality_value(*quality),
+                ),
+                SettingAction::ResetViewer => store
+                    .set_setting(
+                        keys::VIEWER_USB,
+                        &crate::devices::quality_value(Quality::USB),
+                    )
+                    .and_then(|_| {
+                        store.set_setting(
+                            keys::VIEWER_WIRELESS,
+                            &crate::devices::quality_value(Quality::WIRELESS),
+                        )
+                    }),
                 SettingAction::CheckData
                 | SettingAction::DownloadPictures
                 | SettingAction::GetAdb => Ok(()),
