@@ -592,7 +592,8 @@ impl LiveView {
         let source_icon = match w.source {
             SourceKind::Phone => Some(Icon::Phone),
             SourceKind::Card => Some(Icon::Card),
-            SourceKind::Window | SourceKind::Recording => None,
+            SourceKind::Window => Some(Icon::Window),
+            SourceKind::Recording => Some(Icon::Recording),
         };
         if let Some(source_icon) = source_icon.filter(|_| !w.adb_missing) {
             let look = cx

@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -22,8 +23,8 @@ use duelnote_battle::{
 use duelnote_calc::Calculator;
 use duelnote_capture::{
     CHOOSES_WINDOW, CardOptions, DEFAULT_FPS, FileOptions, FrameStream, Pace, PhoneOptions,
-    PictureTap, ServerFile, SourceEvent, WindowOptions, find_window, list_windows, play_file,
-    start_card, start_phone, start_window,
+    PictureTap, ServerFile, SourceEvent, VideoFile, WindowOptions, find_window, list_windows,
+    play_file, start_card, start_phone, start_window,
 };
 use duelnote_data::{
     icons::{IconCache, IconManifest},
@@ -126,6 +127,27 @@ fn likely_team(store: &Store) -> Option<(String, Vec<TeamMember>)> {
 
 /// The watcher's latest status, shared with the Settings page.
 pub type Status = Arc<Mutex<Option<(bool, String)>>>;
+
+/// Stop and start from the interface, and how far a recording has been read.
+#[derive(Debug, Default)]
+pub struct Control {
+    /// Window and recording sources: stopped until started again, or until
+    /// another source or file is chosen.
+    pub stopped: AtomicBool,
+    /// Counts "Read again" presses: a finished recording is read once more.
+    pub again: AtomicU64,
+    pub progress: Mutex<Option<Progress>>,
+}
+
+pub type Controls = Arc<Control>;
+
+/// A recording being read.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Progress {
+    pub done: Duration,
+    pub total: Option<Duration>,
+    pub finished: bool,
+}
 
 /// Where the watcher finds its files. Each can be overridden for development.
 pub struct Paths {
@@ -480,11 +502,12 @@ pub fn start(
     picks: Receiver<Pick>,
     scan: Scan,
     tap: PictureTap,
+    control: Controls,
 ) -> Receiver<LiveUpdate> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("duelnote-watch".into())
-        .spawn(move || run(paths, tx, status, picks, scan, tap))
+        .spawn(move || run(paths, tx, status, picks, scan, tap, control))
         .expect("watcher thread");
     rx
 }
@@ -643,6 +666,7 @@ fn run(
     picks: Receiver<Pick>,
     scan: Scan,
     tap: PictureTap,
+    control: Controls,
 ) {
     let tell = |ok: bool, text: String| {
         eprintln!("watch: {text}");
@@ -745,10 +769,26 @@ fn run(
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
     let mut finished: Option<String> = None;
+    let mut read_again = 0;
+    let mut told_stopped = false;
     loop {
+        if control.stopped.load(Ordering::Relaxed) {
+            if !told_stopped {
+                tell(false, "Stopped".into());
+                told_stopped = true;
+            }
+            thread::sleep(Duration::from_millis(300));
+            continue;
+        }
+        told_stopped = false;
+        let again = control.again.load(Ordering::Relaxed);
+        if again != read_again {
+            read_again = again;
+            finished = None;
+        }
         let wanted = wanted_source(store.as_ref());
         if finished.as_ref() == Some(&wanted) {
-            thread::sleep(Duration::from_secs(1));
+            thread::sleep(Duration::from_millis(300));
             continue;
         }
         finished = None;
@@ -761,6 +801,17 @@ fn run(
             }
         };
         tell(true, format!("Connecting to the {what}"));
+        let reading = what == "recording" && env::var_os("DUELNOTE_FILE").is_none();
+        if let Ok(mut p) = control.progress.lock() {
+            *p = reading.then(|| Progress {
+                total: store
+                    .as_ref()
+                    .and_then(|s| s.setting(keys::RECORDING).ok().flatten())
+                    .and_then(|path| VideoFile::open(Path::new(&path)).ok())
+                    .and_then(|v| v.duration),
+                ..Progress::default()
+            });
+        }
         let mut connected = false;
         let mut frames: u64 = 0;
         // Frames in a row that couldn't be read.
@@ -780,6 +831,11 @@ fn run(
                     if what == "recording" {
                         tell(true, "Recording finished".into());
                         finished = Some(wanted.clone());
+                        if let Ok(mut p) = control.progress.lock()
+                            && let Some(p) = p.as_mut()
+                        {
+                            p.finished = true;
+                        }
                     }
                     break;
                 }
@@ -791,6 +847,15 @@ fn run(
                 }
             };
             frames += 1;
+            if control.stopped.load(Ordering::Relaxed) {
+                break;
+            }
+            if reading
+                && let Ok(mut p) = control.progress.lock()
+                && let Some(p) = p.as_mut()
+            {
+                p.done = frame.time;
+            }
             // Every few seconds, notice a new choice of source or device in Settings.
             if frames.is_multiple_of(40) && wanted_source(store.as_ref()) != wanted {
                 tell(true, "Switching source".into());

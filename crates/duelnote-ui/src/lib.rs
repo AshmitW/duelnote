@@ -14,6 +14,9 @@ use gpui_kit::{prelude::FluentBuilder, *};
 
 const APP_TITLE: &str = "Duelnote";
 
+/// A click handler from the root.
+type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// The window's root: whichever page is showing. Pages are kept, so switching
 /// back to Live finds it as it was.
 struct Root {
@@ -140,10 +143,37 @@ pub fn viewer_look(state: &model::ViewerState) -> components::ViewerLook {
         Link::Window => assets::Icon::Window,
         Link::Recording => assets::Icon::Recording,
     };
+    let recording = state.link == Link::Recording;
+    let main = if state.stoppable {
+        match (state.stopped || state.finished, recording) {
+            (true, true) => components::Main::Start("Read again".into()),
+            (true, false) => components::Main::Start("Start watching".into()),
+            (false, true) => components::Main::Stop("Stop reading".into()),
+            (false, false) => components::Main::Stop("Stop watching".into()),
+        }
+    } else if state.can_view && state.connected {
+        components::Main::OpenViewer
+    } else {
+        components::Main::None
+    };
+    let watching = if recording { "Reading" } else { "Watching" };
     components::ViewerLook {
         icon: Some(icon),
         connected: state.connected,
-        dimmed: state.no_viewer.is_some(),
+        state: if state.stopped {
+            if recording {
+                "Not reading"
+            } else {
+                "Not watching"
+            }
+            .into()
+        } else if state.finished {
+            "Finished".into()
+        } else {
+            watching.into()
+        },
+        progress: state.progress,
+        main,
         name: state.name.clone(),
         detail: state.detail.clone(),
         pills: state
@@ -156,7 +186,6 @@ pub fn viewer_look(state: &model::ViewerState) -> components::ViewerLook {
                 ]
             })
             .unwrap_or_default(),
-        no_viewer: state.no_viewer.clone(),
         error: None,
     }
 }
@@ -404,6 +433,22 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                         status.look = Rc::new(look);
                         cx.set_global(status);
                     };
+                    // Stops or starts the source, and shows the change at once
+                    // rather than at the next refresh.
+                    let watch_backend = backend.clone();
+                    let watching = |on: bool| -> Callback {
+                        let backend = watch_backend.clone();
+                        Rc::new(move |window, cx| {
+                            backend.set_watching(on);
+                            let mut status = cx
+                                .try_global::<components::ViewerStatus>()
+                                .cloned()
+                                .unwrap_or_default();
+                            status.look = Rc::new(viewer_look(&backend.viewer_state()));
+                            cx.set_global(status);
+                            window.refresh();
+                        })
+                    };
                     cx.set_global(components::ViewerActions {
                         toggle: Rc::new(|window, cx| {
                             let open = cx
@@ -431,6 +476,8 @@ pub fn run(backend: Rc<dyn model::Backend>) {
                                 (nav.0)(components::Page::Settings, window, cx);
                             }
                         }),
+                        stop: watching(false),
+                        start: watching(true),
                     });
                 }
                 let weak = root.downgrade();

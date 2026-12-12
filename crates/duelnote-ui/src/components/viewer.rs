@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::{prelude::FluentBuilder, *};
 
-use super::primitives::{Backing, Button, Pressable, TextStyleExt, icon};
+use super::primitives::{Backing, Button, Pressable, TextStyleExt, icon, progress_bar};
 use crate::{
     assets::Icon,
     theme::{color, radius, space, text},
@@ -18,19 +18,33 @@ type Click = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct ViewerLook {
     /// How the source is connected: Wi-Fi, USB, gamepad, or the source's own icon.
     pub icon: Option<Icon>,
-    /// The device is there right now.
+    /// The device is there right now, or the source is being read.
     pub connected: bool,
-    /// No viewer for this source: the button is dimmed.
-    pub dimmed: bool,
+    /// "Watching", "Reading", "Not watching".
+    pub state: String,
     pub name: Option<String>,
-    /// "Wireless, 192.168.1.7", "USB", "No phone connected".
+    /// "Wireless, 192.168.1.7", "USB", "2:31 of 10:05", "Stopped".
     pub detail: String,
     /// The viewer's quality: "1920 px", "30 fps", "8 Mbps".
     pub pills: Vec<String>,
-    /// Why there's no viewer, for window and recording sources.
-    pub no_viewer: Option<String>,
+    /// How far a recording has been read, 0 to 1.
+    pub progress: Option<f32>,
+    /// The card's main button.
+    pub main: Main,
     /// What went wrong opening the viewer last.
     pub error: Option<String>,
+}
+
+/// The card's main button.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Main {
+    #[default]
+    None,
+    OpenViewer,
+    /// "Stop watching" or "Stop reading".
+    Stop(String),
+    /// "Start watching" or "Read again".
+    Start(String),
 }
 
 /// The look for the top bar, set by the app's root, and whether its card is open.
@@ -48,6 +62,8 @@ pub struct ViewerActions {
     pub toggle: Click,
     pub open_viewer: Click,
     pub open_settings: Click,
+    pub stop: Click,
+    pub start: Click,
 }
 
 impl Global for ViewerActions {}
@@ -56,6 +72,14 @@ fn act(pick: fn(&ViewerActions) -> &Click, window: &mut Window, cx: &mut App) {
     if let Some(actions) = cx.try_global::<ViewerActions>().cloned() {
         (pick(&actions))(window, cx);
     }
+}
+
+fn status_dot(connected: bool) -> Div {
+    div()
+        .flex_none()
+        .size(px(7.))
+        .rounded(radius::PILL)
+        .bg(if connected { color::HP_OK } else { color::MUTE })
 }
 
 /// The 9 px status dot at a button's lower right.
@@ -71,6 +95,28 @@ fn dot(connected: bool) -> Div {
         .border_color(color::NIGHT)
 }
 
+/// The main button. On the card, opening and starting are the strong
+/// action; on the waiting screen the card stays quiet. Stopping is always
+/// the red stop style.
+fn main_button(id: &str, main: &Main, strong: bool) -> Option<Button> {
+    let name = |what: &str| SharedString::from(format!("{id}-{what}"));
+    let b = match main {
+        Main::None => return None,
+        Main::OpenViewer => Button::new(name("open"), "Open screen viewer")
+            .on_click(|_, window, cx| act(|a| &a.open_viewer, window, cx)),
+        Main::Stop(label) => Button::new(name("stop"), label.clone())
+            .stop()
+            .on_click(|_, window, cx| act(|a| &a.stop, window, cx)),
+        Main::Start(label) => Button::new(name("start"), label.clone())
+            .on_click(|_, window, cx| act(|a| &a.start, window, cx)),
+    };
+    let b = match main {
+        Main::OpenViewer | Main::Start(_) if strong => b.primary(),
+        _ => b,
+    };
+    Some(b.compact())
+}
+
 /// The top bar's round button: the connection's icon and a status dot.
 #[derive(IntoElement, Default)]
 pub struct ViewerButton;
@@ -79,7 +125,7 @@ impl RenderOnce for ViewerButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let status = cx.try_global::<ViewerStatus>().cloned().unwrap_or_default();
         let look = status.look;
-        let tint = if look.connected && !look.dimmed {
+        let tint = if look.connected {
             color::SOFT
         } else {
             color::MUTE
@@ -93,16 +139,15 @@ impl RenderOnce for ViewerButton {
             .justify_center()
             .rounded(radius::PILL)
             .bg(color::VEIL_2)
-            .when(look.dimmed, |el| el.opacity(0.45))
             .pressable(Backing::Raised)
             .on_click(|_, window, cx| act(|a| &a.toggle, window, cx))
             .child(icon(look.icon.unwrap_or(Icon::UsbOff), px(16.), tint))
-            .when(!look.dimmed, |el| el.child(dot(look.connected)))
+            .child(dot(look.connected))
     }
 }
 
-/// The card the button opens: the device, its connection and quality, and
-/// what to do next.
+/// The card the button opens: what's being watched, its state, the main
+/// action and "Device settings".
 #[derive(IntoElement)]
 pub struct ViewerCard {
     look: Rc<ViewerLook>,
@@ -117,7 +162,6 @@ impl ViewerCard {
 impl RenderOnce for ViewerCard {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let look = self.look;
-        let can_open = look.connected && look.no_viewer.is_none();
         div()
             .id("viewer-card")
             .w(px(300.))
@@ -136,7 +180,7 @@ impl RenderOnce for ViewerCard {
             .child(
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::MUTE)
-                    .child("Watching"),
+                    .child(look.state.clone()),
             )
             .child(
                 div()
@@ -149,20 +193,12 @@ impl RenderOnce for ViewerCard {
                     .items_center()
                     .gap(space::S2)
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                    .when(look.no_viewer.is_none(), |el| {
-                        el.child(
-                            div()
-                                .size(px(7.))
-                                .rounded(radius::PILL)
-                                .bg(if look.connected {
-                                    color::HP_OK
-                                } else {
-                                    color::MUTE
-                                }),
-                        )
-                    })
+                    .child(status_dot(look.connected))
                     .child(look.detail.clone()),
             )
+            .when_some(look.progress, |el, p| {
+                el.child(div().mt(space::S4).child(progress_bar(Some(p), color::YOU)))
+            })
             .when(!look.pills.is_empty(), |el| {
                 el.child(
                     div()
@@ -180,14 +216,6 @@ impl RenderOnce for ViewerCard {
                         })),
                 )
             })
-            .when_some(look.no_viewer.clone(), |el, why| {
-                el.child(
-                    div()
-                        .mt(space::S4)
-                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                        .child(format!("No screen viewer: {why}.")),
-                )
-            })
             .when_some(look.error.clone(), |el, e| {
                 el.child(
                     div()
@@ -202,16 +230,9 @@ impl RenderOnce for ViewerCard {
                     .flex()
                     .flex_col()
                     .gap(space::S3)
-                    .when(can_open, |el| {
-                        el.child(
-                            Button::new("viewer-open", "Open screen viewer")
-                                .primary()
-                                .compact()
-                                .on_click(|_, window, cx| act(|a| &a.open_viewer, window, cx)),
-                        )
-                    })
+                    .children(main_button("viewer", &look.main, true))
                     .child(
-                        Button::new("viewer-settings", "Open settings")
+                        Button::new("viewer-settings", "Device settings")
                             .compact()
                             .on_click(|_, window, cx| act(|a| &a.open_settings, window, cx)),
                     ),
@@ -219,8 +240,8 @@ impl RenderOnce for ViewerCard {
     }
 }
 
-/// The waiting screen's card: the device being watched, Change, and the
-/// viewer when the source has one.
+/// The waiting screen's card: what's being watched, "Device settings", and
+/// the same main action as the top bar's card.
 #[derive(IntoElement)]
 pub struct DeviceCard {
     source_icon: Icon,
@@ -236,7 +257,6 @@ impl DeviceCard {
 impl RenderOnce for DeviceCard {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let look = self.look;
-        let can_open = look.connected && look.no_viewer.is_none();
         div()
             .w_full()
             .flex()
@@ -263,6 +283,7 @@ impl RenderOnce for DeviceCard {
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    .gap(px(2.))
                     .child(
                         div()
                             .type_style(text::BODY, text::STRONG, color::TEXT)
@@ -276,20 +297,18 @@ impl RenderOnce for DeviceCard {
                                 .items_center()
                                 .gap(space::S2)
                                 .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                                .child(div().size(px(7.)).rounded(radius::PILL).bg(
-                                    if look.connected {
-                                        color::HP_OK
-                                    } else {
-                                        color::MUTE
-                                    },
-                                ))
+                                .child(status_dot(look.connected))
                                 .child(look.detail.clone()),
                         )
+                    })
+                    .when_some(look.progress, |el, p| {
+                        el.child(div().mt(space::S2).child(progress_bar(Some(p), color::YOU)))
                     }),
             )
             .child(
                 div()
-                    .id("device-change")
+                    .id("device-settings")
+                    .flex_none()
                     .px(space::S3)
                     .py(px(4.))
                     .rounded(radius::PILL)
@@ -297,15 +316,9 @@ impl RenderOnce for DeviceCard {
                     .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
                     .underline()
                     .on_click(|_, window, cx| act(|a| &a.open_settings, window, cx))
-                    .child("Change"),
+                    .child("Device settings"),
             )
-            .when(can_open, |el| {
-                el.child(
-                    Button::new("device-open-viewer", "Open screen viewer")
-                        .compact()
-                        .on_click(|_, window, cx| act(|a| &a.open_viewer, window, cx)),
-                )
-            })
+            .children(main_button("device", &look.main, false))
     }
 }
 

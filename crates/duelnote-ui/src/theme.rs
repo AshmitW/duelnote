@@ -69,6 +69,8 @@ pub mod color {
     pub const CHECK_WASH: Rgba = with_alpha(CHECK, 0.08);
     pub const CHECK_EDGE: Rgba = with_alpha(CHECK, 0.40);
     pub const LOW_WASH: Rgba = with_alpha(HP_LOW, 0.15);
+    /// The outline of a stop button.
+    pub const LOW_EDGE: Rgba = with_alpha(HP_LOW, 0.35);
 
     /// Health bar colour for a fraction of maximum health.
     pub fn health(fraction: f32) -> Rgba {

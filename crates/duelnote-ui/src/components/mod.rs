@@ -41,7 +41,7 @@ pub use spine::{Spine, SpineEvent, SpineItem};
 pub use stats::{RecordLine, RecordList, stat_tile};
 pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};
 pub use viewer::{
-    DeviceCard, DeviceItem, DeviceList, ViewerActions, ViewerButton, ViewerCard, ViewerLook,
+    DeviceCard, DeviceItem, DeviceList, Main, ViewerActions, ViewerButton, ViewerCard, ViewerLook,
     ViewerStatus,
 };
 pub use window_list::{WindowList, screen_recording_note};

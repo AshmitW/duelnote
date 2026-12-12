@@ -197,6 +197,8 @@ pub enum ButtonKind {
     #[default]
     Secondary,
     Primary,
+    /// Stops something running: `low-wash` with an `hp-low` label and outline.
+    Stop,
 }
 
 /// A pill-shaped button.
@@ -229,6 +231,11 @@ impl Button {
         self
     }
 
+    pub fn stop(mut self) -> Self {
+        self.kind = ButtonKind::Stop;
+        self
+    }
+
     pub fn compact(mut self) -> Self {
         self.compact = true;
         self
@@ -255,6 +262,7 @@ impl RenderOnce for Button {
         let (bg, fg) = match self.kind {
             ButtonKind::Primary => (color::TEXT, color::NIGHT),
             ButtonKind::Secondary => (color::VEIL_2, color::TEXT),
+            ButtonKind::Stop => (color::LOW_WASH, color::HP_LOW),
         };
         let (h, pad, size) = if self.compact {
             (px(34.), space::S6, text::SECONDARY)
@@ -270,10 +278,13 @@ impl RenderOnce for Button {
             .px(pad)
             .rounded(radius::PILL)
             .bg(bg)
+            .when(self.kind == ButtonKind::Stop, |el| {
+                el.border_1().border_color(color::LOW_EDGE)
+            })
             .type_style(size, text::STRONG, fg)
             .pressable(match self.kind {
                 ButtonKind::Primary => Backing::Primary,
-                ButtonKind::Secondary => Backing::Raised,
+                ButtonKind::Secondary | ButtonKind::Stop => Backing::Raised,
             })
             .when_some(self.leading, |el, i| el.child(icon(i, px(15.), fg)))
             .child(self.label)

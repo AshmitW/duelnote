@@ -244,6 +244,11 @@ pub trait Backend {
     fn viewer_state(&self) -> ViewerState {
         ViewerState::default()
     }
+    /// Stops or starts watching a window or reading a recording. Starting a
+    /// recording again reads it from the beginning.
+    fn set_watching(&self, on: bool) {
+        let _ = on;
+    }
     /// Opens the phone screen viewer (scrcpy) for the watched phone.
     fn open_viewer(&self) -> Result<(), String> {
         Err("There's no screen viewer here".into())
@@ -629,8 +634,16 @@ pub struct ViewerState {
     pub detail: String,
     /// The viewer's quality on this connection; phones only.
     pub quality: Option<Quality>,
-    /// Why there's no viewer for this source, when there isn't one.
-    pub no_viewer: Option<String>,
+    /// There's a screen viewer for this source (phones and capture cards).
+    pub can_view: bool,
+    /// Can be stopped from the top bar (window and recording sources).
+    pub stoppable: bool,
+    /// Stopped from the top bar.
+    pub stopped: bool,
+    /// A recording read to its end.
+    pub finished: bool,
+    /// How far a recording has been read, 0 to 1.
+    pub progress: Option<f32>,
 }
 
 impl SettingsData {

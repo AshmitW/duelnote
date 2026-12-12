@@ -5,7 +5,7 @@ use std::{
     fs,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, atomic::Ordering, mpsc},
     thread,
 };
 
@@ -75,6 +75,8 @@ pub struct StoreBackend {
     viewer: RefCell<Option<std::process::Child>>,
     /// The capture card's pictures for Duelnote's own viewer window.
     tap: duelnote_capture::PictureTap,
+    /// Stop and start from the top bar, and a recording's progress.
+    control: crate::live::Controls,
 }
 
 impl StoreBackend {
@@ -92,6 +94,7 @@ impl StoreBackend {
             seen: RefCell::new(None),
             viewer: RefCell::new(None),
             tap: Default::default(),
+            control: Default::default(),
         }
     }
 
@@ -322,6 +325,16 @@ impl StoreBackend {
     }
 }
 
+/// "2:31", or "1:02:31" past an hour.
+fn clock(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
 fn source_of(store: &Store) -> SourceKind {
     match store.setting(keys::SOURCE).ok().flatten().as_deref() {
         Some("card") => SourceKind::Card,
@@ -369,20 +382,61 @@ impl Backend for StoreBackend {
         let rows = self.device_rows(&store, source);
         let chosen = rows.iter().find(|r| r.chosen);
         match source {
-            SourceKind::Window => ViewerState {
-                link: Link::Window,
-                connected: true,
-                no_viewer: Some("You're already looking at this window".into()),
-                detail: "A window".into(),
-                ..Default::default()
-            },
-            SourceKind::Recording => ViewerState {
-                link: Link::Recording,
-                connected: true,
-                no_viewer: Some("Open the recording in any video player".into()),
-                detail: "A recording".into(),
-                ..Default::default()
-            },
+            SourceKind::Window => {
+                let stopped = self.control.stopped.load(Ordering::Relaxed);
+                ViewerState {
+                    link: Link::Window,
+                    connected: !stopped,
+                    name: Some(
+                        store
+                            .setting(keys::WINDOW_TITLE)
+                            .ok()
+                            .flatten()
+                            .unwrap_or_else(|| "The window you shared".into()),
+                    ),
+                    detail: if stopped { "Stopped" } else { "A window" }.into(),
+                    stoppable: true,
+                    stopped,
+                    ..Default::default()
+                }
+            }
+            SourceKind::Recording => {
+                let stopped = self.control.stopped.load(Ordering::Relaxed);
+                let progress = self.control.progress.lock().ok().and_then(|p| *p);
+                let name = store.setting(keys::RECORDING).ok().flatten().map(|p| {
+                    PathBuf::from(&p)
+                        .file_name()
+                        .map_or(p.clone(), |n| n.to_string_lossy().into_owned())
+                });
+                let finished = progress.is_some_and(|p| p.finished);
+                let detail = match (name.is_some(), stopped, progress) {
+                    (false, _, _) => "No recording picked yet".to_string(),
+                    (true, true, _) => "Stopped".into(),
+                    (true, false, Some(p)) if p.finished => "Finished reading".into(),
+                    (true, false, Some(p)) => match p.total {
+                        Some(total) => format!("{} of {}", clock(p.done), clock(total)),
+                        None => format!("{} read", clock(p.done)),
+                    },
+                    (true, false, None) => "Starting".into(),
+                };
+                ViewerState {
+                    link: Link::Recording,
+                    connected: name.is_some() && !stopped && !finished,
+                    progress: progress.filter(|_| !stopped).and_then(|p| {
+                        if p.finished {
+                            return Some(1.);
+                        }
+                        p.total
+                            .map(|t| (p.done.as_secs_f32() / t.as_secs_f32().max(0.001)).min(1.))
+                    }),
+                    name,
+                    detail,
+                    stoppable: true,
+                    stopped,
+                    finished,
+                    ..Default::default()
+                }
+            }
             SourceKind::Phone | SourceKind::Card => match chosen {
                 Some(row) => ViewerState {
                     link: row.link,
@@ -394,7 +448,8 @@ impl Backend for StoreBackend {
                         Link::Wireless => Some(crate::devices::quality(&store, true)),
                         _ => None,
                     },
-                    no_viewer: None,
+                    can_view: true,
+                    ..Default::default()
                 },
                 None => ViewerState {
                     link: if source == SourceKind::Card {
@@ -411,6 +466,18 @@ impl Backend for StoreBackend {
                     ..Default::default()
                 },
             },
+        }
+    }
+
+    fn set_watching(&self, on: bool) {
+        crate::diag::line(if on {
+            "watching: started from the top bar"
+        } else {
+            "watching: stopped from the top bar"
+        });
+        self.control.stopped.store(!on, Ordering::Relaxed);
+        if on {
+            self.control.again.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -483,6 +550,7 @@ impl Backend for StoreBackend {
             received,
             self.scan.clone(),
             self.tap.clone(),
+            self.control.clone(),
         ))
     }
 
@@ -821,6 +889,15 @@ impl Backend for StoreBackend {
         };
         if let Err(e) = saved {
             crate::diag::warn(&format!("couldn't save the setting: {e}"));
+        }
+        // A new source or file starts being read straight away.
+        if matches!(
+            action,
+            SettingAction::Source(_) | SettingAction::Recording(_) | SettingAction::Window(_)
+        ) {
+            self.control
+                .stopped
+                .store(false, std::sync::atomic::Ordering::Relaxed);
         }
         match action {
             SettingAction::CheckData => self.check_data(),
