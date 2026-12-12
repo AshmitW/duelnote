@@ -28,6 +28,9 @@ pub struct SpineEvent {
     /// Selected in the replay.
     pub selected: bool,
     pub picture: Option<PathBuf>,
+    /// Stable chronological id so adding newer lines above doesn't replay this
+    /// line's arrival animation.
+    pub key: Option<u64>,
 }
 
 impl SpineEvent {
@@ -39,7 +42,13 @@ impl SpineEvent {
             newest: false,
             selected: false,
             picture: None,
+            key: None,
         }
+    }
+
+    pub fn key(mut self, key: u64) -> Self {
+        self.key = Some(key);
+        self
     }
 
     pub fn check(mut self) -> Self {
@@ -223,7 +232,10 @@ fn bubble(
         let delay = if side == Side::Them { 0.35 } else { 0.5 };
         wrapper
             .child(lane.with_animation(
-                ElementId::NamedInteger(format!("{spine:?}-ev").into(), index as u64),
+                ElementId::NamedInteger(
+                    format!("{spine:?}-ev").into(),
+                    ev.key.unwrap_or(index as u64),
+                ),
                 Animation::new(motion::duration::ARRIVE + std::time::Duration::from_millis(650)),
                 move |el, t| {
                     let p = motion::delayed(t, delay);

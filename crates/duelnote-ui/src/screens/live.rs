@@ -20,8 +20,8 @@ use crate::{
     components::*,
     model::{
         Backend, BattleResult, BattlerData, BenchData, HealthData, KnownData, LineSide, LiveData,
-        LiveLine, LivePanel, LiveTurn, LiveUpdate, PreviewData, SideData, SourceKind, TagTone,
-        WaitingData,
+        LiveLine, LivePanel, LiveTurn, LiveUpdate, OptionData, PreviewData, SideData, SourceKind,
+        TagTone, WaitingData,
     },
     theme::{
         color,
@@ -198,17 +198,74 @@ impl LiveView {
         self
     }
 
-    /// "Review this battle", once a finished battle is saved.
-    fn review_button(&self) -> Option<Div> {
-        let id = self.saved_id.filter(|_| self.saved)?;
-        let open = self.on_review.clone()?;
-        Some(
-            div().child(
+    /// Post-battle actions under the finished dial: "Review this battle" (when
+    /// saved) and "Ready for next battle" to clear the finished view back to
+    /// waiting.
+    fn post_battle_actions(&self, data: &LiveData, cx: &mut Context<Self>) -> Option<Div> {
+        data.result?;
+        let clear = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.data = None;
+            this.saved = false;
+            this.saved_id = None;
+            this.choosing = 0;
+            cx.notify();
+        });
+        let review = self
+            .saved_id
+            .filter(|_| self.saved)
+            .zip(self.on_review.clone())
+            .map(|(id, open)| {
+                let clear_after =
+                    cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                        this.data = None;
+                        this.saved = false;
+                        this.saved_id = None;
+                        this.choosing = 0;
+                        open(id, window, cx);
+                        cx.notify();
+                    });
                 Button::new("review-this", "Review this battle")
                     .primary()
                     .compact()
-                    .on_click(move |_, w, cx| open(id, w, cx)),
-            ),
+                    .on_click(clear_after)
+            });
+        let note = if self.saved {
+            "Saved to History. Start a new battle anytime, or clear this view."
+        } else {
+            "Start a new battle anytime, or clear this view."
+        };
+        Some(
+            div()
+                .w_full()
+                .max_w(space::SPINE_WIDTH)
+                .mt(space::S2)
+                .px(space::S6)
+                .py(space::S5)
+                .rounded(radius::THREAT)
+                .bg(color::VEIL)
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(space::S3)
+                .child(
+                    div()
+                        .text_center()
+                        .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                        .child(note),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap(space::S2)
+                        .children(review)
+                        .child(
+                            Button::new("ready-next", "Ready for next battle")
+                                .compact()
+                                .on_click(clear),
+                        ),
+                ),
         )
     }
 
@@ -266,11 +323,19 @@ impl LiveView {
         match update {
             LiveUpdate::Status { ok, text } => self.status = Some((ok, text)),
             LiveUpdate::Preview(p) => {
+                if self.preview.is_none() {
+                    self.epoch += 1;
+                }
                 self.preview = Some(*p);
                 self.data = None;
                 self.saved = false;
+                self.saved_id = None;
+                self.choosing = 0;
             }
             LiveUpdate::Battle(data) => {
+                if self.data.is_none() {
+                    self.epoch += 1;
+                }
                 self.preview = None;
                 if data.result.is_none() {
                     self.saved = false;
@@ -973,7 +1038,72 @@ fn demo_preview_data() -> PreviewData {
                 tag: None,
             },
         ],
-        speed: Vec::new(),
+        speed: vec![
+            crate::model::SpeedRow {
+                yours: false,
+                name: "Dragapult".into(),
+                low: 213,
+                high: 213,
+                scarf: false,
+                maybe: false,
+            },
+            crate::model::SpeedRow {
+                yours: false,
+                name: "Archaludon".into(),
+                low: 225,
+                high: 225,
+                scarf: true,
+                maybe: true,
+            },
+            crate::model::SpeedRow {
+                yours: true,
+                name: "Basculegion".into(),
+                low: 214,
+                high: 214,
+                scarf: true,
+                maybe: false,
+            },
+            crate::model::SpeedRow {
+                yours: false,
+                name: "Sneasler".into(),
+                low: 172,
+                high: 189,
+                scarf: false,
+                maybe: false,
+            },
+            crate::model::SpeedRow {
+                yours: true,
+                name: "Maushold".into(),
+                low: 179,
+                high: 179,
+                scarf: false,
+                maybe: false,
+            },
+            crate::model::SpeedRow {
+                yours: false,
+                name: "Garchomp".into(),
+                low: 154,
+                high: 169,
+                scarf: false,
+                maybe: false,
+            },
+            crate::model::SpeedRow {
+                yours: true,
+                name: "Pelipper".into(),
+                low: 85,
+                high: 85,
+                scarf: false,
+                maybe: false,
+            },
+            crate::model::SpeedRow {
+                yours: false,
+                name: "Incineroar".into(),
+                low: 82,
+                high: 103,
+                scarf: false,
+                maybe: false,
+            },
+        ],
         bring: vec![(0, "Sets rain".into()), (1, "Walls their leads".into())],
         trainer: Some("Kaito".into()),
         last_time: None,
@@ -1313,12 +1443,7 @@ fn live_options(epoch: u64, row: bool, doubles: bool, panel: &LivePanel) -> Div 
             }
         })
         .collect();
-    let mut targets: Vec<&str> = panel
-        .options
-        .iter()
-        .flat_map(|o| o.targets.iter().map(|t| t.target.as_str()))
-        .collect();
-    targets.dedup();
+    let targets = unique_targets(&panel.options);
     let title = if doubles && !panel.name.is_empty() {
         format!("{}'s options", panel.name)
     } else {
@@ -1404,15 +1529,21 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>, cx: &App) -> Vec<Spin
             };
             let newest = Some(t.turn) == last;
             // Newest first inside a turn too, to match the turn order.
-            std::iter::once(SpineItem::Turn(label.into())).chain(t.lines.iter().rev().map(
-                move |l| {
+            // Key each line by its stable chronological index within its turn
+            // so adding newer lines above never replays earlier animations.
+            let turn_num = t.turn;
+            std::iter::once(SpineItem::Turn(label.into())).chain(
+                t.lines.iter().enumerate().rev().map(move |(idx, l)| {
                     let side = match l.side {
                         LineSide::You => Some(Side::You),
                         LineSide::Them => Some(Side::Them),
                         LineSide::Neither => None,
                     };
                     let pic = l.actor.as_deref().and_then(|a| species_picture(a, cx));
-                    let mut e = SpineEvent::new(side, Rich::plain(l.text.clone())).picture(pic);
+                    let key = spine_event_key(turn_num, idx);
+                    let mut e = SpineEvent::new(side, Rich::plain(l.text.clone()))
+                        .picture(pic)
+                        .key(key);
                     if l.check {
                         e = e.check();
                     }
@@ -1420,8 +1551,8 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>, cx: &App) -> Vec<Spin
                         e = e.newest();
                     }
                     SpineItem::Event(e)
-                },
-            ))
+                }),
+            )
         })
         .collect()
 }
@@ -1508,8 +1639,15 @@ fn them_details(data: &LiveData, demo: bool) -> Div {
 }
 
 impl LiveView {
-    fn standard(&self, bp: Breakpoint, data: &LiveData, demo: bool, cx: &App) -> AnyElement {
+    fn standard(
+        &self,
+        bp: Breakpoint,
+        data: &LiveData,
+        demo: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let e = self.epoch;
+        let post = self.post_battle_actions(data, cx);
         let (side_max, spine_w) = if bp == Breakpoint::Wide {
             (Some(layout::SIDE_MAX), layout::SPINE_MAX)
         } else {
@@ -1517,8 +1655,8 @@ impl LiveView {
         };
         let side = |id: &'static str, content: Div| {
             column()
-                .id(id)
                 .overflow_y_scrollbar()
+                .id(id)
                 .pb(space::S8)
                 .when_some(side_max, |el, m| el.max_w(m))
                 .child(content.flex().flex_col().gap(space::S9))
@@ -1554,16 +1692,23 @@ impl LiveView {
                     .items_center()
                     .gap(space::S3)
                     .min_h_0()
-                    .child(dial_block(data, demo, self.saved, self.review_button()))
-                    // The log scrolls on its own, under the dial.
+                    .child(dial_block(data, demo, self.saved, post))
+                    // The log scrolls on its own, under the dial, constrained to the
+                    // remaining column height so the very bottom turns are always
+                    // reachable and never obscured by a bottom fade.
                     .child(
-                        div()
-                            .id("spine-scroll")
-                            .w_full()
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .child(Spine::new(("spine", e), log_items(data, None, cx)).fill(false)),
+                        div().w_full().flex_1().min_h_0().overflow_hidden().child(
+                            div()
+                                .size_full()
+                                .overflow_y_scrollbar()
+                                .id("spine-scroll")
+                                .pb(space::S10)
+                                .child(
+                                    Spine::new(("spine", e), log_items(data, None, cx))
+                                        .fill(false)
+                                        .fade(false),
+                                ),
+                        ),
                     ),
             )
             .child(side(
@@ -1575,8 +1720,15 @@ impl LiveView {
             .into_any_element()
     }
 
-    fn compact(&self, bp: Breakpoint, data: &LiveData, demo: bool, cx: &App) -> AnyElement {
+    fn compact(
+        &self,
+        bp: Breakpoint,
+        data: &LiveData,
+        demo: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let e = self.epoch;
+        let post = self.post_battle_actions(data, cx);
         div()
             .id("compact")
             .flex_1()
@@ -1602,7 +1754,7 @@ impl LiveView {
                         &self.asker,
                         cx,
                     )))
-                    .child(dial_block(data, demo, self.saved, self.review_button()))
+                    .child(dial_block(data, demo, self.saved, post))
                     .child(column().child(side_cards(
                         e,
                         bp,
@@ -1652,6 +1804,7 @@ impl LiveView {
         )
         .fill(false)
         .fade(!open.log);
+        let post = self.post_battle_actions(data, cx);
         let watch = watch(data, demo);
         let known = known(data);
         let known_title = data
@@ -1683,6 +1836,7 @@ impl LiveView {
             .when(demo, |el| {
                 el.child(InlineTimer::new(data.turn as u32, DEMO_SECONDS_LEFT))
             })
+            .children(post)
             .child(options(e, bp, data, demo))
             .child(div().mt(space::S4).child(log))
             .child(
@@ -1790,9 +1944,29 @@ impl Render for LiveView {
     }
 }
 
+/// Stable chronological id for a spine event within a turn so adding newer
+/// lines above never shifts earlier lines' animation keys.
+fn spine_event_key(turn: u16, chronological_index: usize) -> u64 {
+    ((turn as u64) << 16) | (chronological_index as u64 & 0xffff)
+}
+
+/// Unique target names across all options, preserving first-seen order.
+fn unique_targets(options: &[OptionData]) -> Vec<&str> {
+    let mut targets: Vec<&str> = Vec::new();
+    for o in options {
+        for t in &o.targets {
+            if !targets.contains(&t.target.as_str()) {
+                targets.push(t.target.as_str());
+            }
+        }
+    }
+    targets
+}
+
 #[cfg(test)]
 mod tests {
-    use super::search_species;
+    use super::{search_species, spine_event_key, unique_targets};
+    use crate::model::{OptionData, TargetData};
 
     #[test]
     fn search_puts_names_starting_with_the_text_first() {
@@ -1814,5 +1988,36 @@ mod tests {
             ["Rotom-Wash", "Rotom-Heat", "Incineroar", "Metagross"]
         );
         assert_eq!(search_species(&all, "").len(), 5);
+    }
+
+    #[test]
+    fn spine_keys_stay_stable_when_newer_lines_arrive() {
+        let first_before = spine_event_key(6, 0);
+        let first_after = spine_event_key(6, 0);
+        let second = spine_event_key(6, 1);
+        let next_turn = spine_event_key(7, 0);
+        assert_eq!(first_before, first_after);
+        assert_ne!(first_before, second);
+        assert_ne!(first_before, next_turn);
+    }
+
+    #[test]
+    fn unique_targets_deduplicates_non_consecutive_doubles_targets() {
+        let target = |name: &str| TargetData {
+            target: name.into(),
+            low: 0.2,
+            high: 0.3,
+            health: Some(1.0),
+            knocks_out: false,
+        };
+        let opt = |name: &str| OptionData {
+            name: name.into(),
+            targets: vec![target("Farigiraf"), target("Heatran")],
+            verdict: String::new(),
+            best: false,
+            idle: false,
+        };
+        let options = vec![opt("Scald"), opt("Surf"), opt("Psychic")];
+        assert_eq!(unique_targets(&options), vec!["Farigiraf", "Heatran"]);
     }
 }

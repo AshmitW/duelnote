@@ -115,7 +115,28 @@ impl RenderOnce for SpeedPanel {
             );
         }
         let rows = ordered(&self.rows, self.mode);
-        let mut ladder = div().relative().flex().flex_col().gap(px(3.)).child(
+        let headers = div()
+            .flex()
+            .items_center()
+            .pb(space::S1)
+            .child(
+                div()
+                    .w(relative(0.5))
+                    .pr(space::S4)
+                    .text_right()
+                    .type_style(text::PILL, text::REGULAR, color::YOU)
+                    .opacity(0.8)
+                    .child("Yours"),
+            )
+            .child(
+                div()
+                    .w(relative(0.5))
+                    .pl(space::S4)
+                    .type_style(text::PILL, text::REGULAR, color::THEM)
+                    .opacity(0.8)
+                    .child("Theirs"),
+            );
+        let mut ladder = div().relative().flex().flex_col().gap(space::S2).child(
             div()
                 .absolute()
                 .top_0()
@@ -126,15 +147,12 @@ impl RenderOnce for SpeedPanel {
                 .bg(color::HAIR),
         );
         for r in &rows {
-            let name = if r.scarf {
-                format!("{}, Scarf{}", r.name, if r.maybe { "?" } else { "" })
-            } else {
-                r.name.clone()
-            };
             let value = div()
                 .flex_none()
-                .px(px(3.))
-                .rounded(px(5.))
+                .whitespace_nowrap()
+                .px(if r.maybe { space::S2 } else { px(2.) })
+                .py(if r.maybe { px(1.) } else { px(0.) })
+                .rounded(px(6.))
                 .when(r.maybe, |el| el.border_1().border_color(color::THEM))
                 .type_style(
                     text::CAPTION,
@@ -142,16 +160,35 @@ impl RenderOnce for SpeedPanel {
                     if r.yours { color::YOU } else { color::THEM },
                 )
                 .child(figure(r));
-            let label = div()
+            let name_el = div()
                 .min_w_0()
+                .truncate()
                 .when(r.yours, |el| el.text_right())
                 .type_style(text::PILL, text::REGULAR, color::TEXT)
-                .child(name);
+                .child(r.name.clone());
+            let label = if r.scarf {
+                let tag = if r.maybe { "if Scarf" } else { "Scarf" };
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .when(r.yours, |el| el.items_end())
+                    .child(name_el)
+                    .child(
+                        div()
+                            .type_style(text::PILL, text::REGULAR, color::MUTE)
+                            .child(tag),
+                    )
+                    .into_any_element()
+            } else {
+                name_el.into_any_element()
+            };
             let half = div()
                 .w(relative(0.5))
                 .flex()
-                .items_baseline()
-                .gap(space::S3);
+                .items_center()
+                .gap(space::S3)
+                .when(r.scarf, |el| el.py(px(1.)));
             ladder = ladder.child(
                 if r.yours {
                     half.justify_end().pr(space::S4).child(label).child(value)
@@ -161,7 +198,7 @@ impl RenderOnce for SpeedPanel {
                         .child(value)
                         .child(label)
                 }
-                .when(r.maybe, |el| el.opacity(0.75)),
+                .when(r.maybe, |el| el.opacity(0.8)),
             );
         }
         div()
@@ -185,7 +222,14 @@ impl RenderOnce for SpeedPanel {
                     )
                     .child(switch),
             )
-            .child(ladder)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(space::S1)
+                    .child(headers)
+                    .child(ladder),
+            )
             .child(
                 div()
                     .type_style(text::PILL, text::REGULAR, color::MUTE)
