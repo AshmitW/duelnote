@@ -33,6 +33,8 @@ pub struct MonState {
     pub sps: [u16; 6],
     /// The Mega form, once it has Mega Evolved.
     pub mega: Option<String>,
+    /// Overridden single type from Protean / Libero, cleared on switch-out or faint.
+    pub override_type: Option<String>,
     /// Seen in battle (sent out), not only at team preview.
     pub seen: bool,
     /// The name the game showed, when it isn't the species: a nickname, or
@@ -310,6 +312,7 @@ impl SideState {
     fn withdraw(&mut self, name: &str) {
         if let Some(i) = self.find(name) {
             self.team[i].stages.clear();
+            self.team[i].override_type = None;
             for slot in self.active.iter_mut().filter(|s| **s == Some(i)) {
                 *slot = None;
             }
@@ -552,6 +555,7 @@ impl BattleState {
                     _ => Hp::Percent(0),
                 });
                 m.stages.clear();
+                m.override_type = None;
             }
             Message::StatChange { mon, stats, stages } => {
                 for name in crate::message::split_names(&mon.name) {
@@ -656,6 +660,13 @@ impl BattleState {
                 self.ended = true;
                 self.outcome = Some(Outcome::Lost);
             }
+            Message::TypeChanged { mon, new_type } => {
+                self.mon_mut(mon).override_type = Some(new_type.clone());
+            }
+            Message::IllusionBroke { mon } => {
+                let slots = self.slots();
+                self.side_mut(mon.side).send_out(&mon.name, slots);
+            }
             Message::Effective { .. }
             | Message::CriticalHit { .. }
             | Message::HitTimes { .. }
@@ -667,6 +678,7 @@ impl BattleState {
             | Message::HpRestored { .. }
             | Message::WeatherDamage { .. }
             | Message::FlashFire { .. }
+            | Message::Commander { .. }
             | Message::MoveFailed { .. }
             | Message::SealedMoves { .. }
             | Message::ChoiceLocked { .. }
@@ -677,6 +689,7 @@ impl BattleState {
             | Message::HazardDamage { .. }
             | Message::FieldCleared
             | Message::TimeOut
+            | Message::Forfeit
             | Message::AutoChosen
             | Message::Unknown(_) => {}
         }

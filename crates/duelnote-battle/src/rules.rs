@@ -214,6 +214,9 @@ pub fn check_message(rules: &RuleData, state: &BattleState, raw: &str) -> CheckR
         | Message::StatusDamage { mon, .. }
         | Message::WeatherDamage { mon }
         | Message::FlashFire { mon }
+        | Message::TypeChanged { mon, .. }
+        | Message::IllusionBroke { mon }
+        | Message::Commander { mon, .. }
         | Message::SealedMoves { mon }
         | Message::CuredStatus { mon, .. }
         | Message::CannotMove { mon }
@@ -372,7 +375,11 @@ pub fn can_open_turn(msg: &Message) -> bool {
             | Message::MoveEffect { .. }
             | Message::Hazard { .. }
             | Message::HazardDamage { .. }
+            | Message::TypeChanged { .. }
+            | Message::IllusionBroke { .. }
+            | Message::Commander { .. }
             | Message::FieldCleared
+            | Message::Forfeit
     )
 }
 

@@ -57,6 +57,9 @@ impl Message {
             | StatusDamage { mon, .. }
             | WeatherDamage { mon }
             | FlashFire { mon }
+            | TypeChanged { mon, .. }
+            | IllusionBroke { mon }
+            | Commander { mon, .. }
             | SealedMoves { mon }
             | CuredStatus { mon, .. }
             | CannotMove { mon }
@@ -95,6 +98,9 @@ impl Message {
             | StatusDamage { mon, .. }
             | WeatherDamage { mon }
             | FlashFire { mon }
+            | TypeChanged { mon, .. }
+            | IllusionBroke { mon }
+            | Commander { mon, .. }
             | SealedMoves { mon }
             | CuredStatus { mon, .. }
             | CannotMove { mon }
@@ -284,6 +290,20 @@ pub enum Message {
     FlashFire {
         mon: Mon,
     },
+    /// "X transformed into the Dark type!" (Protean / Libero).
+    TypeChanged {
+        mon: Mon,
+        new_type: String,
+    },
+    /// "The opposing Zoroark's illusion wore off!" (Illusion).
+    IllusionBroke {
+        mon: Mon,
+    },
+    /// "Tatsugiri was swallowed by Dondozo and became Dondozo's commander!" (Commander).
+    Commander {
+        mon: Mon,
+        partner: String,
+    },
     /// "X cannot use Y!", "But it failed!", "X avoided the attack!", "X's attack missed!".
     MoveFailed {
         mon: Option<Mon>,
@@ -323,8 +343,10 @@ pub enum Message {
     },
     /// "Tidying up complete!"
     FieldCleared,
-    /// "Your time has run out!" / "You have been idle for too long!" / forfeit.
+    /// "Your time has run out!" / "You have been idle for too long!".
     TimeOut,
+    /// "The battle has ended due to a forfeit."
+    Forfeit,
     /// The turn timer ran out and the game picked a move.
     AutoChosen,
     Won {
@@ -757,7 +779,25 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             },
         ),
         t(
+            "Reflect made your side stronger against physical moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Own,
+                    screen: Screen::Reflect,
+                })
+            },
+        ),
+        t(
             "Reflect made the opposing team stronger against physical moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Opponent,
+                    screen: Screen::Reflect,
+                })
+            },
+        ),
+        t(
+            "Reflect made the opposing side stronger against physical moves!",
             |_| {
                 Some(Message::Screen {
                     side: Side::Opponent,
@@ -775,7 +815,25 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             },
         ),
         t(
+            "Light Screen made your side stronger against special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Own,
+                    screen: Screen::LightScreen,
+                })
+            },
+        ),
+        t(
             "Light Screen made the opposing team stronger against special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Opponent,
+                    screen: Screen::LightScreen,
+                })
+            },
+        ),
+        t(
+            "Light Screen made the opposing side stronger against special moves!",
             |_| {
                 Some(Message::Screen {
                     side: Side::Opponent,
@@ -793,7 +851,25 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             },
         ),
         t(
+            "Aurora Veil made your side stronger against physical and special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Own,
+                    screen: Screen::AuroraVeil,
+                })
+            },
+        ),
+        t(
             "Aurora Veil made the opposing team stronger against physical and special moves!",
+            |_| {
+                Some(Message::Screen {
+                    side: Side::Opponent,
+                    screen: Screen::AuroraVeil,
+                })
+            },
+        ),
+        t(
+            "Aurora Veil made the opposing side stronger against physical and special moves!",
             |_| {
                 Some(Message::Screen {
                     side: Side::Opponent,
@@ -807,7 +883,19 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
                 screen,
             })
         }),
+        t("Your side's {screen} wore off!", |c| {
+            screen_of(c[0]).map(|screen| Message::ScreenEnded {
+                side: Side::Own,
+                screen,
+            })
+        }),
         t("The opposing team's {screen} wore off!", |c| {
+            screen_of(c[0]).map(|screen| Message::ScreenEnded {
+                side: Side::Opponent,
+                screen,
+            })
+        }),
+        t("The opposing side's {screen} wore off!", |c| {
             screen_of(c[0]).map(|screen| Message::ScreenEnded {
                 side: Side::Opponent,
                 screen,
@@ -890,6 +978,24 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
         t("The power of {mon}'s Fire-type moves rose!", |c| {
             Some(Message::FlashFire { mon: mon(c[0]) })
         }),
+        t("{mon} transformed into the {type} type!", |c| {
+            Some(Message::TypeChanged {
+                mon: mon(c[0]),
+                new_type: clean(c[1]),
+            })
+        }),
+        t("{mon}'s illusion wore off!", |c| {
+            Some(Message::IllusionBroke { mon: mon(c[0]) })
+        }),
+        t(
+            "{mon} was swallowed by {partner} and became {partner2}'s commander!",
+            |c| {
+                Some(Message::Commander {
+                    mon: mon(c[0]),
+                    partner: strip_opposing(c[1]),
+                })
+            },
+        ),
         t("The {item} only allows the use of {move}!", |c| {
             Some(Message::ChoiceLocked {
                 item: clean(c[0]),
@@ -1005,7 +1111,7 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             Some(Message::TimeOut)
         }),
         t("The battle has ended due to a forfeit.", |_| {
-            Some(Message::TimeOut)
+            Some(Message::Forfeit)
         }),
         t(
             "The server did not receive your input, so a move was automatically chosen for you.",
@@ -1391,5 +1497,49 @@ mod tests {
     #[test]
     fn unknown_is_kept() {
         assert_eq!(parse("Clear  Body"), Message::Unknown("Clear Body".into()));
+    }
+
+    #[test]
+    fn round3_aurora_veil_side_protean_illusion_commander_and_forfeit() {
+        assert_eq!(
+            parse(
+                "Aurora Veil made the opposing side stronger against physical and special moves!"
+            ),
+            Message::Screen {
+                side: Side::Opponent,
+                screen: Screen::AuroraVeil,
+            }
+        );
+        assert_eq!(
+            parse("The opposing side's Aurora Veil wore off!"),
+            Message::ScreenEnded {
+                side: Side::Opponent,
+                screen: Screen::AuroraVeil,
+            }
+        );
+        assert_eq!(
+            parse("Greninja transformed into the Dark type!"),
+            Message::TypeChanged {
+                mon: own("Greninja"),
+                new_type: "Dark".into(),
+            }
+        );
+        assert_eq!(
+            parse("The opposing Zoroark's illusion wore off!"),
+            Message::IllusionBroke {
+                mon: opp("Zoroark"),
+            }
+        );
+        assert_eq!(
+            parse("Tatsugiri was swallowed by Dondozo and became Dondozo's commander!"),
+            Message::Commander {
+                mon: own("Tatsugiri"),
+                partner: "Dondozo".into(),
+            }
+        );
+        assert_eq!(
+            parse("The battle has ended due to a forfeit."),
+            Message::Forfeit
+        );
     }
 }

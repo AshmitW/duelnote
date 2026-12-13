@@ -51,6 +51,9 @@ pub struct CalcMon {
     /// Current HP when known exactly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hp: Option<u16>,
+    /// Overridden typing (e.g. Protean / Libero), empty to use species defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

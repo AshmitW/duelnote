@@ -11,6 +11,7 @@
       ability: p.ability || undefined,
       boosts: p.boosts || {},
       status: p.status || '',
+      overrides: p.types && p.types.length ? {types: p.types} : undefined,
     });
     if (p.hpPercent != null) {
       mon.originalCurHP = Math.max(1, Math.floor(mon.maxHP() * p.hpPercent / 100));

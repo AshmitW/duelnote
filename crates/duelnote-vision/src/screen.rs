@@ -283,7 +283,7 @@ impl ScreenReader {
     /// Rereads a kept full-resolution message-band crop (bypassing the frame
     /// cache), used when a voted reading broke a game rule.
     pub fn read_message_crop(&mut self, band: &Image) -> Result<Option<Reading>, ScreenError> {
-        let line_height = band.height as f32 * 0.25;
+        let line_height = band.height as f32 * 0.16;
         let mut lines: Vec<_> = self
             .detector
             .detect(band, 1.)?
@@ -408,7 +408,7 @@ impl ScreenReader {
         {
             return Ok(useful_message(&cached.reading));
         }
-        let line_height = band.height as f32 * 0.25;
+        let line_height = band.height as f32 * 0.16;
         let mut lines: Vec<_> = self
             .detector
             .detect(&band, 1.)?

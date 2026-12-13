@@ -39,7 +39,7 @@ pub fn live_panel(panel: &Panel) -> LivePanel {
                     .targets
                     .iter()
                     .map(|t| TargetData {
-                        target: t.target.clone(),
+                        target: display_name(&t.target),
                         low: t.low,
                         high: t.high,
                         health: t.health,
@@ -56,7 +56,7 @@ pub fn live_panel(panel: &Panel) -> LivePanel {
             .iter()
             .map(|t| ThreatData {
                 name: t.name.clone(),
-                attacker: t.attacker.clone(),
+                attacker: display_name(&t.attacker),
                 seen: t.seen,
                 chance: t.chance,
                 low: t.low,
@@ -360,6 +360,9 @@ fn battler(
     let mut tags = Vec::new();
     if let Some(item) = &m.item {
         tags.push((item.clone(), TagTone::Fact));
+    }
+    if let Some(ty) = &m.override_type {
+        tags.push((format!("{ty} type"), TagTone::Fact));
     }
     if let Some(status) = m.status {
         tags.push((status_label(status).into(), TagTone::Down));

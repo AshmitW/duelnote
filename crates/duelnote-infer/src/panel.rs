@@ -4,7 +4,7 @@
 
 use duelnote_battle::{
     event::{Format, Hp, Side},
-    message::{Status, Terrain, Weather},
+    message::{Screen, Status, Terrain, Weather},
     names,
     state::{BattleState, MonState},
     team::TeamMember,
@@ -84,7 +84,8 @@ pub fn panel(
         return Ok(Panel::default());
     };
     let mine = with_battle(member_mon(member), own);
-    let field = field(state);
+    let own_field = field_for(state, Side::Own);
+    let opp_field = field_for(state, Side::Opponent);
     let foes: Vec<(&MonState, Prediction)> = state
         .opponent
         .active
@@ -119,7 +120,7 @@ pub fn panel(
                     defender: defender.clone(),
                     move_name: mv.clone(),
                     crit: false,
-                    field: field.clone(),
+                    field: own_field.clone(),
                 });
             }
         }
@@ -147,7 +148,7 @@ pub fn panel(
                 defender: mine.clone(),
                 move_name: mv.clone(),
                 crit: false,
-                field: field.clone(),
+                field: opp_field.clone(),
             });
             threat_list.push((foe.name.clone(), mv, chance, seen));
         }
@@ -409,6 +410,9 @@ fn with_battle(mut calc: CalcMon, mon: &MonState) -> CalcMon {
         let base = form.trim_start_matches("Mega ").replace(' ', "-");
         calc.species = format!("{}-Mega", default_form(&base));
     }
+    if let Some(ty) = &mon.override_type {
+        calc.types = vec![ty.clone()];
+    }
     calc
 }
 
@@ -445,7 +449,10 @@ fn status_code(status: Option<Status>) -> &'static str {
     }
 }
 
-fn field(state: &BattleState) -> CalcField {
+fn field_for(state: &BattleState, attacker: Side) -> CalcField {
+    let defender = state.side(attacker.other());
+    let has_screen = |want: Screen| defender.screens.iter().any(|(s, _)| *s == want);
+    let veil = has_screen(Screen::AuroraVeil);
     CalcField {
         doubles: state.format == Some(Format::Doubles),
         weather: state.field.weather.map(|w| {
@@ -467,8 +474,10 @@ fn field(state: &BattleState) -> CalcField {
             .to_string()
         }),
         trick_room: state.field.trick_room,
-        attacker_tailwind: state.side(Side::Own).tailwind,
-        defender_tailwind: state.side(Side::Opponent).tailwind,
+        attacker_tailwind: state.side(attacker).tailwind,
+        defender_tailwind: defender.tailwind,
+        reflect: veil || has_screen(Screen::Reflect),
+        light_screen: veil || has_screen(Screen::LightScreen),
         ..CalcField::default()
     }
 }
@@ -628,5 +637,34 @@ Jolly Nature
         plain.own.team[chomp].stages.clear();
         let plain = panel(&plain, &team, &book, &calc, 0).unwrap();
         assert!(plain.options[0].targets[0].high > eq.targets[0].high);
+
+        // Aurora Veil on opponent's side reduces Earthquake damage significantly.
+        let mut veiled = state.clone();
+        veiled.opponent.screens.push((Screen::AuroraVeil, 1));
+        let veiled = panel(&veiled, &team, &book, &calc, 0).unwrap();
+        assert!(
+            veiled.options[0].targets[0].high < eq.targets[0].high * 0.75,
+            "Aurora Veil should reduce incoming damage: veiled={} vs normal={}",
+            veiled.options[0].targets[0].high,
+            eq.targets[0].high
+        );
+
+        // Protean / Libero type override changes STAB (Garchomp becoming Rock boosts Rock Slide).
+        let mut rock_chomp = state.clone();
+        let idx = rock_chomp.own.find("Garchomp").unwrap();
+        rock_chomp.own.team[idx].override_type = Some("Rock".into());
+        let rock_panel = panel(&rock_chomp, &team, &book, &calc, 0).unwrap();
+        let base_rs = p.options.iter().find(|o| o.name == "Rock Slide").unwrap();
+        let rock_rs = rock_panel
+            .options
+            .iter()
+            .find(|o| o.name == "Rock Slide")
+            .unwrap();
+        assert!(
+            rock_rs.targets[0].high > base_rs.targets[0].high * 1.4,
+            "Rock override should grant STAB on Rock Slide: {} vs {}",
+            rock_rs.targets[0].high,
+            base_rs.targets[0].high
+        );
     }
 }
