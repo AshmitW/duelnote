@@ -213,22 +213,35 @@ pub fn live_speed_order(
                             out: &mut Vec<LiveSpeedEntry>| {
         for m in mons {
             let shown_species = m.mega.as_deref().unwrap_or(&m.name);
+            let member = yours
+                .then(|| {
+                    names::closest(&m.name, team.iter().map(|t| t.species.as_str()))
+                        .map(|i| &team[i])
+                })
+                .flatten();
+            let item_hint = m
+                .item
+                .as_deref()
+                .or_else(|| member.and_then(|tm| tm.item.as_deref()));
+            let calc_species = m
+                .mega
+                .as_deref()
+                .map(|mg| crate::panel::mega_calc_species(mg, item_hint))
+                .unwrap_or_else(|| names::display(&m.name));
             let mut tags: Vec<String> = Vec::new();
             let mut maybe_scarf = false;
 
             let (mut low, mut high, known_ability, confirmed_scarf) = if yours {
-                let member = names::closest(&m.name, team.iter().map(|t| t.species.as_str()))
-                    .map(|i| &team[i]);
                 let base_mon = match member {
                     Some(tm) => {
                         let mut cm = member_mon(tm);
-                        if let Some(mg) = &m.mega {
-                            cm.species = mg.clone();
+                        if m.mega.is_some() {
+                            cm.species = calc_species.clone();
                         }
                         cm
                     }
                     None => CalcMon {
-                        species: shown_species.to_string(),
+                        species: calc_species.clone(),
                         ..CalcMon::default()
                     },
                 };
@@ -240,22 +253,21 @@ pub fn live_speed_order(
                     .ability
                     .clone()
                     .or_else(|| member.and_then(|tm| tm.ability.clone()));
-                let scarf = is_scarf(
-                    m.item
-                        .as_deref()
-                        .or_else(|| member.and_then(|tm| tm.item.as_deref())),
-                );
+                let scarf = is_scarf(item_hint);
                 (f32::from(sp), f32::from(sp), ab, scarf)
             } else {
                 let sets = book.candidates(&m.name);
                 let calc_mons: Vec<CalcMon> = if sets.is_empty() {
-                    extremes(shown_species).to_vec()
+                    extremes(&calc_species).to_vec()
                 } else {
                     sets.iter()
                         .map(|s| {
                             let mut cm = s.calc_mon();
-                            if let Some(mg) = &m.mega {
-                                cm.species = mg.clone();
+                            if m.mega.is_some() {
+                                cm.species = crate::panel::mega_calc_species(
+                                    m.mega.as_deref().unwrap_or(&m.name),
+                                    m.item.as_deref().or(s.item.as_deref()),
+                                );
                             }
                             cm
                         })
@@ -501,5 +513,69 @@ mod tests {
         assert!(raichu.low < raichu.high, "no sets: the whole range");
         assert!(tiers.windows(2).all(|w| w[0].high >= w[1].high));
         assert!(!tiers.iter().any(|e| e.maybe), "no sets, so no Scarf guess");
+    }
+
+    #[test]
+    fn live_speed_order_includes_mega_evolved_battlers() {
+        use duelnote_battle::{
+            event::{Event, EventKind, Format},
+            message::parse,
+            state::BattleState,
+        };
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let team = parse_team(
+            "Slowbro @ Slowbronite\nCalm Nature\nSPs: 32 HP / 32 Def\n- Scald\n- Slack Off",
+        )
+        .unwrap();
+        let ev = |kind| Event {
+            turn: 1,
+            time_ms: 0,
+            side: None,
+            kind,
+            raw: None,
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let events = vec![
+            ev(EventKind::Preview {
+                format: Format::Doubles,
+                opponents: vec![Some("regice".into()), Some("staraptor".into())],
+            }),
+            ev(EventKind::Message(parse(
+                "Rin sent out Regice and Staraptor!",
+            ))),
+            ev(EventKind::Message(parse("Go! Slowbro!"))),
+            ev(EventKind::Message(parse(
+                "Slowbro has Mega Evolved into Mega Slowbro!",
+            ))),
+            ev(EventKind::Message(parse(
+                "The opposing Staraptor has Mega Evolved into Mega Staraptor!",
+            ))),
+        ];
+        let state = BattleState::from_events(&events);
+        let order = live_speed_order(&state, &team, &SetBook::default(), &calc);
+        let names: Vec<&str> = order.iter().map(|e| e.name.as_str()).collect();
+        assert!(
+            order
+                .iter()
+                .any(|e| e.yours && e.name == "Mega Slowbro" && e.tags.iter().any(|t| t == "Mega")),
+            "Mega Slowbro must stay in Turn order: {names:?}"
+        );
+        assert!(
+            order.iter().any(|e| !e.yours
+                && e.name == "Mega Staraptor"
+                && e.tags.iter().any(|t| t == "Mega")),
+            "Mega Staraptor must stay in Turn order: {names:?}"
+        );
+        assert!(
+            order.iter().any(|e| !e.yours && e.name == "Regice"),
+            "Regice must stay in Turn order: {names:?}"
+        );
     }
 }

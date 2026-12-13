@@ -11,6 +11,8 @@ pub struct TargetData {
     /// The target's current health, 0 to 1.
     pub health: Option<f32>,
     pub knocks_out: bool,
+    /// Secondary damage range if this un-Mega'd target Mega Evolves.
+    pub if_mega: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

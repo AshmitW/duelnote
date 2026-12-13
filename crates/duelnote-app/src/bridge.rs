@@ -44,6 +44,7 @@ pub fn live_panel(panel: &Panel) -> LivePanel {
                         high: t.high,
                         health: t.health,
                         knocks_out: t.ko_chance >= 1.,
+                        if_mega: t.if_mega,
                     })
                     .collect(),
                 verdict: o.verdict.clone(),
@@ -842,20 +843,27 @@ pub fn calc_moments(
     steps(events)
         .iter()
         .map(|step| {
-            let (slot, move_name) = step.events.clone().find_map(|i| {
+            let (used_idx, mon_name, move_name) = step.events.clone().find_map(|i| {
                 let EventKind::Message(Message::UsedMove { mon, name }) = &events[i].kind else {
                     return None;
                 };
                 if mon.side != Side::Own {
                     return None;
                 }
-                let own = &step.before.own;
-                let slot = own.active.iter().position(|a| {
-                    a.is_some_and(|i| names::same_mon(&mon.name, &own.team[i].name))
-                })?;
-                Some((slot, name.clone()))
+                Some((i, mon.name.clone(), name.clone()))
             })?;
-            let p = panel(&step.before, team, book, calc, slot).ok()?;
+            // Replay earlier events in this same turn (switches, Mega Evolutions,
+            // screens, weather) up to right before your move landed.
+            let mut at_move = step.before.clone();
+            for ev in &events[step.events.start..used_idx] {
+                at_move.apply(ev);
+            }
+            let own = &at_move.own;
+            let slot = own
+                .active
+                .iter()
+                .position(|a| a.is_some_and(|i| names::same_mon(&mon_name, &own.team[i].name)))?;
+            let p = panel(&at_move, team, book, calc, slot).ok()?;
             let option = p
                 .options
                 .iter()
@@ -884,8 +892,16 @@ pub fn calc_moments(
                         .find(|m| names::same_mon(&m.name, &t.target))
                         .map(health)
                 };
-                hp(&step.before).zip(hp(&step.after)).map(|(a, b)| a - b)
+                hp(&at_move).zip(hp(&step.after)).map(|(a, b)| a - b)
             };
+            let target_label = at_move
+                .opponent
+                .team
+                .iter()
+                .find(|m| names::same_mon(&m.name, &t.target))
+                .and_then(|m| m.mega.as_deref())
+                .map(display_name)
+                .unwrap_or_else(|| display_name(&t.target));
             let verdict = match (knocked_out, t.ko_chance > 0.) {
                 (true, true) if chance >= 100. => "Knocked it out, as the calc said".to_string(),
                 (true, true) => format!("Knocked it out, as expected {chance:.0}% of the time"),
@@ -902,7 +918,7 @@ pub fn calc_moments(
                 },
             };
             Some(CalcMoment {
-                what: format!("{} into {}", option.name, display_name(&t.target)),
+                what: format!("{} into {}", option.name, target_label),
                 low: t.low,
                 high: t.high,
                 verdict,
@@ -1157,6 +1173,7 @@ mod tests {
                     high: 0.55,
                     health: Some(0.48),
                     ko_chance: 0.8,
+                    if_mega: None,
                 }],
                 verdict: "Knocks out 80% of the time".into(),
                 idle: false,
@@ -1243,6 +1260,35 @@ mod tests {
         assert_eq!(m.what, "Earthquake into Raichu");
         assert!(m.knocked_out && m.high > 1., "{m:?}");
         assert!(m.verdict.starts_with("Knocked it out"), "{}", m.verdict);
+    }
+
+    #[test]
+    fn calc_moments_reflects_same_turn_mega_evolution() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let book = SetBook::from_published("var SETDEX_CHAMPIONS = {};").unwrap();
+        let team = duelnote_battle::team::parse_team(
+            "Dondozo @ Assault Vest\nLevel: 50\nSPs: 32 HP / 32 Atk\nAdamant Nature\n- Earthquake",
+        )
+        .unwrap();
+        let events = vec![
+            ev(0, "Rin sent out Sharpedo!", 1.),
+            ev(0, "Go! Dondozo!", 1.),
+            ev(1, "turn", 1.),
+            ev(
+                1,
+                "The opposing Sharpedo has Mega Evolved into Mega Sharpedo!",
+                1.,
+            ),
+            ev(1, "Dondozo used Earthquake!", 1.),
+        ];
+        let moments = calc_moments(&events, &team, &book, &calc);
+        let m = moments[1].as_ref().expect("turn 1 had Earthquake");
+        assert_eq!(m.what, "Earthquake into Mega Sharpedo");
     }
 
     #[test]

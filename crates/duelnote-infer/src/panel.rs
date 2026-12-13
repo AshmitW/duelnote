@@ -27,6 +27,8 @@ pub struct TargetOdds {
     pub health: Option<f32>,
     /// Chance this hit knocks the target out from its current health.
     pub ko_chance: f32,
+    /// Secondary damage range if this un-Mega'd opponent Mega Evolves.
+    pub if_mega: Option<(f32, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,8 +103,14 @@ pub fn panel(
 
     // Your moves into each target, once per set they plausibly run, so the
     // range narrows as the battle rules sets out.
+    let opp_already_mega = state
+        .opponent
+        .team
+        .iter()
+        .any(|m| m.mega.is_some() && !names::same_mon(&m.name, "Ditto"));
     let mut requests = Vec::new();
     let mut weights: Vec<Vec<f64>> = Vec::new();
+    let mut mega_defs: Vec<Option<CalcMon>> = Vec::new();
     for (foe, prediction) in &foes {
         let sets = plausible(prediction);
         let mons: Vec<(CalcMon, f64)> = if sets.is_empty() {
@@ -113,6 +121,12 @@ pub fn panel(
                 .collect()
         };
         weights.push(mons.iter().map(|m| m.1).collect());
+        mega_defs.push(potential_mega_defender(
+            foe,
+            &sets,
+            prediction,
+            opp_already_mega,
+        ));
         for mv in &member.moves {
             for (defender, _) in &mons {
                 requests.push(CalcRequest {
@@ -123,6 +137,21 @@ pub fn panel(
                     field: own_field.clone(),
                 });
             }
+        }
+    }
+    // Optional "if Mega" defender calcs for un-Mega'd opponents holding a plausible Mega Stone.
+    let mut mega_slots: Vec<(usize, usize)> = Vec::new();
+    for (foe_idx, mega_def) in mega_defs.iter().enumerate() {
+        let Some(defender) = mega_def else { continue };
+        for (mv_idx, mv) in member.moves.iter().enumerate() {
+            requests.push(CalcRequest {
+                attacker: mine.clone(),
+                defender: defender.clone(),
+                move_name: mv.clone(),
+                crit: false,
+                field: own_field.clone(),
+            });
+            mega_slots.push((mv_idx, foe_idx));
         }
     }
     // Their likely moves into you.
@@ -168,6 +197,20 @@ pub fn panel(
                 .collect();
             if let Some(t) = combine(&rows) {
                 targets.push(t);
+            }
+        }
+    }
+    for (mv_idx, foe_idx) in mega_slots {
+        if let Some(Ok(r)) = results.next()
+            && let Some(target) = by_move.get_mut(mv_idx).and_then(|v| v.get_mut(foe_idx))
+        {
+            let max_hp = f32::from(r.defender_max_hp.max(1));
+            let mlo = f32::from(r.min()) / max_hp;
+            let mhi = f32::from(r.max()) / max_hp;
+            let meaningful = (target.high > 0. || mhi > 0.)
+                && ((mlo - target.low).abs() >= 0.03 || (mhi - target.high).abs() >= 0.03);
+            if meaningful {
+                target.if_mega = Some((mlo, mhi));
             }
         }
     }
@@ -249,6 +292,7 @@ fn odds(target: &str, r: &CalcResult) -> TargetOdds {
         high: f32::from(r.max()) / max_hp,
         health: Some(f32::from(r.defender_hp) / max_hp),
         ko_chance: kos as f32 / r.rolls.len().max(1) as f32,
+        if_mega: None,
     }
 }
 
@@ -375,6 +419,7 @@ fn combine(rows: &[(TargetOdds, f64)]) -> Option<TargetOdds> {
             .map(|r| f64::from(r.0.ko_chance) * r.1)
             .sum::<f64>()
             / total) as f32,
+        if_mega: None,
     })
 }
 
@@ -406,14 +451,91 @@ fn with_battle(mut calc: CalcMon, mon: &MonState) -> CalcMon {
         calc.item = Some(item.clone());
     }
     if let Some(form) = &mon.mega {
-        // "Mega Latios" -> "Latios-Mega", as the calculator names forms.
-        let base = form.trim_start_matches("Mega ").replace(' ', "-");
-        calc.species = format!("{}-Mega", default_form(&base));
+        calc.species = mega_calc_species(form, mon.item.as_deref().or(calc.item.as_deref()));
     }
     if let Some(ty) = &mon.override_type {
         calc.types = vec![ty.clone()];
     }
     calc
+}
+
+/// Converts a game Mega form name ("Mega Latios", "Mega Raichu" + "Raichunite Y",
+/// "Mega Charizard Y", "Mega Tatsugiri") to Smogon calc's species identifier.
+pub fn mega_calc_species(form: &str, item: Option<&str>) -> String {
+    let trimmed = form.trim();
+    if trimmed.to_ascii_lowercase().contains("-mega") {
+        return trimmed.to_string();
+    }
+    let rest = trimmed
+        .strip_prefix("Mega ")
+        .or_else(|| trimmed.strip_prefix("mega "))
+        .unwrap_or(trimmed)
+        .trim();
+    let mut parts: Vec<&str> = rest.split_whitespace().collect();
+    let form_suffix = parts
+        .last()
+        .copied()
+        .filter(|p| matches!(*p, "X" | "Y" | "Z" | "x" | "y" | "z"))
+        .map(|p| {
+            parts.pop();
+            p.to_ascii_uppercase()
+        });
+    let item_suffix = item.and_then(|it| {
+        let last = it.split_whitespace().last()?;
+        matches!(last, "X" | "Y" | "Z" | "x" | "y" | "z").then(|| last.to_ascii_uppercase())
+    });
+    let suffix = form_suffix.or(item_suffix);
+    let base = names::display(&parts.join("-"));
+    let base = default_form(&base);
+    match suffix {
+        Some(s) => format!("{base}-Mega-{s}"),
+        None => format!("{base}-Mega"),
+    }
+}
+
+fn is_mega_stone(item: &str) -> bool {
+    let lower = item.trim().to_ascii_lowercase();
+    if lower == "eviolite" {
+        return false;
+    }
+    lower.ends_with("ite")
+        || lower.ends_with("ite x")
+        || lower.ends_with("ite y")
+        || lower.ends_with("ite z")
+}
+
+/// Returns the Mega-Evolved defender `CalcMon` for an un-Mega'd opponent when
+/// Mega Evolution is still legal for their side and a Mega Stone is plausible.
+fn potential_mega_defender(
+    foe: &MonState,
+    sets: &[(crate::CandidateSet, f64)],
+    prediction: &Prediction,
+    opp_already_mega: bool,
+) -> Option<CalcMon> {
+    if opp_already_mega || foe.mega.is_some() {
+        return None;
+    }
+    if let Some(revealed) = foe.item.as_deref()
+        && !is_mega_stone(revealed)
+    {
+        return None;
+    }
+    let (base_calc, stone) = if let Some((set, _)) = sets
+        .iter()
+        .find(|(s, _)| s.item.as_deref().is_some_and(is_mega_stone))
+    {
+        (set.calc_mon(), set.item.clone()?)
+    } else {
+        let revealed = foe.item.as_deref().filter(|it| is_mega_stone(it))?;
+        (likely_mon(foe, prediction), revealed.to_string())
+    };
+    let mut calc = with_battle(base_calc, foe);
+    calc.species = mega_calc_species(&format!("Mega {}", foe.name), Some(&stone));
+    calc.item = Some(stone);
+    // Let the calculator pick the Mega form's own ability rather than carrying
+    // over a base-form ability (e.g. Intimidate -> Tough Claws / Drought).
+    calc.ability = None;
+    Some(calc)
 }
 
 /// Species whose Mega the calculator only knows per form: the game's Mega
@@ -666,5 +788,92 @@ Jolly Nature
             rock_rs.targets[0].high,
             base_rs.targets[0].high
         );
+    }
+
+    #[test]
+    fn mega_calc_species_and_if_mega_rules() {
+        assert_eq!(mega_calc_species("Mega Slowbro", None), "Slowbro-Mega");
+        assert_eq!(
+            mega_calc_species("Mega Charizard Y", None),
+            "Charizard-Mega-Y"
+        );
+        assert_eq!(
+            mega_calc_species("Mega Raichu", Some("Raichunite Y")),
+            "Raichu-Mega-Y"
+        );
+        assert_eq!(
+            mega_calc_species("Mega Garchomp", Some("Garchompite Z")),
+            "Garchomp-Mega-Z"
+        );
+        assert_eq!(
+            mega_calc_species("Mega Tatsugiri", Some("Tatsugirinite")),
+            "Tatsugiri-Curly-Mega"
+        );
+
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/calc/calc.js");
+        let Ok(bundle) = std::fs::read_to_string(path) else {
+            eprintln!("skipped: no calculator bundle in target/calc");
+            return;
+        };
+        let calc = Calculator::start(bundle).unwrap();
+        let team = parse_team(TEAM).unwrap();
+        let mega_sets = r#"{
+  "Slowbro": {
+    "VGC Mega": {"ability":"Regenerator","item":"Slowbronite","nature":"Bold","sps":{"hp":32,"df":32},"moves":["Scald","Slack Off","Calm Mind","Psychic"]}
+  }
+}"#;
+        let book = SetBook::from_published(mega_sets).unwrap();
+        let events = vec![
+            event(
+                EventKind::Preview {
+                    format: Format::Doubles,
+                    opponents: vec![Some("slowbro".into()), Some("staraptor".into())],
+                },
+                None,
+            ),
+            event(EventKind::Message(parse("Rival sent out Slowbro!")), None),
+            event(EventKind::Message(parse("Go! Garchomp!")), None),
+        ];
+        let base_state = BattleState::from_events(&events);
+        let p = panel(&base_state, &team, &book, &calc, 0).unwrap();
+        let eq = p.options.iter().find(|o| o.name == "Earthquake").unwrap();
+        let (mlo, mhi) = eq.targets[0]
+            .if_mega
+            .expect("un-Mega'd Slowbro with Slowbronite set should show if Mega");
+        assert!(
+            mhi < eq.targets[0].high,
+            "Mega Slowbro's 180 Def should lower Earthquake damage: {mlo}..{mhi} vs {}",
+            eq.targets[0].high
+        );
+
+        // Another opponent Mega Evolving suppresses if_mega for Slowbro.
+        let mut other_mega = base_state.clone();
+        let star = other_mega.opponent.find("Staraptor").unwrap();
+        other_mega.opponent.team[star].mega = Some("Mega Staraptor".into());
+        let p_blocked = panel(&other_mega, &team, &book, &calc, 0).unwrap();
+        assert_eq!(
+            p_blocked.options[0].targets[0].if_mega, None,
+            "another opponent Mega Evolving must suppress if_mega"
+        );
+
+        // Ditto copying a Mega does NOT consume their Mega Evolution.
+        let mut ditto_mega = base_state.clone();
+        ditto_mega.opponent.team.push(MonState {
+            name: "Ditto".into(),
+            mega: Some("Mega Garchomp".into()),
+            ..MonState::default()
+        });
+        let p_ditto = panel(&ditto_mega, &team, &book, &calc, 0).unwrap();
+        assert!(
+            p_ditto.options[0].targets[0].if_mega.is_some(),
+            "Ditto's Mega must not suppress if_mega on real teammates"
+        );
+
+        // Revealing a non-Mega item suppresses if_mega.
+        let mut non_mega_item = base_state.clone();
+        let sb = non_mega_item.opponent.find("Slowbro").unwrap();
+        non_mega_item.opponent.team[sb].item = Some("Leftovers".into());
+        let p_item = panel(&non_mega_item, &team, &book, &calc, 0).unwrap();
+        assert_eq!(p_item.options[0].targets[0].if_mega, None);
     }
 }

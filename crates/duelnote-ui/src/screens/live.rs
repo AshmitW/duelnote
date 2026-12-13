@@ -1142,6 +1142,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.85,
                         health: Some(0.64),
                         knocks_out: true,
+                        if_mega: None,
                     },
                     TargetData {
                         target: "Armarouge".into(),
@@ -1149,6 +1150,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 1.16,
                         health: Some(0.37),
                         knocks_out: true,
+                        if_mega: None,
                     },
                 ],
                 verdict: "Knocks out".into(),
@@ -1164,6 +1166,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.42,
                         health: Some(0.64),
                         knocks_out: false,
+                        if_mega: None,
                     },
                     TargetData {
                         target: "Armarouge".into(),
@@ -1171,6 +1174,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.29,
                         health: Some(0.37),
                         knocks_out: false,
+                        if_mega: None,
                     },
                 ],
                 verdict: "Two hits to finish".into(),
@@ -1186,6 +1190,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.0,
                         health: Some(0.64),
                         knocks_out: false,
+                        if_mega: None,
                     },
                     TargetData {
                         target: "Armarouge".into(),
@@ -1193,6 +1198,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.0,
                         health: Some(0.37),
                         knocks_out: false,
+                        if_mega: None,
                     },
                 ],
                 verdict: "Blocked by Psychic Terrain".into(),
@@ -1254,6 +1260,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.81,
                         health: Some(0.64),
                         knocks_out: true,
+                        if_mega: None,
                     },
                     TargetData {
                         target: "Armarouge".into(),
@@ -1261,6 +1268,7 @@ fn demo_doubles_data() -> LiveData {
                         high: 0.64,
                         health: Some(0.37),
                         knocks_out: true,
+                        if_mega: Some((0.36, 0.43)),
                     },
                 ],
                 verdict: "Knocks out".into(),
@@ -2238,13 +2246,16 @@ fn live_options(
                 .idle(o.idle)
                 .row(row);
             match o.targets.as_slice() {
-                [one] => card.range((!o.idle).then(|| Range::new(one.low, one.high)), one.health),
+                [one] => card
+                    .range((!o.idle).then(|| Range::new(one.low, one.high)), one.health)
+                    .if_mega(one.if_mega.map(|(lo, hi)| Range::new(lo, hi))),
                 many => card.targets(
                     many.iter()
                         .map(|t| TargetRange {
                             target: t.target.clone().into(),
                             range: Some(Range::new(t.low, t.high)),
                             knocks_out: t.knocks_out,
+                            if_mega: t.if_mega.map(|(lo, hi)| Range::new(lo, hi)),
                         })
                         .collect(),
                 ),
@@ -2953,6 +2964,7 @@ mod tests {
             high: 0.3,
             health: Some(1.0),
             knocks_out: false,
+            if_mega: None,
         };
         let opt = |name: &str| OptionData {
             name: name.into(),

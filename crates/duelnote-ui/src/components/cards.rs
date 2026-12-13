@@ -73,6 +73,7 @@ pub struct TargetRange {
     pub target: SharedString,
     pub range: Option<Range>,
     pub knocks_out: bool,
+    pub if_mega: Option<Range>,
 }
 
 /// One of your moves this turn.
@@ -83,6 +84,7 @@ pub struct OptionCard {
     kind: SharedString,
     type_name: Option<SharedString>,
     range: Option<Range>,
+    if_mega: Option<Range>,
     tick: Option<f32>,
     targets: Vec<TargetRange>,
     verdict: SharedString,
@@ -101,6 +103,7 @@ impl OptionCard {
             kind: "".into(),
             type_name: None,
             range: None,
+            if_mega: None,
             tick: None,
             targets: Vec::new(),
             verdict: "".into(),
@@ -123,6 +126,12 @@ impl OptionCard {
     pub fn range(mut self, range: Option<Range>, target_health: Option<f32>) -> Self {
         self.range = range;
         self.tick = target_health;
+        self
+    }
+
+    /// Singles: secondary damage range if an un-Mega'd opponent Mega Evolves.
+    pub fn if_mega(mut self, range: Option<Range>) -> Self {
+        self.if_mega = range;
         self
     }
 
@@ -276,24 +285,43 @@ impl RenderOnce for OptionCard {
                                     .unwrap_or("—".into()),
                             ),
                         )
+                        .when_some(t.if_mega, |el, mr| {
+                            el.child(
+                                div()
+                                    .type_style(px(11.), text::REGULAR, color::MUTE)
+                                    .child(format!("if Mega: {}%", mr.label())),
+                            )
+                        })
                 }))
         } else {
             let range = self.range;
             div()
                 .flex()
-                .items_baseline()
-                .gap(space::S1)
+                .flex_col()
                 .mt(space::S3)
                 .child(
                     div()
-                        .type_style(text::RANGE, text::STRONG, color::TEXT)
-                        .child(range.map(|r| r.label()).unwrap_or("—".into())),
+                        .flex()
+                        .items_baseline()
+                        .gap(space::S1)
+                        .child(
+                            div()
+                                .type_style(text::RANGE, text::STRONG, color::TEXT)
+                                .child(range.map(|r| r.label()).unwrap_or("—".into())),
+                        )
+                        .when(range.is_some(), |el| {
+                            el.child(
+                                div()
+                                    .type_style(text::LABEL, text::REGULAR, color::SOFT)
+                                    .child("%"),
+                            )
+                        }),
                 )
-                .when(range.is_some(), |el| {
+                .when_some(self.if_mega, |el, mr| {
                     el.child(
                         div()
-                            .type_style(text::LABEL, text::REGULAR, color::SOFT)
-                            .child("%"),
+                            .type_style(px(11.), text::REGULAR, color::MUTE)
+                            .child(format!("if Mega: {}%", mr.label())),
                     )
                 })
         };
