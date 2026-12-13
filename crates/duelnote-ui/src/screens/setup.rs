@@ -1,20 +1,16 @@
-//! First-run setup: where you play, a team (optional), then data and pictures
-//! (both required).
+//! First-run setup: where you play, diagnostic logging (on by default), then
+//! data and pictures (both required).
 
 use std::rc::Rc;
 
-use gpui_kit::{
-    component::input::{InputEvent, Textarea, TextareaState},
-    prelude::FluentBuilder,
-    *,
-};
+use gpui_kit::{prelude::FluentBuilder, *};
 
 use gpui_component::scroll::ScrollableElement;
 
 use crate::{
     assets::{Icon, MARK},
     components::*,
-    model::{Backend, PasteCheck, SettingAction, SourceKind, TeamAction, WindowChoice},
+    model::{Backend, SettingAction, SourceKind, WindowChoice},
     screens::settings::pick_recording,
     theme::{color, radius, space, text},
 };
@@ -24,8 +20,6 @@ type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
 
 const STEPS: usize = 3;
 const WIDE: Pixels = px(880.);
-/// Each column of the team step.
-const HALF: Pixels = px(436.);
 
 pub struct SetupView {
     backend: Rc<dyn Backend>,
@@ -39,26 +33,11 @@ pub struct SetupView {
     polling: Option<Task<()>>,
     /// The last step's downloads have been asked for.
     downloading: bool,
-    paste: Entity<TextareaState>,
-    check: Option<PasteCheck>,
-    error: Option<String>,
     on_done: Option<Callback>,
-    _subscription: Subscription,
 }
 
 impl SetupView {
-    pub fn new(backend: Rc<dyn Backend>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let paste = cx.new(|cx| {
-            TextareaState::new(window, cx).placeholder("Paste from Showdown or the team builder")
-        });
-        let _subscription = cx.subscribe(&paste, |this, state, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                let text = state.read(cx).value().to_string();
-                this.check = (!text.trim().is_empty()).then(|| this.backend.check_paste(&text));
-                this.error = None;
-                cx.notify();
-            }
-        });
+    pub fn new(backend: Rc<dyn Backend>, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         let settings = backend.settings();
         let source = settings.source;
         let found = backend.probe(source);
@@ -72,11 +51,7 @@ impl SetupView {
             settings,
             polling: None,
             downloading: false,
-            paste,
-            check: None,
-            error: None,
             on_done: None,
-            _subscription,
         }
     }
 
@@ -286,22 +261,6 @@ impl SetupView {
             })
     }
 
-    fn save_team(&mut self, cx: &mut Context<Self>) {
-        let paste = self.paste.read(cx).value().to_string();
-        match self.backend.team_action(TeamAction::Create {
-            name: String::new(),
-            doubles: false,
-            paste,
-            tag_ids: Vec::new(),
-        }) {
-            Ok(_) => self.next(cx),
-            Err(e) => {
-                self.error = Some(e);
-                cx.notify();
-            }
-        }
-    }
-
     fn heading(title: &str, line: &str) -> Div {
         div()
             .flex()
@@ -418,107 +377,89 @@ impl SetupView {
             )
     }
 
-    fn add_team(&self, cx: &mut Context<Self>) -> Div {
-        let skip = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.next(cx));
-        let save = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.save_team(cx));
-        let read_back: Div = match &self.check {
-            Some(Ok(members)) => div()
+    fn diagnostic_logging(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.diagnostic_log;
+        let toggle = cx.listener(move |this: &mut Self, _: &(), _, cx| {
+            this.settings = this
+                .backend
+                .setting_action(SettingAction::DiagnosticLog(!on));
+            cx.notify();
+        });
+        let next = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.next(cx));
+        let bullet = |text: &'static str| {
+            div()
                 .flex()
-                .flex_col()
+                .items_center()
                 .gap(space::S3)
-                .children(members.iter().map(|m| {
-                    div()
-                        .px(space::S7)
-                        .py(space::S5)
-                        .rounded(radius::THREAT)
-                        .bg(color::VEIL)
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .type_style(text::LABEL, text::STRONG, color::TEXT)
-                                .child(m.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                                .truncate()
-                                .child(m.line.clone()),
-                        )
-                }))
+                .child(div().size(px(6.)).rounded(radius::PILL).bg(color::YOU))
                 .child(
                     div()
-                        .type_style(text::CAPTION, text::REGULAR, color::MUTE)
-                        .child(format!(
-                            "{} read. You can save more teams, and pick between them, on the Teams page.",
-                            members.len()
-                        )),
-                ),
-            Some(Err(e)) => div()
-                .type_style(text::CAPTION, text::REGULAR, color::HP_LOW)
-                .child(e.clone()),
-            None => div()
-                .type_style(text::CAPTION, text::REGULAR, color::MUTE)
-                .child("You can save more teams, and pick between them, on the Teams page."),
+                        .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                        .child(text),
+                )
         };
-        let can_save = matches!(self.check, Some(Ok(_)));
         div()
             .flex()
             .flex_col()
             .items_center()
-            .gap(space::S12)
+            .gap(space::S10)
             .child(Self::heading(
-                "Add a team",
-                "Optional. Paste one from Showdown or the team builder.",
+                "Diagnostic logging",
+                "Helps troubleshoot screen reading if anything goes wrong. You can change this anytime in Settings.",
             ))
             .child(
                 div()
-                    .w_full()
-                    .max_w(WIDE)
+                    .w(px(620.))
+                    .p(space::S8)
+                    .rounded(radius::PANEL)
+                    .bg(color::VEIL)
                     .flex()
-                    .gap(space::S7)
+                    .flex_col()
+                    .gap(space::S6)
                     .child(
                         div()
-                            .w(HALF)
-                            .flex_none()
-                            .px(space::S9)
-                            .py(space::S7)
-                            .rounded(radius::PANEL)
-                            .bg(color::VEIL)
-                            .border_1()
-                            .border_color(color::YOU)
-                            .text_size(text::SECONDARY)
-                            .child(Textarea::new(&self.paste).appearance(false).h(px(340.))),
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(space::S6)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(space::S1)
+                                    .child(
+                                        div()
+                                            .type_style(text::TITLE, text::STRONG, color::TEXT)
+                                            .child("Keep local diagnostic logs"),
+                                    )
+                                    .child(
+                                        div()
+                                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                                            .child("On by default. Records frame timings, screen states and species/move events."),
+                                    ),
+                            )
+                            .child(
+                                Switch::new("setup-diag-switch", on)
+                                    .on_toggle(move |_, w, cx| toggle(&(), w, cx)),
+                            ),
                     )
                     .child(
                         div()
-                            .id("setup-read-back")
-                            .w(HALF)
-                            .flex_none()
-                            .h(px(380.))
-                            .overflow_y_scrollbar()
-                            .child(read_back),
+                            .pt(space::S4)
+                            .border_t_1()
+                            .border_color(color::HAIR)
+                            .flex()
+                            .flex_col()
+                            .gap(space::S2)
+                            .child(bullet("Logs stay on this computer only — nothing is ever uploaded."))
+                            .child(bullet("Never records trainer names, message text, nicknames or pasted teams."))
+                            .child(bullet("Old log files are deleted automatically after 14 days.")),
                     ),
             )
-            .when_some(self.error.clone(), |el, e| {
-                el.child(
-                    div()
-                        .type_style(text::CAPTION, text::REGULAR, color::HP_LOW)
-                        .child(e),
-                )
-            })
             .child(
                 div()
-                    .flex()
-                    .gap(space::S4)
-                    .child(Button::new("setup-skip", "Skip for now").on_click(skip))
-                    .when(can_save, |el| {
-                        el.child(
-                            Button::new("setup-save-team", "Save team")
-                                .primary()
-                                .on_click(save),
-                        )
-                    }),
+                    .flex_none()
+                    .child(Button::new("setup-diag-continue", "Continue").primary().on_click(next)),
             )
     }
 
@@ -588,7 +529,7 @@ impl Render for SetupView {
         let body = match (self.step, self.windows.clone()) {
             (0, Some(windows)) => self.window_step(windows, cx),
             (0, None) => self.where_you_play(cx),
-            (1, _) => self.add_team(cx),
+            (1, _) => self.diagnostic_logging(cx),
             _ => self.get_data(cx),
         };
         backdrop()

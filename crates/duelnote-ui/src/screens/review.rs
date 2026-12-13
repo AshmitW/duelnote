@@ -523,6 +523,8 @@ impl ReviewView {
                 .flatten();
             let left = checks.len() - self.check;
             let save_line = line.clone();
+            let pick_line = line.clone();
+            let expanding = self.chosen == 2;
             let mut card = CorrectionCard::new(
                 "Is this what the game said?",
                 EvidenceCrop::new(
@@ -540,7 +542,7 @@ impl ReviewView {
                     "Something else".into(),
                 ],
             )
-            .chosen(Some(self.chosen))
+            .chosen(expanding.then_some(2))
             .explain(if left > 1 {
                 format!("This reading was unsure. {left} to check on this turn.")
             } else {
@@ -548,19 +550,34 @@ impl ReviewView {
             })
             .on_choose({
                 let this = cx.entity().downgrade();
-                move |i, _, cx| {
-                    this.update(cx, |this, cx| {
-                        this.chosen = i;
-                        cx.notify();
+                move |i, window, cx| {
+                    this.update(cx, |this, cx| match i {
+                        0 => {
+                            this.chosen = 0;
+                            this.act(
+                                ReviewAction::Keep {
+                                    index: pick_line.index,
+                                },
+                                window,
+                                cx,
+                            );
+                        }
+                        1 => {
+                            this.chosen = 0;
+                            this.act(
+                                ReviewAction::Remove {
+                                    index: pick_line.index,
+                                },
+                                window,
+                                cx,
+                            );
+                        }
+                        _ => {
+                            this.chosen = 2;
+                            cx.notify();
+                        }
                     })
                     .ok();
-                }
-            })
-            .on_save({
-                let this = cx.entity().downgrade();
-                move |window, cx| {
-                    this.update(cx, |this, cx| this.save_fix(&save_line, window, cx))
-                        .ok();
                 }
             })
             .on_skip({
@@ -574,6 +591,15 @@ impl ReviewView {
                     .ok();
                 }
             });
+            if expanding {
+                card = card.on_save({
+                    let this = cx.entity().downgrade();
+                    move |window, cx| {
+                        this.update(cx, |this, cx| this.save_fix(&save_line, window, cx))
+                            .ok();
+                    }
+                });
+            }
             if let Some(field) = field {
                 card = card.field(field);
             }

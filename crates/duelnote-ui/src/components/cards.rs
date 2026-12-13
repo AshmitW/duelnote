@@ -861,12 +861,14 @@ impl RenderOnce for CorrectionCard {
                     .flex()
                     .gap(space::S3)
                     .mt(space::S5)
-                    .child(
-                        Button::new("save-fix", "Save fix")
-                            .primary()
-                            .compact()
-                            .when_some(save, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
-                    )
+                    .when_some(save, |el, f| {
+                        el.child(
+                            Button::new("save-fix", "Save fix")
+                                .primary()
+                                .compact()
+                                .on_click(move |_, w, cx| f(w, cx)),
+                        )
+                    })
                     .child(
                         Button::new("skip-fix", "Skip")
                             .compact()

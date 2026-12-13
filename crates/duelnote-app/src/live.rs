@@ -35,7 +35,7 @@ use duelnote_infer::{
     SetBook,
     advisor::{Advice, advise},
     panel::panel,
-    speed::{speed_cue, speed_tiers},
+    speed::{live_speed_order, speed_cue, speed_tiers},
     usage::UsageBook,
 };
 use duelnote_pipeline::{Config, Output, Pipeline, save};
@@ -44,7 +44,7 @@ use duelnote_vision::Image;
 use jiff::Timestamp;
 
 use crate::{
-    bridge::{apply_advice, live_data, live_panel, preview_data, speed_rows},
+    bridge::{apply_advice, live_data_with, live_panel, live_speed_rows, preview_data, speed_rows},
     history::last_time,
     scan::Scan,
     teams::{best_team, matched_team_options, matching_teams_for_preview},
@@ -1078,7 +1078,7 @@ fn run(
             if tally.since.elapsed() >= DIAG_EVERY {
                 if store
                     .as_ref()
-                    .is_some_and(|s| flag(s, keys::DIAGNOSTIC_LOG, false))
+                    .is_none_or(|s| flag(s, keys::DIAGNOSTIC_LOG, true))
                 {
                     crate::diag::set(true);
                     crate::diag::line(&tally.summary(what));
@@ -1154,7 +1154,12 @@ fn run(
                             .zip(team_for_ui.as_ref())
                             .map(|(c, (_, t))| panels_for_state(c, t, &done_state))
                             .unwrap_or_default();
-                        let mut final_data = live_data(&done, panels, book.as_ref());
+                        let mut final_data = live_data_with(
+                            &done,
+                            panels,
+                            book.as_ref(),
+                            team_for_ui.as_ref().map(|(_, t)| t.as_slice()),
+                        );
                         fill_slot_moves(
                             &mut final_data,
                             team_for_ui.as_ref().map(|(_, t)| t.as_slice()),
@@ -1387,7 +1392,12 @@ fn run(
                         .zip(team.as_ref())
                         .map(|(c, (_, t))| panels_for(c, t, &pipeline))
                         .unwrap_or_default();
-                    let mut data = live_data(&events, panels, book.as_ref());
+                    let mut data = live_data_with(
+                        &events,
+                        panels,
+                        book.as_ref(),
+                        team.as_ref().map(|(_, t)| t.as_slice()),
+                    );
                     let own = team
                         .as_ref()
                         .map(|(_, t)| t.iter().map(|m| m.species.clone()).collect())
@@ -1402,6 +1412,15 @@ fn run(
                         .as_ref()
                         .zip(team.as_ref())
                         .and_then(|(c, (_, t))| speed_cue(pipeline.state(), t, &c.book, &c.calc));
+                    data.speed_order = calc
+                        .as_ref()
+                        .map(|c| {
+                            let own_slice = team.as_ref().map_or(&[][..], |(_, t)| t.as_slice());
+                            let order =
+                                live_speed_order(pipeline.state(), own_slice, &c.book, &c.calc);
+                            live_speed_rows(&order)
+                        })
+                        .unwrap_or_default();
                     if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
                         return;
                     }
@@ -1738,7 +1757,7 @@ mod tests {
 
     #[test]
     fn fill_slot_moves_populates_each_doubles_partner_independently() {
-        let mut data = live_data(&[], Vec::new(), None);
+        let mut data = live_data_with(&[], Vec::new(), None, None);
         data.doubles = true;
         data.you.active = vec![
             duelnote_ui::model::BattlerData {
@@ -1748,6 +1767,7 @@ mod tests {
                 tags: Vec::new(),
                 shown: None,
                 ask: None,
+                revealed_moves: Vec::new(),
             },
             duelnote_ui::model::BattlerData {
                 name: "Garchomp".into(),
@@ -1756,6 +1776,7 @@ mod tests {
                 tags: Vec::new(),
                 shown: None,
                 ask: None,
+                revealed_moves: Vec::new(),
             },
         ];
         let team = parse_team(

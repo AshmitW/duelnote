@@ -170,12 +170,24 @@ pub fn panel(
             }
         }
     }
+    let fake_out_possible = foes.iter().any(|(foe, prediction)| {
+        let fresh_entry =
+            foe.entered_turn == state.turn || (state.turn <= 1 && foe.entered_turn == 0);
+        if !fresh_entry {
+            return false;
+        }
+        foe.moves.iter().any(|m| names::same_mon(m, "Fake Out"))
+            || prediction
+                .moves()
+                .iter()
+                .any(|(m, c)| names::same_mon(m, "Fake Out") && *c >= 0.25)
+    });
     let mut options = Vec::new();
     for (mv, targets) in member.moves.iter().zip(by_move) {
         let idle = targets.iter().all(|t| t.high <= 0.);
         options.push(MoveOption {
             name: mv.clone(),
-            verdict: verdict(&targets),
+            verdict: helper_verdict(mv, &targets, state, fake_out_possible),
             targets,
             idle,
             best: false,
@@ -237,6 +249,44 @@ fn odds(target: &str, r: &CalcResult) -> TargetOdds {
         health: Some(f32::from(r.defender_hp) / max_hp),
         ko_chance: kos as f32 / r.rolls.len().max(1) as f32,
     }
+}
+
+/// Deterministic helper verdicts appended where battle state guarantees them
+/// (weather accuracy bypasses and Protect blocking likely Turn-1/switch-in Fake Out).
+fn helper_verdict(
+    move_name: &str,
+    targets: &[TargetOdds],
+    state: &BattleState,
+    fake_out_possible: bool,
+) -> String {
+    let norm = names::normalize(move_name);
+    if fake_out_possible
+        && matches!(
+            norm.as_str(),
+            "protect"
+                | "detect"
+                | "spikyshield"
+                | "kingsshield"
+                | "banefulbunker"
+                | "burningbulwark"
+                | "silktrap"
+        )
+    {
+        return "Blocks Fake Out this turn".into();
+    }
+    let mut base = verdict(targets);
+    let weather_note = match (state.field.weather, norm.as_str()) {
+        (
+            Some(Weather::Rain),
+            "hurricane" | "thunder" | "bleakwindstorm" | "wildboltstorm" | "sandsearstorm",
+        ) => Some("can't miss in Rain"),
+        (Some(Weather::Snow), "blizzard") => Some("can't miss in Snow"),
+        _ => None,
+    };
+    if let Some(note) = weather_note {
+        base = format!("{base} · {note}");
+    }
+    base
 }
 
 /// One line on what the move does to its best target.

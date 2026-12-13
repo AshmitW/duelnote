@@ -336,6 +336,13 @@ pub enum TagTone {
     Down,
 }
 
+/// One move revealed by an active battler, with the turn it was first seen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevealedMoveData {
+    pub name: String,
+    pub turn: u16,
+}
+
 /// A battler on the field.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BattlerData {
@@ -349,6 +356,8 @@ pub struct BattlerData {
     pub shown: Option<String>,
     /// Asks which species a nicknamed battler is.
     pub ask: Option<AskData>,
+    /// Moves revealed in battle so far (up to 4), with first-seen turn.
+    pub revealed_moves: Vec<RevealedMoveData>,
 }
 
 /// "Which one is <nickname>?", with the likely species.
@@ -403,6 +412,18 @@ pub struct KnownData {
     pub lines: Vec<(String, Option<u8>)>,
 }
 
+/// One active battler in the live Turn order speed strip (`1st → 4th` in
+/// Doubles, `1st → 2nd` in Singles).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSpeedData {
+    pub yours: bool,
+    pub name: String,
+    pub low: u16,
+    pub high: u16,
+    pub tags: Vec<String>,
+    pub maybe_scarf: bool,
+}
+
 /// The battle on the live screen, as read so far.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveData {
@@ -415,6 +436,8 @@ pub struct LiveData {
     /// Oldest turn first.
     pub log: Vec<LiveTurn>,
     pub known: Option<KnownData>,
+    /// "So far" panels for every active opponent (two in Doubles, one in Singles).
+    pub known_all: Vec<KnownData>,
     /// Your options and their threats, when your team is known: for the
     /// battler you are choosing for (see `panels`).
     pub panel: Option<LivePanel>,
@@ -424,6 +447,8 @@ pub struct LiveData {
     pub chosen: usize,
     /// While Tailwind or Trick Room changes who moves first, a line saying so.
     pub speed_cue: Option<String>,
+    /// Live effective turn order for every non-fainted active battler.
+    pub speed_order: Vec<LiveSpeedData>,
     /// Moves your battler (the one choosing) has used so far, for the move
     /// slots shown before the calc has anything.
     pub your_moves: Vec<String>,
@@ -785,6 +810,8 @@ pub struct WaitingData {
     pub source: SourceKind,
     /// "Last: won against Rin".
     pub last: Option<String>,
+    /// Battle id behind `last`, so clicking it opens that battle's Review.
+    pub last_id: Option<i64>,
     pub has_team: bool,
     /// Phone is the source and no adb was found.
     pub adb_missing: bool,

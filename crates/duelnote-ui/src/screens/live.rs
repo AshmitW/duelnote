@@ -20,8 +20,8 @@ use crate::{
     components::*,
     model::{
         Backend, BattleResult, BattlerData, BenchData, HealthData, KnownData, LineSide, LiveData,
-        LiveLine, LivePanel, LiveTurn, LiveUpdate, OptionData, PreviewData, SideData, SourceKind,
-        TagTone, WaitingData,
+        LiveLine, LivePanel, LiveSpeedData, LiveTurn, LiveUpdate, OptionData, PreviewData,
+        RevealedMoveData, SideData, SourceKind, TagTone, TargetData, ThreatData, WaitingData,
     },
     theme::{
         color,
@@ -75,6 +75,8 @@ pub struct LiveView {
     /// Text filter for the vertical multi-team match picker modal (when 4+ teams tie).
     picker_search: Option<Entity<InputState>>,
     _picker_changes: Option<Subscription>,
+    /// Show every threat in `Watch for` instead of only the top 3.
+    show_all_threats: bool,
     on_paste_team: Option<Callback>,
 }
 
@@ -104,6 +106,7 @@ impl LiveView {
             species: None,
             picker_search: None,
             _picker_changes: None,
+            show_all_threats: false,
             on_paste_team: None,
         }
     }
@@ -977,6 +980,16 @@ fn demo_data() -> LiveData {
                 ],
                 shown: None,
                 ask: None,
+                revealed_moves: vec![
+                    RevealedMoveData {
+                        name: "Earthquake".into(),
+                        turn: 6,
+                    },
+                    RevealedMoveData {
+                        name: "Rock Slide".into(),
+                        turn: 5,
+                    },
+                ],
             }],
             bench: vec![
                 bench("Pelipper", 64),
@@ -996,6 +1009,16 @@ fn demo_data() -> LiveData {
                 ],
                 shown: None,
                 ask: None,
+                revealed_moves: vec![
+                    RevealedMoveData {
+                        name: "Fake Out".into(),
+                        turn: 6,
+                    },
+                    RevealedMoveData {
+                        name: "Flare Blitz".into(),
+                        turn: 7,
+                    },
+                ],
             }],
             bench: vec![
                 BenchData {
@@ -1011,7 +1034,7 @@ fn demo_data() -> LiveData {
                 },
             ],
         },
-        field: Vec::new(),
+        field: vec!["Sandstorm, 3 turns".into()],
         log: vec![
             LiveTurn {
                 turn: 4,
@@ -1052,10 +1075,37 @@ fn demo_data() -> LiveData {
                 ("Bulky spread".into(), Some(70)),
             ],
         }),
+        known_all: vec![KnownData {
+            name: "Incineroar".into(),
+            lines: vec![
+                ("Intimidate".into(), None),
+                ("Sitrus Berry".into(), Some(61)),
+                ("Leftovers".into(), Some(24)),
+                ("Bulky spread".into(), Some(70)),
+            ],
+        }],
         panel: None,
         panels: Vec::new(),
         chosen: 0,
         speed_cue: None,
+        speed_order: vec![
+            LiveSpeedData {
+                yours: true,
+                name: "Garchomp".into(),
+                low: 169,
+                high: 169,
+                tags: Vec::new(),
+                maybe_scarf: false,
+            },
+            LiveSpeedData {
+                yours: false,
+                name: "Incineroar".into(),
+                low: 80,
+                high: 92,
+                tags: Vec::new(),
+                maybe_scarf: false,
+            },
+        ],
         your_moves: Vec::new(),
         your_moves_by_slot: Vec::new(),
         result: None,
@@ -1064,6 +1114,167 @@ fn demo_data() -> LiveData {
 
 fn demo_doubles_data() -> LiveData {
     use LineSide::*;
+    let kingambit_panel = LivePanel {
+        name: "Kingambit".into(),
+        options: vec![
+            OptionData {
+                name: "Kowtow Cleave".into(),
+                targets: vec![
+                    TargetData {
+                        target: "Indeedee-F".into(),
+                        low: 0.72,
+                        high: 0.85,
+                        health: Some(0.64),
+                        knocks_out: true,
+                    },
+                    TargetData {
+                        target: "Armarouge".into(),
+                        low: 0.98,
+                        high: 1.16,
+                        health: Some(0.37),
+                        knocks_out: true,
+                    },
+                ],
+                verdict: "Knocks out".into(),
+                idle: false,
+                best: true,
+            },
+            OptionData {
+                name: "Iron Head".into(),
+                targets: vec![
+                    TargetData {
+                        target: "Indeedee-F".into(),
+                        low: 0.35,
+                        high: 0.42,
+                        health: Some(0.64),
+                        knocks_out: false,
+                    },
+                    TargetData {
+                        target: "Armarouge".into(),
+                        low: 0.24,
+                        high: 0.29,
+                        health: Some(0.37),
+                        knocks_out: false,
+                    },
+                ],
+                verdict: "Two hits to finish".into(),
+                idle: false,
+                best: false,
+            },
+            OptionData {
+                name: "Sucker Punch".into(),
+                targets: vec![
+                    TargetData {
+                        target: "Indeedee-F".into(),
+                        low: 0.0,
+                        high: 0.0,
+                        health: Some(0.64),
+                        knocks_out: false,
+                    },
+                    TargetData {
+                        target: "Armarouge".into(),
+                        low: 0.0,
+                        high: 0.0,
+                        health: Some(0.37),
+                        knocks_out: false,
+                    },
+                ],
+                verdict: "Blocked by Psychic Terrain".into(),
+                idle: true,
+                best: false,
+            },
+            OptionData {
+                name: "Protect".into(),
+                targets: Vec::new(),
+                verdict: "No damage".into(),
+                idle: true,
+                best: false,
+            },
+        ],
+        threats: vec![
+            ThreatData {
+                name: "Expanding Force".into(),
+                attacker: "Armarouge".into(),
+                seen: true,
+                chance: 1.0,
+                low: 0.56,
+                high: 0.67,
+            },
+            ThreatData {
+                name: "Armor Cannon".into(),
+                attacker: "Armarouge".into(),
+                seen: false,
+                chance: 0.89,
+                low: 0.84,
+                high: 0.99,
+            },
+            ThreatData {
+                name: "Dazzling Gleam".into(),
+                attacker: "Indeedee-F".into(),
+                seen: false,
+                chance: 0.62,
+                low: 0.14,
+                high: 0.17,
+            },
+            ThreatData {
+                name: "Psychic".into(),
+                attacker: "Indeedee-F".into(),
+                seen: false,
+                chance: 0.54,
+                low: 0.28,
+                high: 0.34,
+            },
+        ],
+    };
+    let maushold_panel = LivePanel {
+        name: "Maushold".into(),
+        options: vec![
+            OptionData {
+                name: "Population Bomb".into(),
+                targets: vec![
+                    TargetData {
+                        target: "Indeedee-F".into(),
+                        low: 0.68,
+                        high: 0.81,
+                        health: Some(0.64),
+                        knocks_out: true,
+                    },
+                    TargetData {
+                        target: "Armarouge".into(),
+                        low: 0.54,
+                        high: 0.64,
+                        health: Some(0.37),
+                        knocks_out: true,
+                    },
+                ],
+                verdict: "Knocks out".into(),
+                idle: false,
+                best: true,
+            },
+            OptionData {
+                name: "Follow Me".into(),
+                targets: Vec::new(),
+                verdict: "Redirects single-target moves".into(),
+                idle: true,
+                best: false,
+            },
+            OptionData {
+                name: "Tidy Up".into(),
+                targets: Vec::new(),
+                verdict: "Boosts Atk & Spe +1".into(),
+                idle: true,
+                best: false,
+            },
+            OptionData {
+                name: "Protect".into(),
+                targets: Vec::new(),
+                verdict: "No damage".into(),
+                idle: true,
+                best: false,
+            },
+        ],
+        threats: Vec::new(),
+    };
     LiveData {
         doubles: true,
         turn: 4,
@@ -1080,6 +1291,10 @@ fn demo_doubles_data() -> LiveData {
                     tags: Vec::new(),
                     shown: None,
                     ask: None,
+                    revealed_moves: vec![RevealedMoveData {
+                        name: "Iron Head".into(),
+                        turn: 3,
+                    }],
                 },
                 BattlerData {
                     name: "Maushold".into(),
@@ -1091,6 +1306,10 @@ fn demo_doubles_data() -> LiveData {
                     tags: Vec::new(),
                     shown: None,
                     ask: None,
+                    revealed_moves: vec![RevealedMoveData {
+                        name: "Population Bomb".into(),
+                        turn: 3,
+                    }],
                 },
             ],
             bench: Vec::new(),
@@ -1105,6 +1324,10 @@ fn demo_doubles_data() -> LiveData {
                     tags: Vec::new(),
                     shown: None,
                     ask: None,
+                    revealed_moves: vec![RevealedMoveData {
+                        name: "Follow Me".into(),
+                        turn: 3,
+                    }],
                 },
                 BattlerData {
                     name: "Armarouge".into(),
@@ -1113,13 +1336,17 @@ fn demo_doubles_data() -> LiveData {
                     tags: Vec::new(),
                     shown: None,
                     ask: None,
+                    revealed_moves: vec![RevealedMoveData {
+                        name: "Expanding Force".into(),
+                        turn: 3,
+                    }],
                 },
             ],
             bench: Vec::new(),
         },
         field: vec![
             "Their Tailwind, 2 turns".into(),
-            "Psychic Terrain, 3".into(),
+            "Psychic Terrain, 3 (or 6) turns".into(),
         ],
         log: vec![
             LiveTurn {
@@ -1159,17 +1386,69 @@ fn demo_doubles_data() -> LiveData {
             },
         ],
         known: Some(KnownData {
-            name: "Armarouge".into(),
+            name: "Indeedee-F".into(),
             lines: vec![
-                ("Expanding Force".into(), None),
-                ("Weakness Policy".into(), Some(55)),
-                ("Life Orb".into(), Some(30)),
+                ("Follow Me".into(), None),
+                ("Psychic Seed".into(), Some(52)),
+                ("Safety Goggles".into(), Some(29)),
             ],
         }),
-        panel: None,
-        panels: Vec::new(),
+        known_all: vec![
+            KnownData {
+                name: "Indeedee-F".into(),
+                lines: vec![
+                    ("Follow Me".into(), None),
+                    ("Psychic Seed".into(), Some(52)),
+                    ("Safety Goggles".into(), Some(29)),
+                ],
+            },
+            KnownData {
+                name: "Armarouge".into(),
+                lines: vec![
+                    ("Expanding Force".into(), None),
+                    ("Weakness Policy".into(), Some(55)),
+                    ("Life Orb".into(), Some(30)),
+                ],
+            },
+        ],
+        panel: Some(kingambit_panel.clone()),
+        panels: vec![Some(kingambit_panel), Some(maushold_panel)],
         chosen: 0,
         speed_cue: Some("Armarouge moves first".into()),
+        speed_order: vec![
+            LiveSpeedData {
+                yours: false,
+                name: "Armarouge".into(),
+                low: 254,
+                high: 278,
+                tags: vec!["Tailwind".into()],
+                maybe_scarf: false,
+            },
+            LiveSpeedData {
+                yours: false,
+                name: "Indeedee-F".into(),
+                low: 210,
+                high: 232,
+                tags: vec!["Tailwind".into()],
+                maybe_scarf: false,
+            },
+            LiveSpeedData {
+                yours: true,
+                name: "Maushold".into(),
+                low: 179,
+                high: 179,
+                tags: Vec::new(),
+                maybe_scarf: false,
+            },
+            LiveSpeedData {
+                yours: true,
+                name: "Kingambit".into(),
+                low: 70,
+                high: 70,
+                tags: Vec::new(),
+                maybe_scarf: false,
+            },
+        ],
         your_moves: vec![
             "Kowtow Cleave".into(),
             "Iron Head".into(),
@@ -1534,22 +1813,62 @@ fn side_cards(
     div().flex().gap(space::S5).children(cards)
 }
 
+type ToggleClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
     let row = bp == Breakpoint::Narrow;
+    // Doubles v2: stack BOTH active partners' 4-move calc grids so all 8 moves
+    // and their side-by-side damage ranges are visible with zero clicking.
+    if data.doubles && !data.you.active.is_empty() {
+        let mut stack = div().flex().flex_col().gap(space::S8);
+        let mut any_incomplete = false;
+        for (slot, active) in data.you.active.iter().enumerate() {
+            let prefix = if slot == 0 { "Left" } else { "Right" };
+            let panel = data
+                .panels
+                .get(slot)
+                .and_then(|p| p.as_ref())
+                .filter(|p| !p.options.is_empty());
+            if let Some(panel) = panel {
+                stack = stack.child(live_options(epoch, slot, row, Some(prefix), true, panel));
+            } else {
+                let moves = data
+                    .your_moves_by_slot
+                    .get(slot)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                if moves.len() < 4 {
+                    any_incomplete = true;
+                }
+                let slots = (0..4).map(|i| move_slot(i + 1, moves.get(i).map(String::as_str)));
+                stack = stack.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(space::S4)
+                        .child(
+                            SectionLabel::new(format!("{prefix} · {}'s options", active.name))
+                                .icon(Icon::Options)
+                                .note("from your saved team, or as moves are seen"),
+                        )
+                        .child(div().grid().grid_cols(2).gap(space::S5).children(slots)),
+                );
+            }
+        }
+        if !demo && any_incomplete {
+            stack = stack.child(NoticeCard::new(
+                "Opening your team's info in the game helps",
+                "Duelnote reads its moves, ability and stats from that screen.",
+            ));
+        }
+        return stack;
+    }
     if let Some(panel) = data.panel.as_ref().filter(|p| !p.options.is_empty()) {
-        return live_options(epoch, row, data.doubles, panel);
+        return live_options(epoch, 0, row, None, data.doubles, panel);
     }
     if !demo {
         let slots = (0..4).map(|i| move_slot(i + 1, data.your_moves.get(i).map(String::as_str)));
-        let title = if data.doubles {
-            data.you
-                .active
-                .get(data.chosen)
-                .map(|b| format!("{}'s options", b.name))
-                .unwrap_or_else(|| "Your options".to_string())
-        } else {
-            "Your options".to_string()
-        };
+        let title = "Your options".to_string();
         return div()
             .flex()
             .flex_col()
@@ -1598,6 +1917,233 @@ fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
         .child(div().grid().grid_cols(2).gap(space::S6).children(cards))
 }
 
+/// Compact 4-move revealed-move slot grid under each active opponent card
+/// (8 slots in Doubles side-by-side, 4 slots in Singles).
+fn opponent_move_slots(data: &LiveData) -> Option<Div> {
+    if data.them.active.is_empty() {
+        return None;
+    }
+    let one_grid = |b: &BattlerData| {
+        let slots = (0..4).map(|i| match b.revealed_moves.get(i) {
+            Some(mv) => div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(space::S2)
+                .px(space::S3)
+                .py(space::S2)
+                .rounded(radius::EVENT)
+                .bg(color::VEIL)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space::S2)
+                        .min_w_0()
+                        .flex_1()
+                        .child(div().size(px(6.)).rounded(radius::PILL).bg(color::THEM))
+                        .child(
+                            div()
+                                .type_style(text::CAPTION, text::STRONG, color::TEXT)
+                                .truncate()
+                                .child(mv.name.clone()),
+                        ),
+                )
+                .when(mv.turn > 0, |el| {
+                    el.child(
+                        div()
+                            .flex_none()
+                            .type_style(text::PILL, text::REGULAR, color::MUTE)
+                            .child(format!("T{}", mv.turn)),
+                    )
+                }),
+            None => div()
+                .flex()
+                .items_center()
+                .px(space::S3)
+                .py(space::S2)
+                .rounded(radius::EVENT)
+                .border_1()
+                .border_color(color::HAIR)
+                .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                .child("Unrevealed"),
+        });
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(space::S2)
+            .when(data.doubles, |el| {
+                el.child(
+                    div()
+                        .type_style(text::PILL, text::STRONG, color::SOFT)
+                        .truncate()
+                        .child(format!("{}'s moves", b.name)),
+                )
+            })
+            .child(div().grid().grid_cols(2).gap(space::S2).children(slots))
+    };
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::S3)
+            .child(
+                SectionLabel::new("Revealed moves")
+                    .side(Side::Them)
+                    .note(if data.doubles {
+                        "4 slots per opponent"
+                    } else {
+                        "fills in as moves are used"
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(space::S4)
+                    .children(data.them.active.iter().map(one_grid)),
+            ),
+    )
+}
+
+/// Live effective `Turn order` strip (`1st → 4th` in Doubles, `1st → 2nd` in Singles)
+/// right under the Turn Dial & field pills.
+fn speed_order_bar(data: &LiveData, cx: &App) -> Option<Div> {
+    if data.speed_order.is_empty() {
+        return None;
+    }
+    let trick_room = data
+        .field
+        .iter()
+        .any(|f| f.to_ascii_lowercase().starts_with("trick room"));
+    let ord = |i: usize| match i {
+        0 => "1st",
+        1 => "2nd",
+        2 => "3rd",
+        _ => "4th",
+    };
+    let rows = data.speed_order.iter().enumerate().map(|(idx, entry)| {
+        let accent = if entry.yours { color::YOU } else { color::THEM };
+        let speed_text = if entry.low == entry.high {
+            entry.low.to_string()
+        } else {
+            format!("{}–{}", entry.low, entry.high)
+        };
+        let pic = species_picture(&entry.name, cx);
+        div()
+            .flex()
+            .items_center()
+            .gap(space::S2)
+            .px(space::S3)
+            .py(space::S1)
+            .rounded(radius::EVENT)
+            .bg(color::DEEP)
+            .child(
+                div()
+                    .w(px(24.))
+                    .flex_none()
+                    .type_style(text::PILL, text::STRONG, color::MUTE)
+                    .child(ord(idx)),
+            )
+            .child(
+                div()
+                    .size(px(6.))
+                    .flex_none()
+                    .rounded(radius::PILL)
+                    .bg(accent),
+            )
+            .when_some(pic, |el, p| el.child(picture(&p, px(20.))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(space::S2)
+                    .child(
+                        div()
+                            .type_style(text::CAPTION, text::STRONG, color::TEXT)
+                            .truncate()
+                            .child(entry.name.clone()),
+                    )
+                    .children(entry.tags.iter().take(2).map(|t| {
+                        div()
+                            .flex_none()
+                            .px(space::S2)
+                            .py(px(1.))
+                            .rounded(radius::PILL)
+                            .bg(color::VEIL_2)
+                            .type_style(text::PILL, text::REGULAR, color::SOFT)
+                            .child(t.clone())
+                    })),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .type_style(text::CAPTION, text::STRONG, accent)
+                    .child(speed_text),
+            )
+    });
+    Some(
+        div()
+            .w_full()
+            .p(space::S4)
+            .rounded(radius::THREAT)
+            .bg(color::VEIL)
+            .flex()
+            .flex_col()
+            .gap(space::S2)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .type_style(text::PILL, text::STRONG, color::SOFT)
+                            .child("Turn order"),
+                    )
+                    .when(trick_room, |el| {
+                        el.child(
+                            div()
+                                .type_style(text::PILL, text::STRONG, color::CHECK)
+                                .child("Trick Room"),
+                        )
+                    }),
+            )
+            .children(rows),
+    )
+}
+
+/// Collects and deduplicates threats across all active panels (seen first, then
+/// highest max damage).
+fn all_threats(data: &LiveData) -> Vec<ThreatData> {
+    let mut list: Vec<ThreatData> = Vec::new();
+    let sources = data.panels.iter().flatten().chain(data.panel.iter());
+    for panel in sources {
+        for t in &panel.threats {
+            if let Some(prev) = list.iter_mut().find(|p| {
+                p.attacker.eq_ignore_ascii_case(&t.attacker) && p.name.eq_ignore_ascii_case(&t.name)
+            }) {
+                prev.seen |= t.seen;
+                prev.chance = prev.chance.max(t.chance);
+                prev.low = prev.low.max(t.low);
+                prev.high = prev.high.max(t.high);
+            } else {
+                list.push(t.clone());
+            }
+        }
+    }
+    list.sort_by(|a, b| {
+        b.seen
+            .cmp(&a.seen)
+            .then_with(|| b.high.total_cmp(&a.high))
+            .then_with(|| b.chance.total_cmp(&a.chance))
+    });
+    list
+}
+
 fn watch_label(demo: bool, cue: Option<&str>) -> SectionLabel {
     let label = SectionLabel::new("Watch for")
         .icon(Icon::Threat)
@@ -1609,22 +2155,66 @@ fn watch_label(demo: bool, cue: Option<&str>) -> SectionLabel {
     }
 }
 
-/// What to watch for: shown with the demo, when a calc panel exists, or
-/// while Tailwind or Trick Room changes who moves first.
-fn watch(data: &LiveData, demo: bool) -> Option<(SectionLabel, Div)> {
-    let any = data.panel.as_ref().is_some_and(|p| !p.threats.is_empty());
+/// What to watch for: attacker-labelled in Doubles with a `Show all` / `Show top`
+/// toggle when more than 3 threats exist.
+fn watch(
+    data: &LiveData,
+    demo: bool,
+    show_all: bool,
+    toggle: Option<ToggleClick>,
+) -> Option<(Div, Div)> {
+    let list = all_threats(data);
     let cue = data.speed_cue.as_deref();
-    (demo || any || cue.is_some()).then(|| (watch_label(demo, cue), threats(data.panel.as_ref())))
+    if !demo && list.is_empty() && cue.is_none() {
+        return None;
+    }
+    let total = list.len();
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(space::S3)
+        .child(watch_label(demo, cue))
+        .when(total > 3, |el| {
+            let label = if show_all {
+                "Show top".to_string()
+            } else {
+                format!("Show all ({total})")
+            };
+            el.child(
+                div()
+                    .id("watch-toggle")
+                    .cursor_pointer()
+                    .px(space::S3)
+                    .py(px(2.))
+                    .rounded(radius::PILL)
+                    .bg(color::VEIL_2)
+                    .type_style(text::PILL, text::STRONG, color::SOFT)
+                    .hover(|s| s.text_color(color::TEXT))
+                    .when_some(toggle, |b, f| b.on_click(move |ev, w, cx| f(ev, w, cx)))
+                    .child(label),
+            )
+        });
+    let cards = threats_list(&list, data.doubles, show_all);
+    Some((header, cards))
 }
 
 /// Option cards from a live battle's calc panel.
-fn live_options(epoch: u64, row: bool, doubles: bool, panel: &LivePanel) -> Div {
+fn live_options(
+    epoch: u64,
+    slot: usize,
+    row: bool,
+    slot_prefix: Option<&str>,
+    doubles: bool,
+    panel: &LivePanel,
+) -> Div {
     let cards: Vec<OptionCard> = panel
         .options
         .iter()
         .enumerate()
         .map(|(i, o)| {
-            let card = OptionCard::new(("opt-live", epoch * 8 + i as u64), o.name.clone())
+            let key = epoch * 16 + slot as u64 * 8 + i as u64;
+            let card = OptionCard::new(("opt-live", key), o.name.clone())
                 .kind(None, "")
                 .verdict(o.verdict.clone())
                 .best(o.best)
@@ -1645,10 +2235,10 @@ fn live_options(epoch: u64, row: bool, doubles: bool, panel: &LivePanel) -> Div 
         })
         .collect();
     let targets = unique_targets(&panel.options);
-    let title = if doubles && !panel.name.is_empty() {
-        format!("{}'s options", panel.name)
-    } else {
-        "Your options".to_string()
+    let title = match (doubles, slot_prefix, panel.name.is_empty()) {
+        (true, Some(p), false) => format!("{p} · {}'s options", panel.name),
+        (true, None, false) => format!("{}'s options", panel.name),
+        _ => "Your options".to_string(),
     };
     let mut label = SectionLabel::new(title).icon(Icon::Options);
     if !targets.is_empty() {
@@ -1662,24 +2252,34 @@ fn live_options(epoch: u64, row: bool, doubles: bool, panel: &LivePanel) -> Div 
     div()
         .flex()
         .flex_col()
-        .gap(space::S6)
+        .gap(space::S5)
         .child(label)
         .child(grid)
 }
 
-fn threats(panel: Option<&LivePanel>) -> Div {
-    if let Some(panel) = panel {
+fn threats_list(list: &[ThreatData], doubles: bool, show_all: bool) -> Div {
+    if !list.is_empty() {
+        let shown = if show_all {
+            list.len()
+        } else {
+            3.min(list.len())
+        };
         return div()
             .flex()
             .flex_col()
             .gap(space::S4)
-            .children(panel.threats.iter().map(|t| {
+            .children(list.iter().take(shown).map(|t| {
+                let title = if doubles && !t.attacker.is_empty() {
+                    format!("{} · {}", t.attacker, t.name)
+                } else {
+                    t.name.clone()
+                };
                 let note = if t.seen {
                     "Seen this battle".to_string()
                 } else {
                     format!("Not seen yet, in {:.0}% of sets", t.chance * 100.)
                 };
-                ThreatCard::new(t.name.clone(), Some(Range::new(t.low, t.high)))
+                ThreatCard::new(title, Some(Range::new(t.low, t.high)))
                     .kind(None, &note)
                     .unseen(!t.seen)
             }));
@@ -1702,17 +2302,23 @@ fn threats(panel: Option<&LivePanel>) -> Div {
         )
 }
 
-fn known(data: &LiveData) -> Option<SoFarPanel> {
-    let k = data.known.as_ref()?;
-    let lines = k
-        .lines
-        .iter()
-        .map(|(name, chance)| match chance {
-            None => Known::seen(name.clone()),
-            Some(p) => Known::likely(name.clone(), *p),
-        })
-        .collect();
-    Some(SoFarPanel::new(format!("{} so far", k.name), lines))
+fn known_panels(data: &LiveData) -> Vec<SoFarPanel> {
+    let build = |k: &KnownData| {
+        let lines = k
+            .lines
+            .iter()
+            .map(|(name, chance)| match chance {
+                None => Known::seen(name.clone()),
+                Some(p) => Known::likely(name.clone(), *p),
+            })
+            .collect();
+        SoFarPanel::new(format!("{} so far", k.name), lines)
+    };
+    if !data.known_all.is_empty() {
+        data.known_all.iter().map(build).collect()
+    } else {
+        data.known.iter().map(build).collect()
+    }
 }
 
 /// The log, newest turn first; `newest_turns` keeps only that many turns.
@@ -1830,13 +2436,28 @@ fn column() -> Div {
     div().flex_1().min_w_0().flex().flex_col().gap(space::S9)
 }
 
-/// The right-hand column below their card: what to watch for, then what is known.
-fn them_details(data: &LiveData, demo: bool) -> Div {
-    let mut col = div().flex().flex_col().gap(space::S9);
-    if let Some((label, cards)) = watch(data, demo) {
-        col = col.child(label).child(cards);
+/// The right-hand column below their card: revealed 4-move slots, what to watch
+/// for (with `Show all` / `Show top`), then dual `So far` panels.
+fn them_details(data: &LiveData, demo: bool, show_all: bool, toggle: Option<ToggleClick>) -> Div {
+    let mut col = div().flex().flex_col().gap(space::S7);
+    if let Some(slots) = opponent_move_slots(data) {
+        col = col.child(slots);
     }
-    col.when_some(known(data), |el, k| el.child(k))
+    if let Some((label, cards)) = watch(data, demo, show_all, toggle) {
+        col = col.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(space::S4)
+                .child(label)
+                .child(cards),
+        );
+    }
+    let panels = known_panels(data);
+    if !panels.is_empty() {
+        col = col.child(div().flex().flex_col().gap(space::S4).children(panels));
+    }
+    col
 }
 
 impl LiveView {
@@ -1894,6 +2515,7 @@ impl LiveView {
                     .gap(space::S3)
                     .min_h_0()
                     .child(dial_block(data, demo, self.saved, post))
+                    .children(speed_order_bar(data, cx))
                     // The log scrolls on its own, under the dial, constrained to the
                     // remaining column height so the very bottom turns are always
                     // reachable and never obscured by a bottom fade.
@@ -1916,7 +2538,17 @@ impl LiveView {
                 "them-col",
                 div()
                     .child(side_cards(e, bp, data, Side::Them, None, &self.asker, cx))
-                    .child(them_details(data, demo)),
+                    .child(them_details(
+                        data,
+                        demo,
+                        self.show_all_threats,
+                        Some(Rc::new(cx.listener(
+                            |this: &mut Self, _: &ClickEvent, _, cx| {
+                                this.show_all_threats = !this.show_all_threats;
+                                cx.notify();
+                            },
+                        ))),
+                    )),
             ))
             .into_any_element()
     }
@@ -1971,8 +2603,19 @@ impl LiveView {
                     .flex()
                     .gap(space::S9)
                     .child(column().child(options(e, bp, data, demo)))
-                    .child(column().child(them_details(data, demo))),
+                    .child(column().child(them_details(
+                        data,
+                        demo,
+                        self.show_all_threats,
+                        Some(Rc::new(cx.listener(
+                            |this: &mut Self, _: &ClickEvent, _, cx| {
+                                this.show_all_threats = !this.show_all_threats;
+                                cx.notify();
+                            },
+                        ))),
+                    ))),
             )
+            .children(speed_order_bar(data, cx))
             .child(
                 Spine::new(("spine", e), log_items(data, None, cx))
                     .fill(false)
@@ -2006,13 +2649,20 @@ impl LiveView {
         .fill(false)
         .fade(!open.log);
         let post = self.post_battle_actions(data, cx);
-        let watch = watch(data, demo);
-        let known = known(data);
-        let known_title = data
-            .known
-            .as_ref()
-            .map(|k| format!("{} so far", k.name))
-            .unwrap_or_default();
+        let toggle: ToggleClick = Rc::new(cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.show_all_threats = !this.show_all_threats;
+            cx.notify();
+        }));
+        let watch = watch(data, demo, self.show_all_threats, Some(toggle));
+        let known_list = known_panels(data);
+        let known_title = if data.doubles && known_list.len() > 1 {
+            "Opponents so far".to_string()
+        } else {
+            data.known
+                .as_ref()
+                .map(|k| format!("{} so far", k.name))
+                .unwrap_or_default()
+        };
         div()
             .id("narrow")
             .flex_1()
@@ -2047,6 +2697,8 @@ impl LiveView {
                         .on_click(log_toggle),
                 ),
             )
+            .children(speed_order_bar(data, cx))
+            .children(opponent_move_slots(data))
             .when_some(watch, |el, (_, cards)| {
                 el.child(
                     Disclosure::new("watch", "Watch for", open.watch)
@@ -2055,13 +2707,15 @@ impl LiveView {
                 )
                 .when(open.watch, |el| el.child(cards))
             })
-            .when_some(known, |el, k| {
+            .when(!known_list.is_empty(), |el| {
                 el.child(
                     Disclosure::new("known", known_title, open.known)
                         .icon(Icon::Known)
                         .on_toggle(known_toggle),
                 )
-                .when(open.known, |el| el.child(k))
+                .when(open.known, |el| {
+                    el.child(div().flex().flex_col().gap(space::S4).children(known_list))
+                })
             })
             .into_any_element()
     }
@@ -2138,7 +2792,25 @@ impl Render for LiveView {
                 }
                 None => {
                     let last = self.waiting.last.clone().unwrap_or_default();
-                    let bar = AppBar::new(Step::Preview, div().child(last))
+                    let last_id = self.waiting.last_id;
+                    let on_review = self.on_review.clone();
+                    let info = if !last.is_empty()
+                        && let (Some(id), Some(open)) = (last_id, on_review)
+                    {
+                        div()
+                            .id("waiting-last-link")
+                            .cursor_pointer()
+                            .px(space::S3)
+                            .py(px(2.))
+                            .rounded(radius::PILL)
+                            .hover(|s| s.bg(color::HOVER_ON_CLEAR).text_color(color::YOU))
+                            .on_click(move |_, w, cx| open(id, w, cx))
+                            .child(last)
+                            .into_any_element()
+                    } else {
+                        div().child(last).into_any_element()
+                    };
+                    let bar = AppBar::new(Step::Preview, info)
                         .page(Page::Live)
                         .narrow(bp == Breakpoint::Narrow);
                     (self.waiting_view(cx).into_any_element(), bar)

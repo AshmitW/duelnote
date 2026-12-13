@@ -22,6 +22,10 @@ pub struct MonState {
     pub stages: BTreeMap<String, i8>,
     /// Moves seen, in the order they were first used.
     pub moves: Vec<String>,
+    /// `(move_name, first_seen_turn)` for opponent revealed-move slots.
+    pub move_turns: Vec<(String, u16)>,
+    /// Turn this battler last switched onto the field (0 for Battle Start leads).
+    pub entered_turn: u16,
     pub item: Option<String>,
     /// Ability, nature and SPs when read from Team Preview's Show Summary.
     pub ability: Option<String>,
@@ -307,6 +311,9 @@ pub struct Field {
     pub weather_since: u16,
     pub terrain_since: u16,
     pub trick_room_since: u16,
+    /// `(side, species)` that most recently started weather / terrain, for extender items.
+    pub weather_setter: Option<(Side, String)>,
+    pub terrain_setter: Option<(Side, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -318,6 +325,8 @@ pub struct BattleState {
     pub field: Field,
     pub ended: bool,
     pub outcome: Option<Outcome>,
+    /// Most recent `(side, name)` that switched in or used a move (to attribute weather/terrain setters).
+    pub last_actor: Option<(Side, String)>,
 }
 
 /// How long field effects last, counting the turn they began: (usual, with
@@ -489,16 +498,25 @@ impl BattleState {
                     self.format = Some(Format::Doubles);
                 }
                 let slots = self.slots();
+                let turn = self.turn;
                 let s = self.side_mut(*side);
                 if trainer.is_some() {
                     s.trainer.clone_from(trainer);
                 }
                 for name in mons {
                     s.send_out(name, slots);
+                    if let Some(i) = s.find(name) {
+                        s.team[i].entered_turn = turn;
+                    }
+                }
+                if let Some(last) = mons.last() {
+                    self.last_actor = Some((*side, last.clone()));
                 }
             }
             Message::Withdrew { side, mon } => self.side_mut(*side).withdraw(mon),
             Message::UsedMove { mon, name } => {
+                let turn = self.turn;
+                self.last_actor = Some((mon.side, mon.name.clone()));
                 let m = self.mon_mut(mon);
                 if !m
                     .moves
@@ -506,6 +524,7 @@ impl BattleState {
                     .any(|known| names::similarity(known, name) >= 0.85)
                 {
                     m.moves.push(name.clone());
+                    m.move_turns.push((name.clone(), turn));
                     // A move can rule out preview icons for a nickname.
                     self.side_mut(mon.side).settle();
                 }
@@ -572,13 +591,21 @@ impl BattleState {
             Message::WeatherStarted(w) => {
                 self.field.weather = Some(*w);
                 self.field.weather_since = self.turn;
+                self.field.weather_setter = self.last_actor.clone();
             }
             Message::TerrainStarted(t) => {
                 self.field.terrain = Some(*t);
                 self.field.terrain_since = self.turn;
+                self.field.terrain_setter = self.last_actor.clone();
             }
-            Message::WeatherEnded => self.field.weather = None,
-            Message::TerrainEnded => self.field.terrain = None,
+            Message::WeatherEnded => {
+                self.field.weather = None;
+                self.field.weather_setter = None;
+            }
+            Message::TerrainEnded => {
+                self.field.terrain = None;
+                self.field.terrain_setter = None;
+            }
             Message::Tailwind { side } => {
                 let turn = self.turn;
                 let s = self.side_mut(*side);

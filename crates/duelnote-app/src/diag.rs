@@ -1,13 +1,17 @@
-//! The diagnostic log: off unless turned on in Settings. It records what the
-//! reader is doing (frame size, time per frame, what it found) to help with
-//! bug reports, and never message text, names or teams.
+//! The diagnostic log: on by default (can be turned off in Setup or Settings).
+//! It records what the reader is doing (frame size, time per frame, what it
+//! found) to help with bug reports, and never message text, names or teams.
+//! Log files older than 14 days are removed automatically.
 
 use std::{
     fs::{File, OpenOptions},
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
+
+/// Log files older than this many days are removed automatically.
+pub const LOG_RETENTION_DAYS: i64 = 14;
 
 static LOG: Mutex<Option<File>> = Mutex::new(None);
 
@@ -17,6 +21,34 @@ pub fn folder() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("duelnote")
         .join("logs")
+}
+
+/// Removes `duelnote-YYYY-MM-DD.log` files older than `keep_days` from `dir`.
+pub fn prune_old_logs(dir: &Path, today: jiff::civil::Date, keep_days: i64) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(date_str) = name
+            .strip_prefix("duelnote-")
+            .and_then(|s| s.strip_suffix(".log"))
+        else {
+            continue;
+        };
+        if let Ok(file_date) = date_str.parse::<jiff::civil::Date>() {
+            let age = (today - file_date).get_days() as i64;
+            if age > keep_days {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 /// Starts or stops logging. Each day gets its own file.
@@ -31,7 +63,10 @@ pub fn set(on: bool) {
     }
     let dir = folder();
     let _ = std::fs::create_dir_all(&dir);
-    let day = jiff::Timestamp::now().strftime("%Y-%m-%d").to_string();
+    let now = jiff::Timestamp::now();
+    let today = now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
+    prune_old_logs(&dir, today, LOG_RETENTION_DAYS);
+    let day = now.strftime("%Y-%m-%d").to_string();
     *log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -176,5 +211,24 @@ mod tests {
             "Teo is cheering!".into(),
         )));
         assert!(!super::event(&unknown).contains("Teo"));
+    }
+
+    #[test]
+    fn prune_removes_old_logs_and_keeps_recent() {
+        let dir = std::env::temp_dir().join(format!("duelnote-diag-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("duelnote-2026-11-20.log");
+        let recent = dir.join("duelnote-2026-12-10.log");
+        let other = dir.join("notes.txt");
+        std::fs::write(&old, "old").unwrap();
+        std::fs::write(&recent, "recent").unwrap();
+        std::fs::write(&other, "keep").unwrap();
+        let today: jiff::civil::Date = "2026-12-13".parse().unwrap();
+        super::prune_old_logs(&dir, today, super::LOG_RETENTION_DAYS);
+        assert!(!old.exists(), "logs older than 14 days should be pruned");
+        assert!(recent.exists(), "recent logs should be kept");
+        assert!(other.exists(), "unrelated files should never be touched");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

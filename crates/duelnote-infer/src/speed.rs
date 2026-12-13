@@ -146,6 +146,209 @@ struct Mover {
     high: f32,
 }
 
+/// One active battler in the live Turn order speed strip (`1st → 4th` in
+/// Doubles, `1st → 2nd` in Singles).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveSpeedEntry {
+    pub yours: bool,
+    pub name: String,
+    /// Effective live Speed range (equal when exact for yours).
+    pub low: u16,
+    pub high: u16,
+    /// Active speed modifiers shown as compact tags (`Tailwind`, `Swift Swim`, `Scarf`, `+1 Spe`, `Paralyzed`, `Mega`).
+    pub tags: Vec<String>,
+    /// True when the high end includes a plausible unconfirmed Choice Scarf.
+    pub maybe_scarf: bool,
+}
+
+fn weather_terrain_speed_ability(
+    ability: &str,
+    weather: Option<duelnote_battle::message::Weather>,
+    terrain: Option<duelnote_battle::message::Terrain>,
+) -> Option<&'static str> {
+    use duelnote_battle::message::{Terrain, Weather};
+    match (
+        duelnote_battle::names::normalize(ability).as_str(),
+        weather,
+        terrain,
+    ) {
+        ("swiftswim", Some(Weather::Rain), _) => Some("Swift Swim"),
+        ("chlorophyll", Some(Weather::Sun), _) => Some("Chlorophyll"),
+        ("sandrush", Some(Weather::Sand), _) => Some("Sand Rush"),
+        ("slushrush", Some(Weather::Snow), _) => Some("Slush Rush"),
+        ("surgesurfer", _, Some(Terrain::Electric)) => Some("Surge Surfer"),
+        _ => None,
+    }
+}
+
+/// Live effective Turn order for every non-fainted active battler on the field,
+/// sorted fastest first (or slowest first under Trick Room).
+pub fn live_speed_order(
+    state: &duelnote_battle::state::BattleState,
+    team: &[TeamMember],
+    book: &SetBook,
+    calc: &Calculator,
+) -> Vec<LiveSpeedEntry> {
+    use duelnote_battle::{message::Status, names};
+    fn active_mons(
+        side: &duelnote_battle::state::SideState,
+    ) -> Vec<&duelnote_battle::state::MonState> {
+        side.active
+            .iter()
+            .flatten()
+            .map(|&i| &side.team[i])
+            .filter(|m| !m.fainted)
+            .collect()
+    }
+    let own = active_mons(&state.own);
+    let theirs = active_mons(&state.opponent);
+    if own.is_empty() && theirs.is_empty() {
+        return Vec::new();
+    }
+
+    let mut entries = Vec::new();
+    let compute_for_side = |mons: &[&duelnote_battle::state::MonState],
+                            yours: bool,
+                            tailwind: bool,
+                            out: &mut Vec<LiveSpeedEntry>| {
+        for m in mons {
+            let shown_species = m.mega.as_deref().unwrap_or(&m.name);
+            let mut tags: Vec<String> = Vec::new();
+            let mut maybe_scarf = false;
+
+            let (mut low, mut high, known_ability, confirmed_scarf) = if yours {
+                let member = names::closest(&m.name, team.iter().map(|t| t.species.as_str()))
+                    .map(|i| &team[i]);
+                let base_mon = match member {
+                    Some(tm) => {
+                        let mut cm = member_mon(tm);
+                        if let Some(mg) = &m.mega {
+                            cm.species = mg.clone();
+                        }
+                        cm
+                    }
+                    None => CalcMon {
+                        species: shown_species.to_string(),
+                        ..CalcMon::default()
+                    },
+                };
+                let sp = speeds(calc, &[base_mon])
+                    .ok()
+                    .and_then(|v| v.into_iter().next().flatten());
+                let Some(sp) = sp else { continue };
+                let ab = m
+                    .ability
+                    .clone()
+                    .or_else(|| member.and_then(|tm| tm.ability.clone()));
+                let scarf = is_scarf(
+                    m.item
+                        .as_deref()
+                        .or_else(|| member.and_then(|tm| tm.item.as_deref())),
+                );
+                (f32::from(sp), f32::from(sp), ab, scarf)
+            } else {
+                let sets = book.candidates(&m.name);
+                let calc_mons: Vec<CalcMon> = if sets.is_empty() {
+                    extremes(shown_species).to_vec()
+                } else {
+                    sets.iter()
+                        .map(|s| {
+                            let mut cm = s.calc_mon();
+                            if let Some(mg) = &m.mega {
+                                cm.species = mg.clone();
+                            }
+                            cm
+                        })
+                        .collect()
+                };
+                let vals = speeds(calc, &calc_mons).ok().unwrap_or_default();
+                let found: Vec<u16> = vals.iter().flatten().copied().collect();
+                let (Some(&lo), Some(&hi)) = (found.iter().min(), found.iter().max()) else {
+                    continue;
+                };
+                let confirmed_scarf = is_scarf(m.item.as_deref());
+                let plausible_scarf = !confirmed_scarf
+                    && m.item.is_none()
+                    && m.mega.is_none()
+                    && sets.iter().any(|s| is_scarf(s.item.as_deref()));
+                if plausible_scarf {
+                    maybe_scarf = true;
+                }
+                let ab = m.ability.clone().or_else(|| {
+                    sets.iter()
+                        .filter_map(|s| s.ability.as_deref())
+                        .find(|a| {
+                            weather_terrain_speed_ability(
+                                a,
+                                state.field.weather,
+                                state.field.terrain,
+                            )
+                            .is_some()
+                        })
+                        .map(String::from)
+                });
+                (f32::from(lo), f32::from(hi), ab, confirmed_scarf)
+            };
+
+            if m.mega.is_some() {
+                tags.push("Mega".into());
+            }
+            if confirmed_scarf {
+                low *= 1.5;
+                high *= 1.5;
+                tags.push("Scarf".into());
+            } else if maybe_scarf {
+                high *= 1.5;
+                tags.push("if Scarf".into());
+            }
+            let stg = m.stages.get("Speed").copied().unwrap_or(0);
+            if stg != 0 {
+                let mult = stage(stg);
+                low *= mult;
+                high *= mult;
+                let sign = if stg > 0 { "+" } else { "−" };
+                tags.push(format!("{sign}{} Spe", stg.unsigned_abs()));
+            }
+            if m.status == Some(Status::Paralysis) {
+                low *= 0.5;
+                high *= 0.5;
+                tags.push("Paralyzed".into());
+            }
+            if tailwind {
+                low *= 2.0;
+                high *= 2.0;
+                tags.push("Tailwind".into());
+            }
+            if let Some(ab) = known_ability.as_deref()
+                && let Some(label) =
+                    weather_terrain_speed_ability(ab, state.field.weather, state.field.terrain)
+            {
+                low *= 2.0;
+                high *= 2.0;
+                tags.push(label.into());
+            }
+            out.push(LiveSpeedEntry {
+                yours,
+                name: names::display(shown_species),
+                low: low.floor().max(1.) as u16,
+                high: high.floor().max(1.) as u16,
+                tags,
+                maybe_scarf,
+            });
+        }
+    };
+
+    compute_for_side(&own, true, state.own.tailwind, &mut entries);
+    compute_for_side(&theirs, false, state.opponent.tailwind, &mut entries);
+
+    if state.field.trick_room {
+        entries.sort_by(|a, b| a.low.cmp(&b.low).then(b.yours.cmp(&a.yours)));
+    } else {
+        entries.sort_by(|a, b| b.high.cmp(&a.high).then(b.yours.cmp(&a.yours)));
+    }
+    entries
+}
+
 /// While Tailwind or Trick Room is up and changes who moves first: a short
 /// line saying so, such as "Trick Room: Kingambit moves first".
 pub fn speed_cue(

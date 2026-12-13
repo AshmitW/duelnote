@@ -578,7 +578,7 @@ impl Backend for StoreBackend {
         if std::env::var("DUELNOTE_WATCH").is_ok_and(|v| v == "off") {
             return None;
         }
-        crate::diag::set(flag(&self.store.borrow(), keys::DIAGNOSTIC_LOG, false));
+        crate::diag::set(flag(&self.store.borrow(), keys::DIAGNOSTIC_LOG, true));
         // New data comes in the background; the watcher starts with what's cached.
         self.check_data();
         *self.seen.borrow_mut() = Some(crate::devices::Seen::start(Paths::find(self.path.clone())));
@@ -903,7 +903,7 @@ impl Backend for StoreBackend {
                 .as_ref()
                 .map_or("In memory only".into(), |p| p.display().to_string()),
             reduced_motion: flag(&store, keys::REDUCED_MOTION, false),
-            diagnostic_log: flag(&store, keys::DIAGNOSTIC_LOG, false),
+            diagnostic_log: flag(&store, keys::DIAGNOSTIC_LOG, true),
             log_folder: crate::diag::folder().display().to_string(),
             devices: self.device_rows(&store, source),
             viewer_usb: crate::devices::quality(&store, false),
@@ -1145,26 +1145,25 @@ impl Backend for StoreBackend {
     fn waiting(&self) -> WaitingData {
         let settings = self.settings();
         let store = self.store.borrow();
-        let last = store
-            .list()
-            .ok()
-            .and_then(|l| l.into_iter().next())
-            .map(|b| {
-                let against = b
-                    .opponent
-                    .as_deref()
-                    .map(|o| format!(" {o}"))
-                    .unwrap_or_default();
-                match b.outcome {
-                    Some(Outcome::Won) => format!("Last: won against{against}"),
-                    Some(Outcome::Lost) => format!("Last: lost to{against}"),
-                    _ => format!("Last: unfinished, against{against}"),
-                }
-            });
+        let latest = store.list().ok().and_then(|l| l.into_iter().next());
+        let last_id = latest.as_ref().map(|b| b.id);
+        let last = latest.map(|b| {
+            let against = b
+                .opponent
+                .as_deref()
+                .map(|o| format!(" {o}"))
+                .unwrap_or_default();
+            match b.outcome {
+                Some(Outcome::Won) => format!("Last: won against{against}"),
+                Some(Outcome::Lost) => format!("Last: lost to{against}"),
+                _ => format!("Last: unfinished, against{against}"),
+            }
+        });
         WaitingData {
             adb_missing: settings.source == SourceKind::Phone && settings.adb.is_none(),
             source: settings.source,
             last,
+            last_id,
             has_team: store.teams().is_ok_and(|t| !t.is_empty()),
         }
     }

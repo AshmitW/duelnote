@@ -21,9 +21,9 @@ use duelnote_infer::{
 use duelnote_pipeline::PreviewSlot;
 use duelnote_ui::model::{
     AskData, BattleResult, BattlerData, BenchData, BetterMove, CalcMoment, HealthData,
-    HistoryEntry, KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveTurn, OptionData,
-    PracticeTurn, PreviewData, PreviewSlotData, ReviewData, ReviewLine, ReviewTurn, SideData,
-    SnapshotRow, SpeedRow, TagTone, TargetData, ThreatData,
+    HistoryEntry, KnownData, LineSide, LiveData, LiveLine, LivePanel, LiveSpeedData, LiveTurn,
+    OptionData, PracticeTurn, PreviewData, PreviewSlotData, RevealedMoveData, ReviewData,
+    ReviewLine, ReviewTurn, SideData, SnapshotRow, SpeedRow, TagTone, TargetData, ThreatData,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -197,10 +197,22 @@ pub fn review_data(
 
 /// The battle so far, for the live screen. `book` adds likely items and
 /// moves for the battler they have out.
+#[cfg(test)]
 pub fn live_data(
     events: &[Event],
     panels: Vec<Option<LivePanel>>,
     book: Option<&SetBook>,
+) -> LiveData {
+    live_data_with(events, panels, book, None)
+}
+
+/// Like `live_data`, plus your matched team so extender-aware field pills know
+/// whether your own weather/terrain/screen setter holds an extender item.
+pub fn live_data_with(
+    events: &[Event],
+    panels: Vec<Option<LivePanel>>,
+    book: Option<&SetBook>,
+    own_team: Option<&[TeamMember]>,
 ) -> LiveData {
     let steps = steps(events);
     let checks = checks(events);
@@ -263,22 +275,39 @@ pub fn live_data(
         .flatten()
         .map(|&i| now.own.team[i].moves.clone())
         .collect();
+    let known_all = known_all(&now, book);
     LiveData {
         doubles: now.format == Some(Format::Doubles),
         turn: now.turn,
         you: side_data(Side::Own),
         them: side_data(Side::Opponent),
-        field: field_tags(&now),
+        field: field_tags(&now, own_team, book),
         log,
-        known: known(&now, book),
+        known: known_all.first().cloned(),
+        known_all,
         panel: panels.first().cloned().flatten(),
         panels,
         chosen: 0,
         speed_cue: None,
+        speed_order: Vec::new(),
         your_moves: your_moves_by_slot.first().cloned().unwrap_or_default(),
         your_moves_by_slot,
         result: now.ended.then(|| result(now.outcome)),
     }
+}
+
+pub fn live_speed_rows(entries: &[duelnote_infer::speed::LiveSpeedEntry]) -> Vec<LiveSpeedData> {
+    entries
+        .iter()
+        .map(|e| LiveSpeedData {
+            yours: e.yours,
+            name: e.name.clone(),
+            low: e.low,
+            high: e.high,
+            tags: e.tags.clone(),
+            maybe_scarf: e.maybe_scarf,
+        })
+        .collect()
 }
 
 fn line_side(side: Option<Side>) -> LineSide {
@@ -373,6 +402,25 @@ fn battler(
     } else {
         (m.nickname.as_ref().map(|n| format!("Shown as {n}")), None)
     };
+    let revealed_moves: Vec<RevealedMoveData> = if !m.move_turns.is_empty() {
+        m.move_turns
+            .iter()
+            .take(4)
+            .map(|(name, turn)| RevealedMoveData {
+                name: name.clone(),
+                turn: *turn,
+            })
+            .collect()
+    } else {
+        m.moves
+            .iter()
+            .take(4)
+            .map(|name| RevealedMoveData {
+                name: name.clone(),
+                turn: 0,
+            })
+            .collect()
+    };
     BattlerData {
         name: display_name(m.mega.as_deref().unwrap_or(&m.name)),
         health: figure,
@@ -380,6 +428,7 @@ fn battler(
         tags,
         shown,
         ask,
+        revealed_moves,
     }
 }
 
@@ -395,23 +444,129 @@ fn status_label(status: Status) -> &'static str {
     }
 }
 
-fn field_tags(state: &BattleState) -> Vec<String> {
-    let with_turns = |name: &str, since: u16, lasts: (u16, u16)| {
-        let left = state.turns_left(since, lasts);
-        format!(
-            "{name}, {left} {}",
-            if left == 1 { "turn" } else { "turns" }
-        )
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExtenderState {
+    Normal,
+    Extended,
+    MaybeExtended,
+}
+
+fn extender_state(
+    state: &BattleState,
+    setter: Option<&(Side, String)>,
+    extender_item: &str,
+    own_team: Option<&[TeamMember]>,
+    book: Option<&SetBook>,
+) -> ExtenderState {
+    let norm_ext = names::normalize(extender_item);
+    let has_ext = |item: Option<&str>| item.is_some_and(|i| names::normalize(i) == norm_ext);
+    let Some((side, name)) = setter else {
+        return ExtenderState::Normal;
+    };
+    match side {
+        Side::Own => {
+            let state_item = state.mon(Side::Own, name).and_then(|m| m.item.as_deref());
+            let team_item = own_team.and_then(|t| {
+                t.iter()
+                    .find(|m| names::same_mon(&m.species, name))
+                    .and_then(|m| m.item.as_deref())
+            });
+            if has_ext(state_item) || has_ext(team_item) {
+                ExtenderState::Extended
+            } else {
+                ExtenderState::Normal
+            }
+        }
+        Side::Opponent => {
+            let mon = state.mon(Side::Opponent, name);
+            if let Some(revealed) = mon.and_then(|m| m.item.as_deref()) {
+                return if names::normalize(revealed) == norm_ext {
+                    ExtenderState::Extended
+                } else {
+                    ExtenderState::Normal
+                };
+            }
+            if mon.is_some_and(|m| m.mega.is_some()) {
+                return ExtenderState::Normal;
+            }
+            let plausible = match book {
+                Some(b) => {
+                    let sets = b.candidates(name);
+                    sets.is_empty()
+                        || sets.iter().any(|s| {
+                            s.item
+                                .as_deref()
+                                .is_some_and(|i| names::normalize(i) == norm_ext)
+                        })
+                }
+                None => true,
+            };
+            if plausible {
+                ExtenderState::MaybeExtended
+            } else {
+                ExtenderState::Normal
+            }
+        }
+    }
+}
+
+fn field_tags(
+    state: &BattleState,
+    own_team: Option<&[TeamMember]>,
+    book: Option<&SetBook>,
+) -> Vec<String> {
+    let with_turns = |name: &str, since: u16, lasts: (u16, u16), ext: ExtenderState| {
+        let used = state.turn.saturating_sub(since.max(1));
+        if lasts.0 == lasts.1 || used >= lasts.0 {
+            let left = state.turns_left(since, lasts);
+            return format!(
+                "{name}, {left} {}",
+                if left == 1 { "turn" } else { "turns" }
+            );
+        }
+        match ext {
+            ExtenderState::Normal => {
+                let left = lasts.0.saturating_sub(used);
+                format!(
+                    "{name}, {left} {}",
+                    if left == 1 { "turn" } else { "turns" }
+                )
+            }
+            ExtenderState::Extended => {
+                let left = lasts.1.saturating_sub(used);
+                format!(
+                    "{name}, {left} {}",
+                    if left == 1 { "turn" } else { "turns" }
+                )
+            }
+            ExtenderState::MaybeExtended => {
+                let lo = lasts.0.saturating_sub(used);
+                let hi = lasts.1.saturating_sub(used);
+                format!("{name}, {lo} (or {hi}) turns")
+            }
+        }
     };
     let mut tags = Vec::new();
     if let Some(w) = state.field.weather {
-        let name = match w {
-            Weather::Rain => "Rain",
-            Weather::Sun => "Harsh sunlight",
-            Weather::Sand => "Sandstorm",
-            Weather::Snow => "Snow",
+        let (name, ext_item) = match w {
+            Weather::Rain => ("Rain", "Damp Rock"),
+            Weather::Sun => ("Harsh sunlight", "Heat Rock"),
+            Weather::Sand => ("Sandstorm", "Smooth Rock"),
+            Weather::Snow => ("Snow", "Icy Rock"),
         };
-        tags.push(with_turns(name, state.field.weather_since, lasts::WEATHER));
+        let ext = extender_state(
+            state,
+            state.field.weather_setter.as_ref(),
+            ext_item,
+            own_team,
+            book,
+        );
+        tags.push(with_turns(
+            name,
+            state.field.weather_since,
+            lasts::WEATHER,
+            ext,
+        ));
     }
     if let Some(t) = state.field.terrain {
         let name = match t {
@@ -420,28 +575,79 @@ fn field_tags(state: &BattleState) -> Vec<String> {
             Terrain::Misty => "Misty Terrain",
             Terrain::Psychic => "Psychic Terrain",
         };
-        tags.push(with_turns(name, state.field.terrain_since, lasts::TERRAIN));
+        let ext = extender_state(
+            state,
+            state.field.terrain_setter.as_ref(),
+            "Terrain Extender",
+            own_team,
+            book,
+        );
+        tags.push(with_turns(
+            name,
+            state.field.terrain_since,
+            lasts::TERRAIN,
+            ext,
+        ));
     }
     if state.field.trick_room {
         tags.push(with_turns(
             "Trick Room",
             state.field.trick_room_since,
             lasts::TRICK_ROOM,
+            ExtenderState::Normal,
         ));
     }
-    for (side, whose) in [(&state.own, "Your"), (&state.opponent, "Their")] {
+    for (side_enum, side, whose) in [
+        (Side::Own, &state.own, "Your"),
+        (Side::Opponent, &state.opponent, "Their"),
+    ] {
         if side.tailwind {
             tags.push(with_turns(
                 &format!("{whose} Tailwind"),
                 side.tailwind_since,
                 lasts::TAILWIND,
+                ExtenderState::Normal,
             ));
         }
         for (screen, since) in &side.screens {
+            let screen_ext = match side_enum {
+                Side::Own => {
+                    let has_clay = own_team.is_some_and(|t| {
+                        t.iter().any(|m| {
+                            m.item
+                                .as_deref()
+                                .is_some_and(|i| names::normalize(i) == "lightclay")
+                        })
+                    });
+                    if has_clay {
+                        ExtenderState::Extended
+                    } else {
+                        ExtenderState::Normal
+                    }
+                }
+                Side::Opponent => {
+                    let active_clay =
+                        side.active
+                            .iter()
+                            .flatten()
+                            .map(|&i| &side.team[i])
+                            .any(|m| {
+                                m.item
+                                    .as_deref()
+                                    .is_some_and(|i| names::normalize(i) == "lightclay")
+                            });
+                    if active_clay {
+                        ExtenderState::Extended
+                    } else {
+                        ExtenderState::MaybeExtended
+                    }
+                }
+            };
             tags.push(with_turns(
                 &format!("{whose} {}", screen.name()),
                 *since,
                 lasts::SCREEN,
+                screen_ext,
             ));
         }
     }
@@ -451,14 +657,7 @@ fn field_tags(state: &BattleState) -> Vec<String> {
 /// How many likely items or moves to list for their battler.
 const KNOWN_LIKELY: usize = 3;
 
-fn known(state: &BattleState, book: Option<&SetBook>) -> Option<KnownData> {
-    let them = &state.opponent;
-    let m = them
-        .active
-        .iter()
-        .flatten()
-        .map(|&i| &them.team[i])
-        .find(|m| !m.fainted)?;
+fn known_for_mon(state: &BattleState, m: &MonState, book: Option<&SetBook>) -> Option<KnownData> {
     let mut lines: Vec<(String, Option<u8>)> =
         m.moves.iter().map(|mv| (mv.clone(), None)).collect();
     if let Some(item) = &m.item {
@@ -485,9 +684,20 @@ fn known(state: &BattleState, book: Option<&SetBook>) -> Option<KnownData> {
         );
     }
     (!lines.is_empty()).then(|| KnownData {
-        name: display_name(&m.name),
+        name: display_name(m.mega.as_deref().unwrap_or(&m.name)),
         lines,
     })
+}
+
+fn known_all(state: &BattleState, book: Option<&SetBook>) -> Vec<KnownData> {
+    let them = &state.opponent;
+    them.active
+        .iter()
+        .flatten()
+        .map(|&i| &them.team[i])
+        .filter(|m| !m.fainted)
+        .filter_map(|m| known_for_mon(state, m, book))
+        .collect()
 }
 
 /// Each turn where you used a move, as it stood before the turn, with the
@@ -1247,5 +1457,48 @@ mod tests {
                 .iter()
                 .all(|r| r.name.starts_with(char::is_uppercase))
         }));
+    }
+
+    #[test]
+    fn extender_aware_field_pills_and_revealed_move_turns() {
+        let ev = |turn, text| Event {
+            turn,
+            time_ms: 0,
+            side: None,
+            kind: EventKind::Message(parse(text)),
+            raw: Some(text.into()),
+            confidence: 1.,
+            hp_before: None,
+            hp_after: None,
+        };
+        let events = vec![
+            ev(0, "Go! Pelipper!"),
+            ev(0, "It started to rain!"),
+            ev(0, "Kaito sent out Incineroar!"),
+            ev(1, "The opposing Incineroar used Fake Out!"),
+        ];
+        let damp_team =
+            duelnote_battle::team::parse_team("Pelipper @ Damp Rock\n- Hurricane").unwrap();
+        let data = live_data_with(&events, Vec::new(), None, Some(&damp_team));
+        assert!(
+            data.field.iter().any(|f| f == "Rain, 8 turns"),
+            "{:?}",
+            data.field
+        );
+        assert_eq!(data.them.active[0].revealed_moves.len(), 1);
+        assert_eq!(data.them.active[0].revealed_moves[0].name, "Fake Out");
+        assert_eq!(data.them.active[0].revealed_moves[0].turn, 1);
+
+        // Opponent sets Rain with an unconfirmed item -> "Rain, 5 (or 8) turns"
+        let opp_rain = vec![
+            ev(0, "Kaito sent out Pelipper!"),
+            ev(0, "It started to rain!"),
+        ];
+        let opp_data = live_data_with(&opp_rain, Vec::new(), None, None);
+        assert!(
+            opp_data.field.iter().any(|f| f == "Rain, 5 (or 8) turns"),
+            "{:?}",
+            opp_data.field
+        );
     }
 }
