@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-app"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "dirs 6.0.0",
  "duelnote-battle",
@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-battle"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "regex",
  "rusqlite",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-calc"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "rquickjs",
  "serde",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-capture"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "ashpd 0.14.3",
  "log",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-data"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-infer"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "duelnote-battle",
  "duelnote-calc",
@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-pipeline"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "duelnote-battle",
  "duelnote-vision",
@@ -1803,7 +1803,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-replay"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "duelnote-battle",
  "duelnote-capture",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-ui"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -1827,7 +1827,7 @@ dependencies = [
 
 [[package]]
 name = "duelnote-vision"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
  "log",
  "ort",
