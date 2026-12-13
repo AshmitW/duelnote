@@ -8,9 +8,31 @@ use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::primitives::{Button, Side, TextStyleExt, picture, species_picture};
 use crate::{
-    model::MemberData,
+    model::{MemberData, TeamTagData},
     theme::{color, radius, space, text},
 };
+
+/// One muted Direction I coloured tag pill reused across team cards, detail,
+/// the team builder, and the Team Preview match picker.
+pub fn team_tag_pill(name: impl Into<SharedString>, tag_color: &str) -> Div {
+    let (fg, wash, border) = color::tag_palette(tag_color);
+    div()
+        .flex()
+        .items_center()
+        .gap(space::S1)
+        .px(space::S3)
+        .py(px(2.))
+        .rounded(radius::PILL)
+        .bg(wash)
+        .border_1()
+        .border_color(border)
+        .child(div().size(px(6.)).rounded(radius::PILL).bg(fg))
+        .child(
+            div()
+                .type_style(text::PILL, text::STRONG, fg)
+                .child(name.into()),
+        )
+}
 
 type Click = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -96,6 +118,7 @@ pub struct TeamCard {
     id: ElementId,
     name: SharedString,
     members: Vec<Option<String>>,
+    tags: Vec<TeamTagData>,
     meta: Vec<SharedString>,
     record: Option<(u32, u32)>,
     favourite: bool,
@@ -112,6 +135,7 @@ impl TeamCard {
             id: id.into(),
             name: name.into(),
             members: Vec::new(),
+            tags: Vec::new(),
             meta: Vec::new(),
             record: None,
             favourite: false,
@@ -125,6 +149,11 @@ impl TeamCard {
 
     pub fn members(mut self, members: Vec<Option<String>>) -> Self {
         self.members = members;
+        self
+    }
+
+    pub fn tags(mut self, tags: Vec<TeamTagData>) -> Self {
+        self.tags = tags;
         self
     }
 
@@ -203,7 +232,7 @@ impl RenderOnce for TeamCard {
                 .flex()
                 .gap(space::S5)
                 .type_style(text::CAPTION, text::REGULAR, color::SOFT);
-        if let Some(format) = self.meta.first() {
+        if let Some(format) = self.meta.first().filter(|s| !s.is_empty()) {
             meta = meta.child(format.clone());
         }
         if let Some((w, l)) = self.record.filter(|(w, l)| w + l > 0) {
@@ -268,6 +297,15 @@ impl RenderOnce for TeamCard {
                     .gap(space::S2)
                     .children(self.members.into_iter().map(MemberChip::new)),
             )
+            .when(!self.tags.is_empty(), |el| {
+                el.child(
+                    div().flex().flex_wrap().gap(space::S2).children(
+                        self.tags
+                            .into_iter()
+                            .map(|t| team_tag_pill(t.name, &t.color)),
+                    ),
+                )
+            })
             .child(meta)
     }
 }
@@ -372,6 +410,7 @@ pub struct TeamDetail {
     name: SharedString,
     favourite: Option<bool>,
     about: SharedString,
+    tags_row: Option<AnyElement>,
     sets: Vec<MemberData>,
     record: Option<(u32, u32)>,
     actions: Vec<AnyElement>,
@@ -383,10 +422,16 @@ impl TeamDetail {
             name: name.into(),
             favourite: None,
             about: about.into(),
+            tags_row: None,
             sets: Vec::new(),
             record: None,
             actions: Vec::new(),
         }
+    }
+
+    pub fn tags_row(mut self, el: impl IntoElement) -> Self {
+        self.tags_row = Some(el.into_any_element());
+        self
     }
 
     /// Saved teams show their star.
@@ -444,6 +489,7 @@ impl RenderOnce for TeamDetail {
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
                     .child(self.about),
             )
+            .when_some(self.tags_row, |el, row| el.child(row))
             .child(
                 div()
                     .id("team-detail-sets")

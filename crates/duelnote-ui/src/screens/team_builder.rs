@@ -16,7 +16,7 @@ use crate::{
     model::{
         Backend, BuilderCatalog, BuilderMember, DexSpeciesInfo, NATURES, PasteCheck,
         PopularSpreadInfo, STAT_LABELS, STAT_LONG_LABELS, SampleSetInfo, SpeciesBuilderExtras,
-        champions_stats, dex_id, nature_mods,
+        TeamTagData, champions_stats, dex_id, nature_mods,
     },
     theme::{color, glow, layout, layout::Breakpoint, radius, space, text},
 };
@@ -48,7 +48,7 @@ struct CompareState {
     sps: [u16; 6],
 }
 
-type SaveCallback = Rc<dyn Fn(Option<i64>, String, bool, String, &mut Window, &mut App)>;
+type SaveCallback = Rc<dyn Fn(Option<i64>, String, bool, String, Vec<i64>, &mut Window, &mut App)>;
 type CancelCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct TeamBuilderView {
@@ -58,6 +58,8 @@ pub struct TeamBuilderView {
     id: Option<i64>,
     name: Entity<InputState>,
     doubles: bool,
+    available_tags: Vec<TeamTagData>,
+    tag_ids: Vec<i64>,
     mode: BuilderMode,
     members: Vec<BuilderMember>,
     slot: usize,
@@ -88,6 +90,8 @@ impl TeamBuilderView {
         id: Option<i64>,
         initial_name: String,
         doubles: bool,
+        available_tags: Vec<TeamTagData>,
+        tag_ids: Vec<i64>,
         initial_paste: String,
         start_mode: BuilderMode,
         window: &mut Window,
@@ -189,6 +193,8 @@ impl TeamBuilderView {
             id,
             name,
             doubles,
+            available_tags,
+            tag_ids,
             mode: start_mode,
             members,
             slot: 0,
@@ -214,7 +220,7 @@ impl TeamBuilderView {
 
     pub fn on_save(
         &mut self,
-        f: impl Fn(Option<i64>, String, bool, String, &mut Window, &mut App) + 'static,
+        f: impl Fn(Option<i64>, String, bool, String, Vec<i64>, &mut Window, &mut App) + 'static,
     ) {
         self.on_save = Some(Rc::new(f));
     }
@@ -505,7 +511,15 @@ impl TeamBuilderView {
         }
         self.error = None;
         if let Some(cb) = self.on_save.clone() {
-            cb(self.id, name, self.doubles, paste, window, cx);
+            cb(
+                self.id,
+                name,
+                self.doubles,
+                paste,
+                self.tag_ids.clone(),
+                window,
+                cx,
+            );
         }
     }
 
@@ -583,19 +597,6 @@ impl TeamBuilderView {
                     .child(Input::new(&self.name).appearance(false)),
             )
             .child({
-                let on_format = cx.listener(|this, i: &usize, _, cx| {
-                    this.doubles = *i == 1;
-                    this.extras_cache = None;
-                    cx.notify();
-                });
-                Segmented::new(
-                    "builder-format",
-                    &["Singles", "Doubles"],
-                    self.doubles as usize,
-                )
-                .on_select(move |i, w, cx| on_format(&i, w, cx))
-            })
-            .child({
                 let on_mode = cx.listener(|this, i: &usize, window, cx| {
                     let next = if *i == 0 {
                         BuilderMode::Visual
@@ -614,6 +615,48 @@ impl TeamBuilderView {
                     },
                 )
                 .on_select(move |i, w, cx| on_mode(&i, w, cx))
+            })
+            .when(!self.available_tags.is_empty(), |el| {
+                let mut row = div().flex().flex_wrap().items_center().gap(space::S2);
+                for tag in &self.available_tags {
+                    let tid = tag.id;
+                    let on = self.tag_ids.contains(&tid);
+                    let (fg, wash, border) = color::tag_palette(&tag.color);
+                    let toggle = cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if let Some(pos) = this.tag_ids.iter().position(|&x| x == tid) {
+                            this.tag_ids.remove(pos);
+                        } else {
+                            this.tag_ids.push(tid);
+                        }
+                        cx.notify();
+                    });
+                    row = row.child(
+                        div()
+                            .id(("builder-tag", tid as usize))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(space::S1)
+                            .px(space::S3)
+                            .py(px(3.))
+                            .rounded(radius::PILL)
+                            .bg(if on { wash } else { color::VEIL })
+                            .border_1()
+                            .border_color(if on { border } else { color::HAIR })
+                            .on_click(toggle)
+                            .child(div().size(px(6.)).rounded(radius::PILL).bg(fg))
+                            .child(
+                                div()
+                                    .type_style(
+                                        text::PILL,
+                                        if on { text::STRONG } else { text::REGULAR },
+                                        if on { fg } else { color::SOFT },
+                                    )
+                                    .child(tag.name.clone()),
+                            ),
+                    );
+                }
+                el.child(row)
             })
             .child(div().flex_1())
             .child(
@@ -2428,11 +2471,7 @@ impl TeamBuilderView {
         }
 
         // Popular spreads strip
-        let format_label = if self.doubles {
-            "Champions Doubles"
-        } else {
-            "Champions Singles"
-        };
+        let format_label = "Champions Lv. 50";
         let mut spreads_row = div().flex().flex_wrap().gap(space::S2);
         for (idx, p) in extras.popular_spreads.iter().take(3).enumerate() {
             let p_clone = p.clone();
@@ -3610,11 +3649,7 @@ impl TeamBuilderView {
                                     .rounded(radius::PILL)
                                     .bg(color::VEIL_2)
                                     .type_style(px(10.5), text::REGULAR, color::SOFT)
-                                    .child(if self.doubles {
-                                        "Doubles first"
-                                    } else {
-                                        "Singles first"
-                                    }),
+                                    .child("VGC → BSS"),
                             ),
                     )
                     .child(rows)
@@ -4314,32 +4349,47 @@ impl BoolOrderExt for bool {
     }
 }
 
-fn default_member(catalog: &BuilderCatalog) -> BuilderMember {
-    let sp = catalog
-        .species("Garchomp")
-        .or_else(|| catalog.species.iter().find(|s| !s.battle_only));
-    match sp {
-        Some(s) => BuilderMember {
-            species: s.name.clone(),
-            ability: s.abilities.first().map(|(a, _)| a.clone()),
-            nature: Some("Jolly".into()),
-            ..BuilderMember::default()
-        },
-        None => BuilderMember {
-            species: "Garchomp".into(),
-            nature: Some("Jolly".into()),
-            ..BuilderMember::default()
-        },
+fn random_index(len: usize) -> usize {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    if len <= 1 {
+        return 0;
     }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let step = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut x = nanos ^ step.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xbf58_476d_1ce4_e5b9;
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 31;
+    (x as usize) % len
+}
+
+fn default_member(catalog: &BuilderCatalog) -> BuilderMember {
+    next_unused_member(catalog, &[])
 }
 
 fn next_unused_member(catalog: &BuilderCatalog, existing: &[BuilderMember]) -> BuilderMember {
-    let picked = catalog.species.iter().find(|s| {
-        !s.battle_only
-            && !existing
-                .iter()
-                .any(|m| m.species.eq_ignore_ascii_case(&s.name))
-    });
+    let pool: Vec<&DexSpeciesInfo> = catalog
+        .species
+        .iter()
+        .filter(|s| {
+            !s.battle_only
+                && !existing
+                    .iter()
+                    .any(|m| m.species.eq_ignore_ascii_case(&s.name))
+        })
+        .collect();
+    let picked = if !pool.is_empty() {
+        Some(pool[random_index(pool.len())])
+    } else {
+        catalog.species.iter().find(|s| !s.battle_only)
+    };
     match picked {
         Some(s) => BuilderMember {
             species: s.name.clone(),
@@ -4347,7 +4397,11 @@ fn next_unused_member(catalog: &BuilderCatalog, existing: &[BuilderMember]) -> B
             nature: Some("Jolly".into()),
             ..BuilderMember::default()
         },
-        None => default_member(catalog),
+        None => BuilderMember {
+            species: "Pikachu".into(),
+            nature: Some("Jolly".into()),
+            ..BuilderMember::default()
+        },
     }
 }
 

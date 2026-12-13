@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui_kit::{
-    component::input::{InputEvent, InputState},
+    component::input::{Input, InputEvent, InputState},
     prelude::FluentBuilder,
     *,
 };
@@ -72,6 +72,9 @@ pub struct LiveView {
     _search_changes: Option<Subscription>,
     /// Every species, most used first, for the search.
     species: Option<Rc<Vec<(String, String)>>>,
+    /// Text filter for the vertical multi-team match picker modal (when 4+ teams tie).
+    picker_search: Option<Entity<InputState>>,
+    _picker_changes: Option<Subscription>,
     on_paste_team: Option<Callback>,
 }
 
@@ -99,6 +102,8 @@ impl LiveView {
             search: None,
             _search_changes: None,
             species: None,
+            picker_search: None,
+            _picker_changes: None,
             on_paste_team: None,
         }
     }
@@ -594,6 +599,201 @@ impl LiveView {
                     }),
             )
             .child(theirs)
+            .when(!p.ambiguous_teams.is_empty(), |el| {
+                el.child(self.team_picker_modal(p, cx))
+            })
+            .into_any_element()
+    }
+
+    /// Centred vertical scrollable modal asking which saved team is being
+    /// played when 2+ teams match all Pokémon and held items on screen.
+    fn team_picker_modal(&self, p: &PreviewData, cx: &mut Context<Self>) -> AnyElement {
+        let query = self
+            .picker_search
+            .as_ref()
+            .map(|i| i.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
+        let filtered: Vec<_> = p
+            .ambiguous_teams
+            .iter()
+            .filter(|t| {
+                query.is_empty()
+                    || t.name.to_lowercase().contains(&query)
+                    || t.tags
+                        .iter()
+                        .any(|tag| tag.name.to_lowercase().contains(&query))
+                    || t.members
+                        .iter()
+                        .flatten()
+                        .any(|m| m.to_lowercase().contains(&query))
+            })
+            .cloned()
+            .collect();
+        let total = p.ambiguous_teams.len();
+        let mut cards = div().flex().flex_col().gap(space::S3);
+        for cand in filtered {
+            let tid = cand.id;
+            let pick = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                if let Some(b) = &this.backend {
+                    b.pick_team(tid);
+                }
+                if let Some(prev) = this.preview.as_mut() {
+                    prev.ambiguous_teams.clear();
+                }
+                cx.notify();
+            });
+            let record = if cand.wins + cand.losses > 0 {
+                format!("{}–{} · {}", cand.wins, cand.losses, cand.when)
+            } else {
+                cand.when.clone()
+            };
+            cards = cards.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(space::S3)
+                    .p(space::S5)
+                    .rounded(radius::OPTION)
+                    .bg(color::VEIL)
+                    .border_1()
+                    .border_color(color::HAIR)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(space::S4)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(space::S1)
+                                    .child(
+                                        div()
+                                            .type_style(text::TITLE, text::STRONG, color::TEXT)
+                                            .truncate()
+                                            .child(cand.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                                            .child(record),
+                                    ),
+                            )
+                            .child(
+                                Button::new(("pick-team", tid as usize), "Use this team")
+                                    .primary()
+                                    .compact()
+                                    .on_click(pick),
+                            ),
+                    )
+                    .when(!cand.tags.is_empty(), |el| {
+                        el.child(
+                            div().flex().flex_wrap().gap(space::S2).children(
+                                cand.tags
+                                    .into_iter()
+                                    .map(|t| team_tag_pill(t.name, &t.color)),
+                            ),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .gap(space::S2)
+                            .children(cand.members.into_iter().map(MemberChip::new)),
+                    ),
+            );
+        }
+        div()
+            .id("team-picker-scrim")
+            .absolute()
+            .inset_0()
+            .bg(color::SCRIM)
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(space::S8)
+            .child(
+                div()
+                    .id("team-picker-modal")
+                    .w(px(540.))
+                    .max_h(px(640.))
+                    .p(space::S8)
+                    .rounded(radius::PANEL)
+                    .bg(color::DEEP)
+                    .border_1()
+                    .border_color(color::HAIR)
+                    .flex()
+                    .flex_col()
+                    .gap(space::S5)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(space::S2)
+                            .child(
+                                div()
+                                    .type_style(px(22.), text::STRONG, color::TEXT)
+                                    .child("Which team are you playing?"),
+                            )
+                            .child(
+                                div()
+                                    .type_style(text::SECONDARY, text::REGULAR, color::SOFT)
+                                    .child(format!(
+                                        "{total} saved teams match these Pokémon and held items."
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .self_start()
+                                    .flex()
+                                    .items_center()
+                                    .gap(space::S2)
+                                    .px(space::S3)
+                                    .py(px(3.))
+                                    .rounded(radius::PILL)
+                                    .bg(color::OK_WASH)
+                                    .border_1()
+                                    .border_color(color::OK_EDGE)
+                                    .child(
+                                        div().size(px(7.)).rounded(radius::PILL).bg(color::HP_OK),
+                                    )
+                                    .child(
+                                        div()
+                                            .type_style(text::PILL, text::REGULAR, color::HP_OK)
+                                            .child("Still watching opponent preview in background"),
+                                    ),
+                            ),
+                    )
+                    .when_some(
+                        (total >= 4).then(|| self.picker_search.clone()).flatten(),
+                        |el, input| {
+                            el.child(
+                                div()
+                                    .h(px(34.))
+                                    .px(space::S5)
+                                    .flex()
+                                    .items_center()
+                                    .rounded(radius::PILL)
+                                    .bg(color::NIGHT)
+                                    .border_1()
+                                    .border_color(color::HAIR)
+                                    .text_size(text::SECONDARY)
+                                    .child(Input::new(&input).appearance(false).cleanable(true)),
+                            )
+                        },
+                    )
+                    .child(
+                        div()
+                            .id("team-picker-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .child(cards),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -1107,6 +1307,7 @@ fn demo_preview_data() -> PreviewData {
         bring: vec![(0, "Sets rain".into()), (1, "Walls their leads".into())],
         trainer: Some("Kaito".into()),
         last_time: None,
+        ambiguous_teams: Vec::new(),
     }
 }
 
@@ -1879,6 +2080,29 @@ impl Render for LiveView {
             if let Some(input) = &self.search {
                 input.update(cx, |s, cx| s.set_value(text, window, cx));
             }
+        }
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.ambiguous_teams.len() >= 4)
+            && self.picker_search.is_none()
+        {
+            let input = cx
+                .new(|cx| InputState::new(window, cx).placeholder("Filter teams, tags or species"));
+            let sub = cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            self.picker_search = Some(input);
+            self._picker_changes = Some(sub);
+        } else if self
+            .preview
+            .as_ref()
+            .is_none_or(|p| p.ambiguous_teams.len() < 4)
+        {
+            self.picker_search = None;
+            self._picker_changes = None;
         }
         let bp = Breakpoint::for_width(window.viewport_size().width);
         let (body, bar) = if let Some(p) = self.preview.clone() {

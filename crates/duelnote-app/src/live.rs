@@ -47,7 +47,7 @@ use crate::{
     bridge::{apply_advice, live_data, live_panel, preview_data, speed_rows},
     history::last_time,
     scan::Scan,
-    teams::{best_team, best_team_for_species},
+    teams::{best_team, matched_team_options, matching_teams_for_preview},
 };
 
 /// How long to wait before trying the phone again.
@@ -100,6 +100,8 @@ pub enum Pick {
         shown: String,
         species: String,
     },
+    /// User chose one of the ambiguous saved teams matching at Team Preview.
+    Team(i64),
 }
 
 /// The saved team you most likely brought: the one from your last battle,
@@ -808,6 +810,8 @@ fn run(
     let mut looked_up: std::collections::HashSet<(Side, String)> = Default::default();
     // Your team as read off info screens during battles.
     let live_scan = Scan::default();
+    let mut picked_team: Option<i64> = None;
+    let mut ambiguous_team = false;
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -921,6 +925,7 @@ fn run(
                 };
                 tell(true, text);
             }
+            let mut team_just_picked = false;
             while let Ok(pick) = picks.try_recv() {
                 match pick {
                     Pick::Preview(slot, species) => {
@@ -946,6 +951,12 @@ fn run(
                         {
                             tell(false, format!("Couldn't remember the nickname: {e}"));
                         }
+                    }
+                    Pick::Team(id) => {
+                        picked_team = Some(id);
+                        ambiguous_team = false;
+                        preview_cache = None;
+                        team_just_picked = true;
                     }
                 }
             }
@@ -1115,6 +1126,8 @@ fn run(
                         if duelnote_battle::storage::is_preview_only(&done) {
                             events.clear();
                             looked_up.clear();
+                            picked_team = None;
+                            ambiguous_team = false;
                             if let Ok(mut s) = live_scan.lock() {
                                 s.clear();
                             }
@@ -1122,7 +1135,16 @@ fn run(
                             continue;
                         }
                         let done_state = BattleState::from_events(&done);
-                        let matched = playing(&teams, &done_state);
+                        let matched = picked_team
+                            .and_then(|id| {
+                                let t = teams.iter().find(|x| x.id == id)?;
+                                Some((id, parse_team(&t.paste).ok()?))
+                            })
+                            .or_else(|| {
+                                (!ambiguous_team)
+                                    .then(|| playing(&teams, &done_state))
+                                    .flatten()
+                            });
                         let team_for_ui = matched.clone().or_else(|| {
                             let read = live_scan.lock().ok()?.team();
                             (!read.is_empty()).then_some((0, read))
@@ -1166,6 +1188,8 @@ fn run(
                         }
                         events.clear();
                         looked_up.clear();
+                        picked_team = None;
+                        ambiguous_team = false;
                         if let Ok(mut s) = live_scan.lock() {
                             s.clear();
                         }
@@ -1199,21 +1223,27 @@ fn run(
                             }
                         }
                         let scanned_team = live_scan.lock().map(|s| s.team()).unwrap_or_default();
-                        let team = if !scanned_team.is_empty() {
-                            let scanned_species: Vec<String> =
-                                scanned_team.iter().map(|m| m.species.clone()).collect();
-                            if let Some(matched) =
-                                best_team_for_species(&teams, &scanned_species, Some(doubles))
-                                    .and_then(|id| teams.iter().find(|t| t.id == id))
-                                    .and_then(|t| {
-                                        Some((
-                                            format!("{}, matched from preview", t.name),
-                                            parse_team(&t.paste).ok()?,
-                                        ))
-                                    })
-                            {
-                                Some(matched)
+                        let mut ambiguous_ids: Vec<i64> = Vec::new();
+                        let team = if let Some(id) = picked_team {
+                            teams.iter().find(|t| t.id == id).and_then(|t| {
+                                Some((format!("{}, chosen", t.name), parse_team(&t.paste).ok()?))
+                            })
+                        } else if !scanned_team.is_empty() {
+                            let matches = matching_teams_for_preview(&teams, &scanned_team);
+                            if matches.len() >= 2 {
+                                ambiguous_team = true;
+                                ambiguous_ids = matches;
+                                None
+                            } else if let Some(&id) = matches.first() {
+                                ambiguous_team = false;
+                                teams.iter().find(|t| t.id == id).and_then(|t| {
+                                    Some((
+                                        format!("{}, matched from preview", t.name),
+                                        parse_team(&t.paste).ok()?,
+                                    ))
+                                })
                             } else {
+                                ambiguous_team = false;
                                 let label = if teams.is_empty() {
                                     "Read from team preview".to_string()
                                 } else {
@@ -1222,6 +1252,7 @@ fn run(
                                 Some((label, scanned_team))
                             }
                         } else {
+                            ambiguous_team = false;
                             store.as_ref().and_then(likely_team)
                         };
                         let mut data = preview_data(
@@ -1230,6 +1261,20 @@ fn run(
                             team.as_ref().map(|(n, t)| (n.as_str(), t.as_slice())),
                             book.as_ref(),
                         );
+                        if !ambiguous_ids.is_empty()
+                            && let Some(s) = store.as_ref()
+                        {
+                            data.ambiguous_teams = matched_team_options(
+                                &ambiguous_ids,
+                                &teams,
+                                &s.list().unwrap_or_default(),
+                                &s.battle_teams().unwrap_or_default(),
+                                &s.tags().unwrap_or_default(),
+                                &s.team_tag_ids().unwrap_or_default(),
+                                Timestamp::now(),
+                                &jiff::tz::TimeZone::system(),
+                            );
+                        }
                         // Speed tiers and advice change only when a slot is
                         // named, so they are worked out again only then.
                         let names: Vec<String> =
@@ -1307,12 +1352,24 @@ fn run(
                     Output::Message(_) => {}
                 }
             }
-            if changed || seen_more {
-                // A saved team, or else what the info screens have shown.
-                let team = playing(&teams, pipeline.state()).or_else(|| {
-                    let read = live_scan.lock().ok()?.team();
-                    (!read.is_empty()).then_some((0, read))
-                });
+            if changed || seen_more || team_just_picked {
+                // A saved team (explicitly picked if ambiguous, else auto-matched),
+                // or else what the info screens have shown (held back while ambiguous).
+                let team = picked_team
+                    .and_then(|id| {
+                        let t = teams.iter().find(|x| x.id == id)?;
+                        Some((id, parse_team(&t.paste).ok()?))
+                    })
+                    .or_else(|| {
+                        if ambiguous_team {
+                            None
+                        } else {
+                            playing(&teams, pipeline.state()).or_else(|| {
+                                let read = live_scan.lock().ok()?.team();
+                                (!read.is_empty()).then_some((0, read))
+                            })
+                        }
+                    });
                 if let Some((id, t)) = &team {
                     pipeline.set_own_species(t.iter().map(|m| m.species.clone()).collect());
                     pipeline.set_rules(RuleData {

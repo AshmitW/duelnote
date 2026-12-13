@@ -79,6 +79,36 @@ pub mod color {
     pub const LOW_STRONG_EDGE: Rgba = with_alpha(HP_LOW, 0.48);
     pub const SCRIM: Rgba = with_alpha(NIGHT, 0.74);
 
+    /// The six muted Direction I colours for custom user team tags.
+    pub const TAG_SLATE: Rgba = hex(0x94a0b8);
+    pub const TAG_SKY: Rgba = YOU;
+    pub const TAG_MINT: Rgba = HP_OK;
+    pub const TAG_AMBER: Rgba = THEM;
+    pub const TAG_VIOLET: Rgba = CHECK;
+    pub const TAG_ROSE: Rgba = KO;
+
+    pub const TAG_COLORS: [(&str, &str); 6] = [
+        ("slate", "Slate"),
+        ("sky", "Sky"),
+        ("mint", "Mint"),
+        ("amber", "Amber"),
+        ("violet", "Violet"),
+        ("rose", "Rose"),
+    ];
+
+    /// `(text, wash, border)` for one of the six custom tag colours.
+    pub fn tag_palette(key: &str) -> (Rgba, Rgba, Rgba) {
+        let base = match key {
+            "sky" => TAG_SKY,
+            "mint" => TAG_MINT,
+            "amber" => TAG_AMBER,
+            "violet" => TAG_VIOLET,
+            "rose" => TAG_ROSE,
+            _ => TAG_SLATE,
+        };
+        (base, with_alpha(base, 0.14), with_alpha(base, 0.30))
+    }
+
     /// Health bar colour for a fraction of maximum health.
     pub fn health(fraction: f32) -> Rgba {
         if fraction > 0.5 {

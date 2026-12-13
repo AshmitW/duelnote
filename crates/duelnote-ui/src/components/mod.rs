@@ -40,7 +40,7 @@ pub use side_card::{BenchMate, HealthFigure, SideCard};
 pub use speed::{SpeedMode, SpeedPanel};
 pub use spine::{Spine, SpineEvent, SpineItem};
 pub use stats::{RecordLine, RecordList, stat_tile};
-pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner};
+pub use teams::{MemberChip, NoticeCard, TeamCard, TeamDetail, UnsavedTeamBanner, team_tag_pill};
 pub use viewer::{
     DeviceCard, DeviceItem, DeviceList, Main, ViewerActions, ViewerButton, ViewerCard, ViewerLook,
     ViewerStatus,

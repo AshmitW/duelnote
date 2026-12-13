@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Bump when the schema changes, and add a step to `migrate`.
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 /// The setting holding the version of the Duelnote that last opened the
 /// store for writing, so an older one can name it.
@@ -286,6 +286,20 @@ impl Store {
                          AND events.kind NOT LIKE '{\"Ended\":%'
                    )",
                 [],
+            )?;
+        }
+        if version < 9 {
+            self.db.execute_batch(
+                "CREATE TABLE IF NOT EXISTS tags (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    color TEXT NOT NULL DEFAULT 'slate'
+                );
+                CREATE TABLE IF NOT EXISTS team_tags (
+                    team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+                    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+                    PRIMARY KEY (team_id, tag_id)
+                );",
             )?;
         }
         self.db
@@ -623,6 +637,15 @@ pub struct StoredTeam {
     pub created_at: i64,
 }
 
+/// A custom user tag that can be attached to saved teams.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredTag {
+    pub id: i64,
+    pub name: String,
+    /// One of `"slate"`, `"sky"`, `"mint"`, `"amber"`, `"violet"`, `"rose"`.
+    pub color: String,
+}
+
 /// Which saved team a battle was played with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BattleTeam {
@@ -694,6 +717,67 @@ impl Store {
 
     pub fn team(&self, id: i64) -> Result<Option<StoredTeam>, StoreError> {
         Ok(self.teams()?.into_iter().find(|t| t.id == id))
+    }
+
+    pub fn tags(&self) -> Result<Vec<StoredTag>, StoreError> {
+        let mut query = self
+            .db
+            .prepare("SELECT id, name, color FROM tags ORDER BY name COLLATE NOCASE, id")?;
+        let rows = query.query_map([], |r| {
+            Ok(StoredTag {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                color: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn create_tag(&mut self, name: &str, color: &str) -> Result<i64, StoreError> {
+        let color = normalize_tag_color(color);
+        self.db.execute(
+            "INSERT INTO tags (name, color) VALUES (?1, ?2)",
+            params![name.trim(), color],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    pub fn update_tag(&mut self, id: i64, name: &str, color: &str) -> Result<bool, StoreError> {
+        let color = normalize_tag_color(color);
+        let n = self.db.execute(
+            "UPDATE tags SET name = ?2, color = ?3 WHERE id = ?1",
+            params![id, name.trim(), color],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Deletes a tag and removes it from every team that carried it.
+    pub fn delete_tag(&mut self, id: i64) -> Result<bool, StoreError> {
+        Ok(self.db.execute("DELETE FROM tags WHERE id = ?1", [id])? > 0)
+    }
+
+    /// Every `(team_id, tag_id)` association in the store.
+    pub fn team_tag_ids(&self) -> Result<Vec<(i64, i64)>, StoreError> {
+        let mut query = self
+            .db
+            .prepare("SELECT team_id, tag_id FROM team_tags ORDER BY team_id, tag_id")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Replaces the tag set on one saved team.
+    pub fn set_team_tags(&mut self, team_id: i64, tag_ids: &[i64]) -> Result<(), StoreError> {
+        let tx = self.db.transaction()?;
+        tx.execute("DELETE FROM team_tags WHERE team_id = ?1", [team_id])?;
+        {
+            let mut ins =
+                tx.prepare("INSERT OR IGNORE INTO team_tags (team_id, tag_id) VALUES (?1, ?2)")?;
+            for &tag_id in tag_ids {
+                ins.execute(params![team_id, tag_id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Links a battle to the saved team it was played with, or unlinks it.
@@ -816,6 +900,17 @@ impl Store {
     }
 }
 
+fn normalize_tag_color(color: &str) -> &'static str {
+    match color.trim().to_ascii_lowercase().as_str() {
+        "sky" => "sky",
+        "mint" => "mint",
+        "amber" => "amber",
+        "violet" => "violet",
+        "rose" => "rose",
+        _ => "slate",
+    }
+}
+
 fn side_key(side: crate::event::Side) -> &'static str {
     use crate::event::Side;
     match side {
@@ -845,6 +940,25 @@ mod tests {
         assert_eq!(links[0].team_id, None, "the battle stays, unlinked");
         store.dismiss_battle_team(battle).unwrap();
         assert!(store.battle_teams().unwrap()[0].dismissed);
+    }
+
+    #[test]
+    fn custom_tags_create_update_assign_and_cascade_delete() {
+        let mut store = Store::in_memory().unwrap();
+        let t1 = store.save_team("Rain", true, "Pelipper", 1).unwrap();
+        let tag_a = store.create_tag("Ladder", "sky").unwrap();
+        let tag_b = store.create_tag("Testing", "amber").unwrap();
+        store.set_team_tags(t1, &[tag_a, tag_b]).unwrap();
+        assert_eq!(
+            store.team_tag_ids().unwrap(),
+            vec![(t1, tag_a), (t1, tag_b)]
+        );
+        assert!(store.update_tag(tag_a, "Ranked", "mint").unwrap());
+        let tags = store.tags().unwrap();
+        assert_eq!(tags.len(), 2);
+        assert!(tags.iter().any(|t| t.name == "Ranked" && t.color == "mint"));
+        assert!(store.delete_tag(tag_a).unwrap());
+        assert_eq!(store.team_tag_ids().unwrap(), vec![(t1, tag_b)]);
     }
 
     #[test]

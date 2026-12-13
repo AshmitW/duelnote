@@ -670,6 +670,8 @@ impl Backend for StoreBackend {
         teams_data(
             &store.teams().unwrap_or_default(),
             &played,
+            &store.tags().unwrap_or_default(),
+            &store.team_tag_ids().unwrap_or_default(),
             now,
             &TimeZone::system(),
         )
@@ -685,6 +687,7 @@ impl Backend for StoreBackend {
                     name,
                     doubles,
                     paste,
+                    tag_ids,
                 } => {
                     let team = self.validate_team_paste(&paste)?;
                     let name = if name.trim().is_empty() {
@@ -692,15 +695,19 @@ impl Backend for StoreBackend {
                     } else {
                         name.trim().to_string()
                     };
-                    store
+                    let id = store
                         .save_team(&name, doubles, &write_team(&team), now_ms())
                         .map_err(fail)?;
+                    if !tag_ids.is_empty() {
+                        store.set_team_tags(id, &tag_ids).map_err(fail)?;
+                    }
                 }
                 TeamAction::Update {
                     id,
                     name,
                     doubles,
                     paste,
+                    tag_ids,
                 } => {
                     let team = self.validate_team_paste(&paste)?;
                     let name = if name.trim().is_empty() {
@@ -711,15 +718,25 @@ impl Backend for StoreBackend {
                     store
                         .update_team(id, &name, doubles, &write_team(&team))
                         .map_err(fail)?;
+                    store.set_team_tags(id, &tag_ids).map_err(fail)?;
                 }
                 TeamAction::Favourite { id, on } => {
                     store.set_favourite(id, on).map_err(fail)?;
                 }
                 TeamAction::Duplicate(id) => {
                     let t = store.team(id).map_err(fail)?.ok_or("That team is gone")?;
-                    store
+                    let new_id = store
                         .save_team(&format!("{} copy", t.name), t.doubles, &t.paste, now_ms())
                         .map_err(fail)?;
+                    let copy_tags: Vec<i64> = store
+                        .team_tag_ids()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|(tid, tag)| (tid == id).then_some(tag))
+                        .collect();
+                    if !copy_tags.is_empty() {
+                        let _ = store.set_team_tags(new_id, &copy_tags);
+                    }
                 }
                 TeamAction::Delete(id) => {
                     store.delete_team(id).map_err(fail)?;
@@ -739,6 +756,30 @@ impl Backend for StoreBackend {
                 }
                 TeamAction::Dismiss(battle) => {
                     store.dismiss_battle_team(battle).map_err(fail)?;
+                }
+                TeamAction::CreateTag { name, color } => {
+                    let trimmed = name.trim();
+                    if trimmed.is_empty() {
+                        return Err("Enter a tag name".into());
+                    }
+                    store
+                        .create_tag(trimmed, &color)
+                        .map_err(|_| format!("A tag named \"{trimmed}\" already exists"))?;
+                }
+                TeamAction::UpdateTag { id, name, color } => {
+                    let trimmed = name.trim();
+                    if trimmed.is_empty() {
+                        return Err("Enter a tag name".into());
+                    }
+                    store
+                        .update_tag(id, trimmed, &color)
+                        .map_err(|_| format!("A tag named \"{trimmed}\" already exists"))?;
+                }
+                TeamAction::DeleteTag(id) => {
+                    store.delete_tag(id).map_err(fail)?;
+                }
+                TeamAction::SetTeamTags { id, tag_ids } => {
+                    store.set_team_tags(id, &tag_ids).map_err(fail)?;
                 }
             }
         }
@@ -1053,6 +1094,13 @@ impl Backend for StoreBackend {
         }
     }
 
+    fn pick_team(&self, id: i64) {
+        crate::diag::line(&format!("preview: user picked saved team {id}"));
+        if let Some(tx) = self.picks.borrow().as_ref() {
+            let _ = tx.send(crate::live::Pick::Team(id));
+        }
+    }
+
     fn species_list(&self) -> Vec<(String, String)> {
         let Ok(packs) = Packs::open(&pack_source(), &Paths::find(self.path.clone()).packs) else {
             return Vec::new();
@@ -1278,10 +1326,11 @@ impl Backend for StoreBackend {
                 }
             })
             .collect();
-        // Put the team's active format first, then other formats.
+        // Order Smogon sets consistently: VGC first, then BSS, then other tiers.
+        let _ = doubles;
         sample_sets.sort_by_key(|s| match s.doubles {
-            Some(d) if d == doubles => 0u8,
-            Some(_) => 1u8,
+            Some(true) => 0u8,
+            Some(false) => 1u8,
             None => 2u8,
         });
         SpeciesBuilderExtras {

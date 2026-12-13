@@ -5,12 +5,14 @@ use std::collections::HashMap;
 
 use duelnote_battle::{
     event::{Event, Format, Outcome},
-    names::display,
+    names::{display, normalize, same_mon},
     state::BattleState,
-    storage::{BattleSummary, BattleTeam, StoredTeam},
+    storage::{BattleSummary, BattleTeam, StoredTag, StoredTeam},
     team::{TeamMember, draft, parse_team, write_team},
 };
-use duelnote_ui::model::{MemberData, TeamCardData, TeamRef, TeamsData, UnsavedBanner};
+use duelnote_ui::model::{
+    MatchedTeamOption, MemberData, TeamCardData, TeamRef, TeamTagData, TeamsData, UnsavedBanner,
+};
 use jiff::{Timestamp, tz::TimeZone};
 
 /// Recent covers this many days.
@@ -105,21 +107,21 @@ fn record(battles: &[&Played]) -> (u32, u32) {
 fn saved_card(
     t: &StoredTeam,
     battles: &[&Played],
+    tags: Vec<TeamTagData>,
     now: Timestamp,
     tz: &TimeZone,
 ) -> (TeamCardData, i64) {
     let team = parse_team(&t.paste).unwrap_or_default();
     let (wins, losses) = record(battles);
     let last = battles.iter().map(|b| b.summary.started_at).max();
-    let format = if t.doubles { "Doubles" } else { "Singles" };
     let saved = day(t.created_at, now, tz);
     let when = match last {
         Some(ms) => format!("Used {}", day(ms, now, tz)),
         None => "Not played yet".into(),
     };
     let about = match last {
-        Some(ms) => format!("{format}. Saved {saved}, last used {}.", day(ms, now, tz)),
-        None => format!("{format}. Saved {saved}."),
+        Some(ms) => format!("Saved {saved}, last used {}.", day(ms, now, tz)),
+        None => format!("Saved {saved}."),
     };
     let card = TeamCardData {
         team: TeamRef::Saved(t.id),
@@ -133,6 +135,7 @@ fn saved_card(
         about,
         sets: members(&team),
         paste: t.paste.clone(),
+        tags,
     };
     (card, last.unwrap_or(t.created_at))
 }
@@ -172,12 +175,15 @@ fn unsaved_card(p: &Played, now: Timestamp, tz: &TimeZone) -> TeamCardData {
         ),
         sets: members(&team),
         paste: write_team(&team),
+        tags: Vec::new(),
     }
 }
 
 pub fn teams_data(
     teams: &[StoredTeam],
     played: &[Played],
+    tags: &[StoredTag],
+    team_tags: &[(i64, i64)],
     now: Timestamp,
     tz: &TimeZone,
 ) -> TeamsData {
@@ -187,12 +193,40 @@ pub fn teams_data(
             by_team.entry(id).or_default().push(p);
         }
     }
+    let mut tag_counts: HashMap<i64, u32> = HashMap::new();
+    let mut tags_by_team: HashMap<i64, Vec<i64>> = HashMap::new();
+    for &(team_id, tag_id) in team_tags {
+        if teams.iter().any(|t| t.id == team_id) {
+            *tag_counts.entry(tag_id).or_insert(0) += 1;
+            tags_by_team.entry(team_id).or_default().push(tag_id);
+        }
+    }
+    let all_tags: Vec<TeamTagData> = tags
+        .iter()
+        .map(|t| TeamTagData {
+            id: t.id,
+            name: t.name.clone(),
+            color: t.color.clone(),
+            count: *tag_counts.get(&t.id).unwrap_or(&0),
+        })
+        .collect();
+    let tags_for = |team_id: i64| -> Vec<TeamTagData> {
+        let Some(ids) = tags_by_team.get(&team_id) else {
+            return Vec::new();
+        };
+        all_tags
+            .iter()
+            .filter(|t| ids.contains(&t.id))
+            .cloned()
+            .collect()
+    };
     let mut saved: Vec<(TeamCardData, i64)> = teams
         .iter()
         .map(|t| {
             saved_card(
                 t,
                 by_team.get(&t.id).map_or(&[][..], Vec::as_slice),
+                tags_for(t.id),
                 now,
                 tz,
             )
@@ -221,7 +255,7 @@ pub fn teams_data(
                     .filter(|q| q.link.team_id == Some(id))
                     .collect();
                 if let Some(t) = teams.iter().find(|t| t.id == id) {
-                    recent.push(saved_card(t, &lately, now, tz).0);
+                    recent.push(saved_card(t, &lately, tags_for(t.id), now, tz).0);
                 }
             }
             None => {
@@ -268,54 +302,148 @@ pub fn teams_data(
         saved: saved.into_iter().map(|(c, _)| c).collect(),
         recent,
         banner,
+        tags: all_tags,
     }
 }
 
-/// The saved team that best fits a list of species on your side, if any fits.
-pub fn best_team_for_species(
-    teams: &[StoredTeam],
-    species: &[String],
-    doubles: Option<bool>,
-) -> Option<i64> {
-    if species.is_empty() {
-        return None;
+/// How many held items match between a saved team and observed members.
+fn matched_items(team: &[TeamMember], observed: &[TeamMember]) -> usize {
+    observed
+        .iter()
+        .filter(|obs| {
+            let Some(obs_item) = obs.item.as_deref() else {
+                return false;
+            };
+            let target = normalize(obs_item);
+            if target.is_empty() {
+                return false;
+            }
+            team.iter().any(|m| {
+                same_mon(&m.species, &obs.species)
+                    && m.item.as_deref().is_some_and(|it| normalize(it) == target)
+            })
+        })
+        .count()
+}
+
+/// Every saved team tying for the best `(species_fit, matched_items)` match
+/// against your scanned Team Preview members, favourites first.
+pub fn matching_teams_for_preview(teams: &[StoredTeam], scanned: &[TeamMember]) -> Vec<i64> {
+    if scanned.is_empty() {
+        return Vec::new();
     }
-    // The format is preferred, not required: a team saved without one still matches.
-    teams
+    let species: Vec<String> = scanned.iter().map(|m| m.species.clone()).collect();
+    let scored: Vec<(usize, usize, bool, i64)> = teams
         .iter()
         .filter_map(|t| {
             let team = parse_team(&t.paste).ok()?;
-            let same_format = doubles == Some(t.doubles);
-            duelnote_battle::team::fit(&team, species).map(|n| (n, same_format, t.favourite, t.id))
+            let fit = duelnote_battle::team::fit(&team, &species)?;
+            let items = matched_items(&team, scanned);
+            Some((fit, items, t.favourite, t.id))
         })
-        .max()
-        .map(|(.., id)| id)
+        .collect();
+    let Some(best_key) = scored.iter().map(|&(f, it, _, _)| (f, it)).max() else {
+        return Vec::new();
+    };
+    let mut winners: Vec<(bool, i64)> = scored
+        .into_iter()
+        .filter(|&(f, it, _, _)| (f, it) == best_key)
+        .map(|(_, _, fav, id)| (fav, id))
+        .collect();
+    winners.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    winners.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Builds the vertical match-picker modal rows for a set of tied candidate team IDs.
+#[allow(clippy::too_many_arguments)]
+pub fn matched_team_options(
+    ids: &[i64],
+    teams: &[StoredTeam],
+    summaries: &[BattleSummary],
+    links: &[BattleTeam],
+    tags: &[StoredTag],
+    team_tags: &[(i64, i64)],
+    now: Timestamp,
+    tz: &TimeZone,
+) -> Vec<MatchedTeamOption> {
+    let mut options = Vec::new();
+    for &id in ids {
+        let Some(t) = teams.iter().find(|x| x.id == id) else {
+            continue;
+        };
+        let parsed = parse_team(&t.paste).unwrap_or_default();
+        let (mut wins, mut losses, mut last_ms) = (0u32, 0u32, None::<i64>);
+        for l in links.iter().filter(|l| l.team_id == Some(id)) {
+            if let Some(s) = summaries.iter().find(|s| s.id == l.battle_id) {
+                match s.outcome {
+                    Some(Outcome::Won) => wins += 1,
+                    Some(Outcome::Lost) => losses += 1,
+                    None => {}
+                }
+                last_ms = Some(last_ms.map_or(s.started_at, |m| m.max(s.started_at)));
+            }
+        }
+        let when = match last_ms {
+            Some(ms) => format!("Used {}", day(ms, now, tz)),
+            None => "Not played yet".into(),
+        };
+        let team_tag_list: Vec<TeamTagData> = tags
+            .iter()
+            .filter(|tag| team_tags.contains(&(id, tag.id)))
+            .map(|tag| TeamTagData {
+                id: tag.id,
+                name: tag.name.clone(),
+                color: tag.color.clone(),
+                count: 0,
+            })
+            .collect();
+        options.push(MatchedTeamOption {
+            id: t.id,
+            name: t.name.clone(),
+            tags: team_tag_list,
+            wins,
+            losses,
+            when,
+            members: parsed.iter().map(|m| Some(m.species.clone())).collect(),
+        });
+    }
+    options
+}
+
+/// The saved team that best fits observed members (tie-breaking by matched
+/// held items, then favourite, then id).
+pub fn best_team_for_members(teams: &[StoredTeam], observed: &[TeamMember]) -> Option<i64> {
+    matching_teams_for_preview(teams, observed)
+        .into_iter()
+        .next()
 }
 
 /// The saved team that best fits a battle's own side, if any fits.
 pub fn best_team(teams: &[StoredTeam], state: &BattleState) -> Option<i64> {
-    let doubles = state.format.map(|f| f == Format::Doubles);
-    // Prefer matching all known (non-pending) species seen or previewed on your
-    // side; if preview included extra members that don't match, fall back to
-    // the ones actually sent out.
-    let all_known: Vec<String> = state
-        .own
-        .team
-        .iter()
-        .filter(|m| !m.pending && (m.seen || m.previewed))
-        .map(|m| display(&m.name))
-        .collect();
-    if let Some(id) = best_team_for_species(teams, &all_known, doubles) {
+    let to_members = |seen_only: bool| -> Vec<TeamMember> {
+        state
+            .own
+            .team
+            .iter()
+            .filter(|m| !m.pending && (m.seen || (!seen_only && m.previewed)))
+            .map(|m| TeamMember {
+                species: display(&m.name),
+                nickname: None,
+                gender: None,
+                item: m.item.clone(),
+                ability: m.ability.clone(),
+                nature: None,
+                sps: [0; 6],
+                moves: m.moves.clone(),
+            })
+            .collect()
+    };
+    let all_known = to_members(false);
+    if let Some(id) = best_team_for_members(teams, &all_known) {
         return Some(id);
     }
-    let seen: Vec<String> = state
-        .own
-        .team
-        .iter()
-        .filter(|m| !m.pending && m.seen)
-        .map(|m| display(&m.name))
-        .collect();
-    best_team_for_species(teams, &seen, doubles)
+    let seen = to_members(true);
+    best_team_for_members(teams, &seen)
 }
 
 #[cfg(test)]
@@ -388,7 +516,7 @@ mod tests {
                 link: BattleTeam { ..*l },
             })
             .collect();
-        let data = teams_data(&teams, &played, now, &TimeZone::UTC);
+        let data = teams_data(&teams, &played, &[], &[], now, &TimeZone::UTC);
 
         assert_eq!(data.saved[0].name, "Rain", "favourites come first");
         assert_eq!(data.saved[1].wins, 1);
@@ -437,5 +565,66 @@ Charizard @ Charizardite Y
         ];
         let state = BattleState::from_events(&events);
         assert_eq!(best_team(&teams, &state), Some(id));
+    }
+
+    #[test]
+    fn preview_matching_breaks_ties_by_items_and_surfaces_ambiguous_matches() {
+        let mut store = Store::in_memory().unwrap();
+        let a = store
+            .save_team(
+                "Scarf Chomp",
+                false,
+                "Garchomp @ Choice Scarf\n- Earthquake\n\nSlowbro @ Slowbronite\n- Scald",
+                1,
+            )
+            .unwrap();
+        let b = store
+            .save_team(
+                "Band Chomp",
+                true,
+                "Garchomp @ Choice Band\n- Earthquake\n\nSlowbro @ Slowbronite\n- Scald",
+                2,
+            )
+            .unwrap();
+        let c = store
+            .save_team(
+                "Scarf Chomp v2",
+                true,
+                "Garchomp @ Choice Scarf\n- Dragon Claw\n\nSlowbro @ Slowbronite\n- Psychic",
+                3,
+            )
+            .unwrap();
+        let teams = store.teams().unwrap();
+        let scanned_band = vec![
+            duelnote_battle::team::TeamMember {
+                species: "Garchomp".into(),
+                item: Some("Choice Band".into()),
+                ..Default::default()
+            },
+            duelnote_battle::team::TeamMember {
+                species: "Slowbro".into(),
+                item: Some("Slowbronite".into()),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            super::matching_teams_for_preview(&teams, &scanned_band),
+            vec![b]
+        );
+        let scanned_scarf = vec![
+            duelnote_battle::team::TeamMember {
+                species: "Garchomp".into(),
+                item: Some("Choice Scarf".into()),
+                ..Default::default()
+            },
+            duelnote_battle::team::TeamMember {
+                species: "Slowbro".into(),
+                item: Some("Slowbronite".into()),
+                ..Default::default()
+            },
+        ];
+        let tied = super::matching_teams_for_preview(&teams, &scanned_scarf);
+        assert_eq!(tied.len(), 2);
+        assert!(tied.contains(&a) && tied.contains(&c));
     }
 }

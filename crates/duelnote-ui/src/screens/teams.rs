@@ -26,8 +26,10 @@ pub struct TeamsView {
     data: TeamsData,
     /// 0 saved, 1 recent.
     tab: usize,
-    /// 0 all, 1 favourites, 2 singles, 3 doubles.
-    filter: usize,
+    /// Show favourites only.
+    fav_only: bool,
+    /// Active custom tag filter (`None` = all tags).
+    tag_filter: Option<i64>,
     search: Entity<InputState>,
     selected: Option<TeamRef>,
     /// Full-width visual / paste team builder when open.
@@ -35,6 +37,12 @@ pub struct TeamsView {
     /// Scan from game, while it runs.
     scan: Option<ScanData>,
     scan_poll: Option<Task<()>>,
+    /// `Manage tags…` modal/popover open.
+    manage_tags: bool,
+    new_tag_name: Entity<InputState>,
+    new_tag_color: String,
+    editing_tag: Option<(i64, String)>,
+    edit_tag_name: Entity<InputState>,
     confirm_delete: Option<i64>,
     error: Option<String>,
     _subscription: Subscription,
@@ -42,7 +50,10 @@ pub struct TeamsView {
 
 impl TeamsView {
     pub fn new(backend: Rc<dyn Backend>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Team name or species"));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Team name, species or tag"));
+        let new_tag_name = cx.new(|cx| InputState::new(window, cx).placeholder("New tag name"));
+        let edit_tag_name = cx.new(|cx| InputState::new(window, cx).placeholder("Tag name"));
         let _subscription = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -53,12 +64,18 @@ impl TeamsView {
             backend,
             data,
             tab: 0,
-            filter: 0,
+            fav_only: false,
+            tag_filter: None,
             search,
             selected: None,
             builder: None,
             scan: None,
             scan_poll: None,
+            manage_tags: false,
+            new_tag_name,
+            new_tag_color: "sky".into(),
+            editing_tag: None,
+            edit_tag_name,
             confirm_delete: None,
             error: None,
             _subscription,
@@ -158,7 +175,16 @@ impl TeamsView {
         } else {
             "Mega Garchomp Balance".to_string()
         };
-        self.open_builder_raw(None, name, true, demo_paste.to_string(), mode, window, cx);
+        self.open_builder_raw(
+            None,
+            name,
+            true,
+            Vec::new(),
+            demo_paste.to_string(),
+            mode,
+            window,
+            cx,
+        );
         if let Some(b) = &self.builder {
             b.update(cx, |view, cx| match preset {
                 "base" => view.preview_form_for_demo(None, cx),
@@ -239,15 +265,23 @@ impl TeamsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (id, name, own_paste, doubles) = match team {
+        let (id, name, own_paste, doubles, tag_ids) = match team {
             Some(t) => match t.team {
-                TeamRef::Saved(id) => (Some(id), t.name.clone(), t.paste.clone(), t.doubles),
-                TeamRef::Unsaved(_) => (None, String::new(), t.paste.clone(), t.doubles),
+                TeamRef::Saved(id) => (
+                    Some(id),
+                    t.name.clone(),
+                    t.paste.clone(),
+                    t.doubles,
+                    t.tags.iter().map(|tag| tag.id).collect(),
+                ),
+                TeamRef::Unsaved(_) => {
+                    (None, String::new(), t.paste.clone(), t.doubles, Vec::new())
+                }
             },
-            None => (None, String::new(), String::new(), false),
+            None => (None, String::new(), String::new(), true, Vec::new()),
         };
         let paste = paste_override.unwrap_or(own_paste);
-        self.open_builder_raw(id, name, doubles, paste, mode, window, cx);
+        self.open_builder_raw(id, name, doubles, tag_ids, paste, mode, window, cx);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -256,6 +290,7 @@ impl TeamsView {
         id: Option<i64>,
         name: String,
         doubles: bool,
+        tag_ids: Vec<i64>,
         paste: String,
         mode: BuilderMode,
         window: &mut Window,
@@ -263,13 +298,25 @@ impl TeamsView {
     ) {
         self.scan = None;
         self.scan_poll = None;
+        self.manage_tags = false;
         let weak = cx.entity().downgrade();
         let backend = self.backend.clone();
+        let available_tags = self.data.tags.clone();
         let builder = cx.new(|cx| {
-            let mut view =
-                TeamBuilderView::new(backend, id, name, doubles, paste, mode, window, cx);
+            let mut view = TeamBuilderView::new(
+                backend,
+                id,
+                name,
+                doubles,
+                available_tags,
+                tag_ids,
+                paste,
+                mode,
+                window,
+                cx,
+            );
             let w_save = weak.clone();
-            view.on_save(move |id, name, doubles, paste, _window, cx| {
+            view.on_save(move |id, name, doubles, paste, tag_ids, _window, cx| {
                 let _ = w_save.update(cx, |this, cx| {
                     let action = match id {
                         Some(id) => TeamAction::Update {
@@ -277,11 +324,13 @@ impl TeamsView {
                             name,
                             doubles,
                             paste,
+                            tag_ids,
                         },
                         None => TeamAction::Create {
                             name,
                             doubles,
                             paste,
+                            tag_ids,
                         },
                     };
                     match this.backend.team_action(action) {
@@ -325,11 +374,10 @@ impl TeamsView {
             &self.data.recent
         };
         list.iter()
-            .filter(|t| match self.filter {
-                1 => t.favourite,
-                2 => !t.doubles,
-                3 => t.doubles,
-                _ => true,
+            .filter(|t| !self.fav_only || t.favourite)
+            .filter(|t| {
+                self.tag_filter
+                    .is_none_or(|tid| t.tags.iter().any(|tag| tag.id == tid))
             })
             .filter(|t| {
                 search.is_empty()
@@ -338,6 +386,9 @@ impl TeamsView {
                         .iter()
                         .flatten()
                         .any(|m| m.to_lowercase().contains(&search))
+                    || t.tags
+                        .iter()
+                        .any(|tag| tag.name.to_lowercase().contains(&search))
             })
             .cloned()
             .collect()
@@ -348,58 +399,451 @@ impl TeamsView {
             this.tab = *i;
             cx.notify();
         });
-        let filter = cx.listener(|this: &mut Self, i: &usize, _, cx| {
-            this.filter = *i;
-            cx.notify();
-        });
         let new_team = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
             this.selected = None;
             this.open_builder(None, None, BuilderMode::Visual, window, cx);
         });
-        div()
+        let toggle_manage = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.manage_tags = !this.manage_tags;
+            this.editing_tag = None;
+            cx.notify();
+        });
+        let all_active = !self.fav_only && self.tag_filter.is_none();
+        let pill_btn = |id: ElementId, label: String, active: bool| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .px(space::S4)
+                .py(space::S2)
+                .rounded(radius::PILL)
+                .bg(if active { color::VEIL_2 } else { color::VEIL })
+                .when(active, |el| {
+                    el.border_1().border_color(color::YOU_SOFT_EDGE)
+                })
+                .type_style(
+                    text::CAPTION,
+                    if active { text::STRONG } else { text::REGULAR },
+                    if active { color::TEXT } else { color::SOFT },
+                )
+                .child(label)
+        };
+        let mut filters = div()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(space::S4)
+            .gap(space::S2)
             .child(
-                Segmented::new("teams-tab", &["Saved", "Recent"], self.tab)
-                    .on_select(move |i, w, cx| tab(&i, w, cx)),
+                pill_btn("filter-all".into(), "All".into(), all_active).on_click(cx.listener(
+                    |this: &mut Self, _: &ClickEvent, _, cx| {
+                        this.fav_only = false;
+                        this.tag_filter = None;
+                        cx.notify();
+                    },
+                )),
             )
             .child(
+                pill_btn("filter-fav".into(), "★ Favourites".into(), self.fav_only).on_click(
+                    cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+                        this.fav_only = !this.fav_only;
+                        cx.notify();
+                    }),
+                ),
+            );
+        for tag in &self.data.tags {
+            let tid = tag.id;
+            let active = self.tag_filter == Some(tid);
+            let (fg, wash, border) = color::tag_palette(&tag.color);
+            filters = filters.child(
                 div()
-                    .flex_1()
-                    .min_w(px(140.))
-                    .max_w(px(240.))
-                    .h(px(34.))
-                    .px(space::S5)
+                    .id(("filter-tag", tid as usize))
+                    .cursor_pointer()
                     .flex()
                     .items_center()
+                    .gap(space::S2)
+                    .px(space::S4)
+                    .py(space::S2)
                     .rounded(radius::PILL)
-                    .bg(color::VEIL)
-                    .text_size(text::SECONDARY)
-                    .child(Input::new(&self.search).appearance(false).cleanable(true)),
-            )
+                    .bg(if active { wash } else { color::VEIL })
+                    .border_1()
+                    .border_color(if active { border } else { color::HAIR })
+                    .on_click(cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                        this.tag_filter = if this.tag_filter == Some(tid) {
+                            None
+                        } else {
+                            Some(tid)
+                        };
+                        cx.notify();
+                    }))
+                    .child(div().size(px(7.)).rounded(radius::PILL).bg(fg))
+                    .child(
+                        div()
+                            .type_style(
+                                text::CAPTION,
+                                if active { text::STRONG } else { text::REGULAR },
+                                if active { fg } else { color::SOFT },
+                            )
+                            .child(tag.name.clone()),
+                    ),
+            );
+        }
+        filters = filters.child(
+            Button::new("manage-tags", "Manage tags…")
+                .compact()
+                .on_click(toggle_manage),
+        );
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::S4)
             .child(
-                Segmented::new(
-                    "teams-filter",
-                    &["All", "Favourites", "Singles", "Doubles"],
-                    self.filter,
-                )
-                .on_select(move |i, w, cx| filter(&i, w, cx)),
-            )
-            .child(
-                Button::new("scan-team", "Scan from game")
-                    .compact()
-                    .on_click(
-                        cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.start_scan(cx)),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(space::S4)
+                    .child(
+                        Segmented::new("teams-tab", &["Saved", "Recent"], self.tab)
+                            .on_select(move |i, w, cx| tab(&i, w, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(180.))
+                            .max_w(px(280.))
+                            .h(px(34.))
+                            .px(space::S5)
+                            .flex()
+                            .items_center()
+                            .rounded(radius::PILL)
+                            .bg(color::VEIL)
+                            .text_size(text::SECONDARY)
+                            .child(Input::new(&self.search).appearance(false).cleanable(true)),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("scan-team", "Scan from game")
+                            .compact()
+                            .on_click(cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+                                this.start_scan(cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("new-team", "New team")
+                            .primary()
+                            .compact()
+                            .on_click(new_team),
                     ),
             )
+            .child(filters)
+    }
+
+    fn manage_tags_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let close_backdrop = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.manage_tags = false;
+            this.editing_tag = None;
+            cx.notify();
+        });
+        let close = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.manage_tags = false;
+            this.editing_tag = None;
+            cx.notify();
+        });
+        let create = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
+            let name = this.new_tag_name.read(cx).value().trim().to_string();
+            let color = this.new_tag_color.clone();
+            if this.act(TeamAction::CreateTag { name, color }, cx) {
+                this.new_tag_name
+                    .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+            }
+        });
+        type PickColor = Rc<dyn Fn(String, &mut Window, &mut App)>;
+        let swatches = |prefix: &'static str, selected: &str, on_pick: PickColor| {
+            let mut row = div().flex().items_center().gap(space::S2);
+            for (idx, (key, _label)) in color::TAG_COLORS.iter().enumerate() {
+                let (fg, _, _) = color::tag_palette(key);
+                let active = selected == *key;
+                let cb = on_pick.clone();
+                let k = (*key).to_string();
+                row = row.child(
+                    div()
+                        .id((prefix, idx))
+                        .cursor_pointer()
+                        .size(px(18.))
+                        .rounded(radius::PILL)
+                        .bg(fg)
+                        .when(active, |el| el.border_2().border_color(color::TEXT))
+                        .on_click(move |_, w, cx| cb(k.clone(), w, cx)),
+                );
+            }
+            row
+        };
+        let weak = cx.entity().downgrade();
+        let pick_new_color: PickColor = Rc::new(move |c, _w, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.new_tag_color = c;
+                cx.notify();
+            });
+        });
+
+        let mut rows = div().flex().flex_col().gap(space::S3);
+        if self.data.tags.is_empty() {
+            rows = rows.child(
+                div()
+                    .py(space::S4)
+                    .type_style(text::CAPTION, text::REGULAR, color::SOFT)
+                    .child("No tags yet. Create one below to organise your teams."),
+            );
+        }
+        for tag in &self.data.tags {
+            let tid = tag.id;
+            let is_editing = self
+                .editing_tag
+                .as_ref()
+                .is_some_and(|(eid, _)| *eid == tid);
+            if is_editing {
+                let cur_color = self
+                    .editing_tag
+                    .as_ref()
+                    .map(|(_, c)| c.clone())
+                    .unwrap_or_else(|| tag.color.clone());
+                let w_color = cx.entity().downgrade();
+                let pick_edit_color: PickColor = Rc::new(move |c, _w, cx| {
+                    let _ = w_color.update(cx, |this, cx| {
+                        if let Some((eid, _)) = &this.editing_tag {
+                            this.editing_tag = Some((*eid, c));
+                            cx.notify();
+                        }
+                    });
+                });
+                let save_edit = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                    let name = this.edit_tag_name.read(cx).value().trim().to_string();
+                    let color = this
+                        .editing_tag
+                        .as_ref()
+                        .map(|(_, c)| c.clone())
+                        .unwrap_or_else(|| "slate".into());
+                    if this.act(
+                        TeamAction::UpdateTag {
+                            id: tid,
+                            name,
+                            color,
+                        },
+                        cx,
+                    ) {
+                        this.editing_tag = None;
+                    }
+                });
+                let cancel_edit = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+                    this.editing_tag = None;
+                    cx.notify();
+                });
+                rows = rows.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(space::S3)
+                        .p(space::S4)
+                        .rounded(radius::EVENT)
+                        .bg(color::VEIL)
+                        .border_1()
+                        .border_color(color::HAIR)
+                        .child(
+                            div()
+                                .h(px(32.))
+                                .px(space::S4)
+                                .flex()
+                                .items_center()
+                                .rounded(radius::PILL)
+                                .bg(color::DEEP)
+                                .border_1()
+                                .border_color(color::HAIR)
+                                .text_size(text::SECONDARY)
+                                .child(Input::new(&self.edit_tag_name).appearance(false)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(space::S3)
+                                .child(swatches("edit-tag-color", &cur_color, pick_edit_color))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap(space::S2)
+                                        .child(
+                                            Button::new("tag-edit-cancel", "Cancel")
+                                                .compact()
+                                                .on_click(cancel_edit),
+                                        )
+                                        .child(
+                                            Button::new("tag-edit-save", "Save")
+                                                .primary()
+                                                .compact()
+                                                .on_click(save_edit),
+                                        ),
+                                ),
+                        ),
+                );
+            } else {
+                let tag_name = tag.name.clone();
+                let tag_color = tag.color.clone();
+                let start_edit = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                    this.editing_tag = Some((tid, tag_color.clone()));
+                    this.edit_tag_name.update(cx, |s, cx| {
+                        s.set_value(tag_name.clone(), window, cx);
+                    });
+                    cx.notify();
+                });
+                let delete = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                    if this.tag_filter == Some(tid) {
+                        this.tag_filter = None;
+                    }
+                    this.act(TeamAction::DeleteTag(tid), cx);
+                });
+                let count_label = if tag.count == 1 {
+                    "1 team".to_string()
+                } else {
+                    format!("{} teams", tag.count)
+                };
+                rows = rows.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(space::S3)
+                        .px(space::S4)
+                        .py(space::S3)
+                        .rounded(radius::EVENT)
+                        .bg(color::VEIL)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(space::S3)
+                                .child(team_tag_pill(tag.name.clone(), &tag.color))
+                                .child(
+                                    div()
+                                        .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                                        .child(count_label),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap(space::S2)
+                                .child(
+                                    Button::new(("tag-edit", tid as usize), "Edit")
+                                        .compact()
+                                        .on_click(start_edit),
+                                )
+                                .child(
+                                    Button::new(("tag-del", tid as usize), "Delete")
+                                        .compact()
+                                        .on_click(delete),
+                                ),
+                        ),
+                );
+            }
+        }
+
+        div()
+            .id("manage-tags-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(color::SCRIM)
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(close_backdrop)
             .child(
-                Button::new("new-team", "New team")
-                    .primary()
-                    .compact()
-                    .on_click(new_team),
+                div()
+                    .id("manage-tags-card")
+                    .w(px(460.))
+                    .max_h(px(560.))
+                    .p(space::S8)
+                    .rounded(radius::PANEL)
+                    .bg(color::DEEP)
+                    .border_1()
+                    .border_color(color::HAIR)
+                    .flex()
+                    .flex_col()
+                    .gap(space::S5)
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .type_style(text::TITLE, text::STRONG, color::TEXT)
+                                    .child("Manage tags"),
+                            )
+                            .child(
+                                Button::new("manage-tags-close", "Done")
+                                    .compact()
+                                    .on_click(close),
+                            ),
+                    )
+                    .when_some(self.error.clone(), |el, e| {
+                        el.child(
+                            div()
+                                .type_style(text::CAPTION, text::REGULAR, color::HP_LOW)
+                                .child(e),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("manage-tags-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .child(rows),
+                    )
+                    .child(
+                        div()
+                            .pt(space::S3)
+                            .border_t_1()
+                            .border_color(color::HAIR)
+                            .flex()
+                            .flex_col()
+                            .gap(space::S3)
+                            .child(
+                                div()
+                                    .h(px(34.))
+                                    .px(space::S4)
+                                    .flex()
+                                    .items_center()
+                                    .rounded(radius::PILL)
+                                    .bg(color::NIGHT)
+                                    .border_1()
+                                    .border_color(color::HAIR)
+                                    .text_size(text::SECONDARY)
+                                    .child(Input::new(&self.new_tag_name).appearance(false)),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(space::S3)
+                                    .child(swatches(
+                                        "new-tag-color",
+                                        &self.new_tag_color,
+                                        pick_new_color,
+                                    ))
+                                    .child(
+                                        Button::new("tag-create", "+ Add")
+                                            .primary()
+                                            .compact()
+                                            .on_click(create),
+                                    ),
+                            ),
+                    ),
             )
+            .into_any_element()
     }
 
     fn empty_state(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
@@ -601,13 +1045,23 @@ impl TeamsView {
             this.confirm_delete = None;
             cx.notify();
         });
-        let format = if t.doubles { "Doubles" } else { "Singles" };
+        let format = match team {
+            TeamRef::Saved(_) => "",
+            TeamRef::Unsaved(_) => {
+                if t.doubles {
+                    "Doubles"
+                } else {
+                    "Singles"
+                }
+            }
+        };
         let id = match team {
             TeamRef::Saved(id) => format!("{key}-saved-{id}"),
             TeamRef::Unsaved(id) => format!("{key}-unsaved-{id}"),
         };
         let card = TeamCard::new(SharedString::from(id), t.name.clone())
             .members(t.members.clone())
+            .tags(t.tags.clone())
             .meta(format, Some((t.wins, t.losses)), &t.when)
             .favourite(t.favourite)
             .selected(self.selected == Some(team))
@@ -749,6 +1203,56 @@ impl TeamsView {
                     }
                     cx.notify();
                 });
+                if !self.data.tags.is_empty() {
+                    let assigned: Vec<i64> = t.tags.iter().map(|tag| tag.id).collect();
+                    let mut tag_row = div().flex().flex_wrap().items_center().gap(space::S2);
+                    for tag in &self.data.tags {
+                        let tid = tag.id;
+                        let on = assigned.contains(&tid);
+                        let (fg, wash, border) = color::tag_palette(&tag.color);
+                        let mut next_ids = assigned.clone();
+                        if on {
+                            next_ids.retain(|&x| x != tid);
+                        } else {
+                            next_ids.push(tid);
+                        }
+                        let toggle = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                            this.act(
+                                TeamAction::SetTeamTags {
+                                    id,
+                                    tag_ids: next_ids.clone(),
+                                },
+                                cx,
+                            );
+                        });
+                        tag_row = tag_row.child(
+                            div()
+                                .id(("detail-tag", (id as usize) * 1000 + tid as usize))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(space::S1)
+                                .px(space::S3)
+                                .py(px(2.))
+                                .rounded(radius::PILL)
+                                .bg(if on { wash } else { color::DEEP })
+                                .border_1()
+                                .border_color(if on { border } else { color::HAIR })
+                                .on_click(toggle)
+                                .child(div().size(px(6.)).rounded(radius::PILL).bg(fg))
+                                .child(
+                                    div()
+                                        .type_style(
+                                            text::PILL,
+                                            if on { text::STRONG } else { text::REGULAR },
+                                            if on { fg } else { color::MUTE },
+                                        )
+                                        .child(tag.name.clone()),
+                                ),
+                        );
+                    }
+                    detail = detail.tags_row(tag_row);
+                }
                 detail = detail
                     .favourite(t.favourite)
                     .action(
@@ -1120,5 +1624,6 @@ impl Render for TeamsView {
                     .child(div().px(edge).pt(space::S9).child(toolbar))
                     .child(body),
             )
+            .when(self.manage_tags, |el| el.child(self.manage_tags_modal(cx)))
     }
 }

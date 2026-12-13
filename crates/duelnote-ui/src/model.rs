@@ -240,6 +240,10 @@ pub trait Backend {
     fn preview_pick(&self, slot: usize, species: &str) {
         let _ = (slot, species);
     }
+    /// The user chose which saved team they are playing from the multi-team picker.
+    fn pick_team(&self, id: i64) {
+        let _ = id;
+    }
     /// Every species as (value, label), most used first, for searching.
     fn species_list(&self) -> Vec<(String, String)> {
         Vec::new()
@@ -485,6 +489,19 @@ pub struct TeamCardData {
     pub sets: Vec<MemberData>,
     /// The team as a paste, for copying and editing.
     pub paste: String,
+    /// Custom user tags attached to this team.
+    pub tags: Vec<TeamTagData>,
+}
+
+/// One custom coloured team tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TeamTagData {
+    pub id: i64,
+    pub name: String,
+    /// One of `"slate"`, `"sky"`, `"mint"`, `"amber"`, `"violet"`, `"rose"`.
+    pub color: String,
+    /// How many saved teams currently carry this tag.
+    pub count: u32,
 }
 
 /// The offer to save a team played without one.
@@ -502,6 +519,8 @@ pub struct TeamsData {
     /// Teams played lately, saved or not, newest first.
     pub recent: Vec<TeamCardData>,
     pub banner: Option<UnsavedBanner>,
+    /// All custom tags defined by the user.
+    pub tags: Vec<TeamTagData>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -510,12 +529,14 @@ pub enum TeamAction {
         name: String,
         doubles: bool,
         paste: String,
+        tag_ids: Vec<i64>,
     },
     Update {
         id: i64,
         name: String,
         doubles: bool,
         paste: String,
+        tag_ids: Vec<i64>,
     },
     Favourite {
         id: i64,
@@ -526,6 +547,20 @@ pub enum TeamAction {
     /// Saves the team played in a battle.
     SaveUnsaved(i64),
     Dismiss(i64),
+    CreateTag {
+        name: String,
+        color: String,
+    },
+    UpdateTag {
+        id: i64,
+        name: String,
+        color: String,
+    },
+    DeleteTag(i64),
+    SetTeamTags {
+        id: i64,
+        tag_ids: Vec<i64>,
+    },
 }
 
 /// What a paste reads as, before saving: one line per member, or what is wrong.
@@ -769,6 +804,18 @@ pub struct PreviewSlotData {
     pub tag: Option<(String, bool)>,
 }
 
+/// One candidate in the vertical multi-team match picker modal at Team Preview.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatchedTeamOption {
+    pub id: i64,
+    pub name: String,
+    pub tags: Vec<TeamTagData>,
+    pub wins: u32,
+    pub losses: u32,
+    pub when: String,
+    pub members: Vec<Option<String>>,
+}
+
 /// Team preview: your team and theirs, before the battle starts.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PreviewData {
@@ -786,6 +833,9 @@ pub struct PreviewData {
     pub trainer: Option<String>,
     /// The last battle against them, when you've met before.
     pub last_time: Option<LastTimeData>,
+    /// When 2+ saved teams match all Pokémon and held items on screen,
+    /// the vertical picker modal asks which one is being played.
+    pub ambiguous_teams: Vec<MatchedTeamOption>,
 }
 
 /// One line of the speed spine.

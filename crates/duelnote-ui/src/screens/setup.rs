@@ -292,6 +292,7 @@ impl SetupView {
             name: String::new(),
             doubles: false,
             paste,
+            tag_ids: Vec::new(),
         }) {
             Ok(_) => self.next(cx),
             Err(e) => {

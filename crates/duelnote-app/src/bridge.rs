@@ -784,6 +784,7 @@ pub fn preview_data(
         bring: Vec::new(),
         trainer: None,
         last_time: None,
+        ambiguous_teams: Vec::new(),
     }
 }
 
