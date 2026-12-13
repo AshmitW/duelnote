@@ -21,8 +21,8 @@ use duelnote_battle::{
 };
 use duelnote_vision::{
     BattleFormat, EvidenceKeeper, Fit, HudBox, IconMatch, IconMatcher, IconRgba, Image,
-    MessageVoter, PaddleOcr, Profile, ScaleBy, ScreenReader, ScreenReading, ScreenType, SlotVotes,
-    TextDetector, Voted,
+    ItemMatcher, MessageVoter, PaddleOcr, PixelRect, Profile, ScaleBy, ScreenReader, ScreenReading,
+    ScreenType, SlotVotes, TextDetector, Voted, is_sure_item,
 };
 
 /// A reading of their name on the preview screen counts from this confidence.
@@ -148,6 +148,10 @@ pub struct Pipeline {
     /// Your saved team's species, matched before every picture.
     own_species: Vec<String>,
     hud_yours: Option<IconMatcher>,
+    /// Cached held-item icons for Box left-rail team scanning.
+    item_icons: Option<Vec<IconRgba>>,
+    /// Built colour matcher keyed by the rounded left-rail row spacing `dy`.
+    item_matcher: Option<(u32, ItemMatcher)>,
 
     /// Readings of their name on the preview screen, with how often each came up.
     trainer_votes: Vec<(String, u32)>,
@@ -226,6 +230,8 @@ impl Pipeline {
 
             own_species: Vec::new(),
             hud_yours: None,
+            item_icons: None,
+            item_matcher: None,
             mode: None,
             preview_format: None,
             voter: MessageVoter::new(),
@@ -899,7 +905,16 @@ impl Pipeline {
         allow_move_menu: bool,
     ) -> Result<ScanRead, String> {
         let lines = self.scan_lines(image)?;
-        let team_items = read_team_items(&lines, species, items);
+        let mut team_items = read_team_items(&lines, species, items);
+        let box_items = self.read_box_item_icons(image, &lines, species, items);
+        for (sp, it) in box_items {
+            if !team_items
+                .iter()
+                .any(|(seen, _)| duelnote_battle::names::same_mon(seen, &sp))
+            {
+                team_items.push((sp, it));
+            }
+        }
         let active = if let Some(page) = read_summary_with(&lines, allow_move_menu) {
             let named: Vec<(&Line, String)> = lines
                 .iter()
@@ -930,6 +945,127 @@ impl Pipeline {
             None
         };
         Ok(ScanRead { active, team_items })
+    }
+
+    /// Matches held-item icons on the Box screen's left team rail using the
+    /// local `<icons>/items/*.png` cache. Each slot's icon crop is anchored to
+    /// its OCR-detected species name and row spacing so it scales across aspect
+    /// ratios.
+    fn read_box_item_icons(
+        &mut self,
+        image: &Image,
+        lines: &[Line],
+        species: &[String],
+        items: &[String],
+    ) -> Vec<(String, String)> {
+        let Some(dir) = self.icon_dir.clone() else {
+            return Vec::new();
+        };
+        if items.is_empty() || image.width == 0 || image.height == 0 {
+            return Vec::new();
+        }
+        let is_box_screen = lines.iter().any(|l| {
+            let t = l.text.trim().to_ascii_lowercase();
+            t == "box menu"
+                || t == "held items"
+                || t == "auto team build"
+                || t == "swap pokemon"
+                || t == "swap pokémon"
+                || t == "train pokemon"
+                || t == "train pokémon"
+                || t == "check summary"
+        });
+        if !is_box_screen {
+            return Vec::new();
+        }
+        // Species names on the Box left rail sit in the left quarter of the frame.
+        let left_limit = (image.width as f32 * 0.25) as u32;
+        let mut rail: Vec<(&Line, String)> = lines
+            .iter()
+            .filter(|l| l.x < left_limit)
+            .filter_map(|l| {
+                duelnote_battle::scan::species_on_line(l, lines, species).map(|s| (l, s))
+            })
+            .collect();
+        if rail.is_empty() {
+            return Vec::new();
+        }
+        rail.sort_by_key(|(l, _)| l.y);
+        // Keep one entry per vertical card row (rows are ~0.11 * H apart).
+        let min_row_gap = (image.height as f32 * 0.05) as u32;
+        let mut rows: Vec<(&Line, String)> = Vec::new();
+        for (l, sp) in rail {
+            if rows
+                .last()
+                .is_none_or(|(prev, _)| l.y.saturating_sub(prev.y) >= min_row_gap)
+            {
+                rows.push((l, sp));
+            }
+        }
+        rows.truncate(6);
+        // Estimate vertical row spacing `dy` from consecutive rows, falling back to 0.111 * H.
+        let min_dy = image.height as f32 * 0.08;
+        let max_dy = image.height as f32 * 0.16;
+        let mut gaps: Vec<f32> = rows
+            .windows(2)
+            .map(|w| (w[1].0.y.saturating_sub(w[0].0.y)) as f32)
+            .filter(|&g| g >= min_dy && g <= max_dy)
+            .collect();
+        gaps.sort_by(|a, b| a.total_cmp(b));
+        let dy = if gaps.is_empty() {
+            image.height as f32 * 0.111
+        } else {
+            gaps[gaps.len() / 2]
+        };
+        let dy_key = (dy / 4.0).round() as u32 * 4;
+        let item_icons = self.item_icons.get_or_insert_with(|| {
+            let mut loaded = Vec::new();
+            read_icons_in(&dir.join("items"), false, &mut loaded);
+            loaded
+        });
+        if item_icons.is_empty() {
+            return Vec::new();
+        }
+        let rebuild = self.item_matcher.as_ref().is_none_or(|(k, _)| *k != dy_key);
+        if rebuild {
+            let sizes = [dy * 0.31, dy * 0.35, dy * 0.39];
+            self.item_matcher = Some((dy_key, ItemMatcher::new(item_icons, &sizes, 0.5)));
+        }
+        let Some((_, matcher)) = self.item_matcher.as_ref() else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for (l, sp) in rows {
+            let x0 = l.x.saturating_add((dy * 1.02).round() as u32);
+            let y0 = l.y.saturating_add((dy * 0.14).round() as u32);
+            let w = (dy * 0.72).round() as u32;
+            let h = (dy * 0.68).round() as u32;
+            if x0 >= image.width || y0 >= image.height {
+                continue;
+            }
+            let rect = PixelRect {
+                x: x0,
+                y: y0,
+                width: w.min(image.width - x0),
+                height: h.min(image.height - y0),
+            };
+            if rect.width < 20 || rect.height < 20 {
+                continue;
+            }
+            let crop = image.crop(rect);
+            let ranked = matcher.rank(&crop, 3);
+            if is_sure_item(&ranked) {
+                let slug = &ranked[0].name;
+                let norm_slug = duelnote_battle::names::normalize(slug);
+                if let Some(canonical) = items
+                    .iter()
+                    .find(|it| duelnote_battle::names::normalize(it) == norm_slug)
+                {
+                    found.push((sp, canonical.clone()));
+                }
+            }
+        }
+        found
     }
 
     /// Reads a team member's summary screen, and the member it's for.

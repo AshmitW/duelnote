@@ -374,6 +374,219 @@ impl IconMatcher {
     }
 }
 
+/// Minimum combined score for a Box held-item icon match.
+const SURE_ITEM_SCORE: f32 = 0.78;
+/// Minimum lead over the second-best item icon.
+const SURE_ITEM_MARGIN: f32 = 0.04;
+/// Minimum per-channel spatial standard deviation so flat empty cards
+/// (white or bright green) are never mistaken for an item icon.
+const MIN_ITEM_SPATIAL_STD: f32 = 16.0;
+
+/// Whether the top held-item icon match is confident enough to accept.
+pub fn is_sure_item(ranked: &[IconMatch]) -> bool {
+    let Some(best) = ranked.first() else {
+        return false;
+    };
+    let rival = ranked.get(1);
+    best.score >= SURE_ITEM_SCORE && rival.is_none_or(|r| best.score - r.score >= SURE_ITEM_MARGIN)
+}
+
+struct ColourTemplate {
+    w: usize,
+    h: usize,
+    /// `(offset_in_template, [r, g, b])` for opaque pixels (`alpha > 160`).
+    points: Vec<(usize, [f32; 3])>,
+    /// Flattened `(rgb - global_mean)` for normalized cross-correlation.
+    centered: Vec<f32>,
+    norm: f32,
+}
+
+impl ColourTemplate {
+    fn new(icon: &IconRgba, size: u32) -> Option<Self> {
+        if size < 4 || icon.width == 0 || icon.height == 0 {
+            return None;
+        }
+        // Crop transparent margins so padded Mega Stones (128x128 with margin)
+        // scale identically to tight regular items (48x48).
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (icon.width, icon.height, 0u32, 0u32);
+        let px = icon.rgba.as_chunks::<4>().0;
+        for y in 0..icon.height {
+            for x in 0..icon.width {
+                if px[(y * icon.width + x) as usize][3] > 32 {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if min_x > max_x || min_y > max_y {
+            return None;
+        }
+        let cw = max_x - min_x + 1;
+        let ch = max_y - min_y + 1;
+        let mut rgb = Vec::with_capacity((cw * ch * 3) as usize);
+        let mut alpha = Vec::with_capacity((cw * ch * 3) as usize);
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let p = px[(y * icon.width + x) as usize];
+                rgb.extend_from_slice(&[p[0], p[1], p[2]]);
+                alpha.extend_from_slice(&[p[3], p[3], p[3]]);
+            }
+        }
+        let scale = size as f32 / cw.max(ch) as f32;
+        let nw = (cw as f32 * scale).round().max(1.) as u32;
+        let nh = (ch as f32 * scale).round().max(1.) as u32;
+        let img = Image::new(cw, ch, rgb).resize(nw, nh);
+        let mask = Image::new(cw, ch, alpha).resize(nw, nh);
+        let (w, h) = (nw as usize, nh as usize);
+        let img_px = img.rgb.as_chunks::<3>().0;
+        let mask_px = mask.rgb.as_chunks::<3>().0;
+        let mut points = Vec::new();
+        for i in 0..w * h {
+            if mask_px[i][0] > 160 {
+                let p = img_px[i];
+                points.push((i, [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]));
+            }
+        }
+        if points.len() < 16 {
+            return None;
+        }
+        let total = (points.len() * 3) as f32;
+        let mean = points.iter().map(|(_, c)| c[0] + c[1] + c[2]).sum::<f32>() / total;
+        let mut centered = Vec::with_capacity(points.len() * 3);
+        let mut norm_sq = 0f32;
+        for (_, c) in &points {
+            for &ch_val in c {
+                let d = ch_val - mean;
+                centered.push(d);
+                norm_sq += d * d;
+            }
+        }
+        let norm = norm_sq.sqrt();
+        (norm > 1e-3).then_some(ColourTemplate {
+            w,
+            h,
+            points,
+            centered,
+            norm,
+        })
+    }
+
+    fn score(&self, crop: &Image, ox: usize, oy: usize) -> f32 {
+        let cw = crop.width as usize;
+        let px = crop.rgb.as_chunks::<3>().0;
+        let n = self.points.len() as f32;
+        let mut sum_ch = [0f32; 3];
+        let mut sum_sq_ch = [0f32; 3];
+        let mut mad = 0f32;
+        let mut dot = 0f32;
+        for (idx, &(i, tc)) in self.points.iter().enumerate() {
+            let (x, y) = (i % self.w, i / self.w);
+            let p = px[(oy + y) * cw + ox + x];
+            let pc = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+            for k in 0..3 {
+                sum_ch[k] += pc[k];
+                sum_sq_ch[k] += pc[k] * pc[k];
+                mad += (pc[k] - tc[k]).abs();
+                dot += self.centered[idx * 3 + k] * pc[k];
+            }
+        }
+        // Reject uniform card backgrounds (both white and bright green).
+        let spatial_var = (0..3)
+            .map(|k| (sum_sq_ch[k] - sum_ch[k] * sum_ch[k] / n).max(0.) / n)
+            .sum::<f32>()
+            / 3.;
+        if spatial_var.sqrt() < MIN_ITEM_SPATIAL_STD {
+            return 0.;
+        }
+        let total = n * 3.;
+        let sum_all = sum_ch[0] + sum_ch[1] + sum_ch[2];
+        let sum_sq_all = sum_sq_ch[0] + sum_sq_ch[1] + sum_sq_ch[2];
+        let var = sum_sq_all - sum_all * sum_all / total;
+        if var <= 1e-3 {
+            return 0.;
+        }
+        let ncc = dot / (self.norm * var.sqrt());
+        let closeness = 1. - mad / (total * 255.);
+        (0.65 * ncc + 0.35 * closeness).max(0.)
+    }
+}
+
+/// Colour-aware matcher for un-tinted held-item icons on the Box left rail.
+/// Mega Stones and Berries share identical silhouettes, so matching uses
+/// masked RGB normalized cross-correlation and direct colour closeness.
+pub struct ItemMatcher {
+    items: Vec<(String, Vec<ColourTemplate>)>,
+    shrink: f32,
+}
+
+impl ItemMatcher {
+    pub fn new(icons: &[IconRgba], sizes: &[f32], shrink: f32) -> Self {
+        let items = icons
+            .iter()
+            .filter_map(|icon| {
+                let templates: Vec<ColourTemplate> = sizes
+                    .iter()
+                    .filter_map(|s| ColourTemplate::new(icon, (s * shrink).round() as u32))
+                    .collect();
+                (!templates.is_empty()).then(|| (icon.name.clone(), templates))
+            })
+            .collect();
+        ItemMatcher { items, shrink }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn rank(&self, crop: &Image, top: usize) -> Vec<IconMatch> {
+        let w = (crop.width as f32 * self.shrink).round().max(1.) as u32;
+        let h = (crop.height as f32 * self.shrink).round().max(1.) as u32;
+        let small = crop.resize(w, h);
+        let (cw, ch) = (small.width as usize, small.height as usize);
+        let mut ranked: Vec<IconMatch> = matching_pool().install(|| {
+            self.items
+                .par_iter()
+                .map(|(name, templates)| {
+                    let mut best = 0f32;
+                    for t in templates {
+                        if t.w > cw || t.h > ch {
+                            continue;
+                        }
+                        let (max_x, max_y) = (cw - t.w, ch - t.h);
+                        let mut coarse = (0f32, 0, 0);
+                        for oy in (0..=max_y).step_by(2) {
+                            for ox in (0..=max_x).step_by(2) {
+                                let s = t.score(&small, ox, oy);
+                                if s > coarse.0 {
+                                    coarse = (s, ox, oy);
+                                }
+                            }
+                        }
+                        best = best.max(coarse.0);
+                        if coarse.0 > 0.4 {
+                            let (cx, cy) = (coarse.1, coarse.2);
+                            for oy in cy.saturating_sub(1)..=(cy + 1).min(max_y) {
+                                for ox in cx.saturating_sub(1)..=(cx + 1).min(max_x) {
+                                    best = best.max(t.score(&small, ox, oy));
+                                }
+                            }
+                        }
+                    }
+                    IconMatch {
+                        name: name.clone(),
+                        score: best,
+                    }
+                })
+                .collect()
+        });
+        ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
+        ranked.truncate(top);
+        ranked
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +700,61 @@ mod tests {
         assert_eq!(ranked.len(), 2);
         assert_eq!(ranked[0].name, "incineroar", "{ranked:?}");
         assert!(is_sure(&ranked), "{ranked:?}");
+    }
+
+    #[test]
+    fn item_matcher_distinguishes_same_shape_by_colour_and_rejects_blank_cards() {
+        let marble = |name: &str, core: [u8; 3], rim: [u8; 3]| -> IconRgba {
+            let (w, h) = (32, 32);
+            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let dx = x as i32 - 16;
+                    let dy = y as i32 - 16;
+                    let d2 = dx * dx + dy * dy;
+                    if d2 < 49 {
+                        rgba.extend_from_slice(&[core[0], core[1], core[2], 255]);
+                    } else if d2 < 144 {
+                        rgba.extend_from_slice(&[rim[0], rim[1], rim[2], 255]);
+                    } else {
+                        rgba.extend_from_slice(&[0, 0, 0, 0]);
+                    }
+                }
+            }
+            IconRgba {
+                name: name.into(),
+                width: w,
+                height: h,
+                rgba,
+            }
+        };
+        let slowbronite = marble("slowbronite", [240, 120, 160], [250, 220, 190]);
+        let charizardite = marble("charizardite-y", [240, 60, 30], [250, 200, 40]);
+        let matcher = ItemMatcher::new(&[slowbronite.clone(), charizardite], &[24.], 1.);
+
+        // Draw slowbronite on a bright lime-green selected Box card.
+        let (cw, ch) = (44u32, 44u32);
+        let mut rgb = Vec::with_capacity((cw * ch * 3) as usize);
+        for y in 0..ch {
+            for x in 0..cw {
+                let (ix, iy) = (x.wrapping_sub(6), y.wrapping_sub(6));
+                if ix < slowbronite.width && iy < slowbronite.height {
+                    let p = ((iy * slowbronite.width + ix) * 4) as usize;
+                    if slowbronite.rgba[p + 3] > 128 {
+                        rgb.extend_from_slice(&slowbronite.rgba[p..p + 3]);
+                        continue;
+                    }
+                }
+                rgb.extend_from_slice(&[155, 220, 45]);
+            }
+        }
+        let ranked = matcher.rank(&Image::new(cw, ch, rgb), 2);
+        assert_eq!(ranked[0].name, "slowbronite", "{ranked:?}");
+        assert!(is_sure_item(&ranked), "{ranked:?}");
+
+        // A blank bright-green card with no item must never match.
+        let blank = Image::new(cw, ch, [155u8, 220, 45].repeat((cw * ch) as usize));
+        let blank_ranked = matcher.rank(&blank, 2);
+        assert!(!is_sure_item(&blank_ranked), "{blank_ranked:?}");
     }
 }

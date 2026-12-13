@@ -235,6 +235,16 @@ impl IconCache {
         None
     }
 
+    /// Path to a cached held-item picture (`"Choice Scarf"` -> `items/choice-scarf.png`).
+    pub fn item_path(&self, item: &str) -> Option<PathBuf> {
+        let stem = slugify(item);
+        if stem.is_empty() {
+            return None;
+        }
+        let file = self.dir.join("items").join(format!("{stem}.png"));
+        file.is_file().then_some(file)
+    }
+
     /// Deletes the cache, for a refresh or when the user turns icons off.
     pub fn clear(&self) -> Result<(), IconError> {
         match std::fs::remove_dir_all(&self.dir) {
@@ -416,8 +426,9 @@ mod tests {
     fn manifest_is_pinned_and_complete() {
         let m = IconManifest::builtin();
         assert_eq!(m.commit.len(), 40);
-        assert_eq!(m.icons.len(), 848);
+        assert_eq!(m.icons.len(), 1026);
         assert_eq!(m.icons.iter().filter(|e| e.is_shiny()).count(), 424);
+        assert_eq!(m.icons.iter().filter(|e| e.is_item()).count(), 178);
         assert!(
             m.icons
                 .iter()
@@ -426,14 +437,25 @@ mod tests {
         assert!(
             m.icons
                 .iter()
-                .any(|e| !e.is_shiny() && e.name() == "garchomp")
+                .any(|e| !e.is_shiny() && !e.is_item() && e.name() == "garchomp")
         );
         assert!(
             m.icons
                 .iter()
                 .any(|e| e.is_shiny() && e.name() == "incineroar")
         );
+        assert!(
+            m.icons
+                .iter()
+                .any(|e| e.is_item() && e.name() == "slowbronite")
+        );
         let cache = IconCache::new("/tmp/icon-cache-layout-test");
+        let item = m
+            .icons
+            .iter()
+            .find(|e| e.is_item() && e.name() == "choice-scarf")
+            .unwrap();
+        assert!(cache.file(item).ends_with("items/choice-scarf.png"));
         let normal = m
             .icons
             .iter()

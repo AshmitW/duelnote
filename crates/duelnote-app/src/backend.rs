@@ -965,6 +965,22 @@ impl Backend for StoreBackend {
         self.scan.lock().map(|s| s.data()).unwrap_or_default()
     }
 
+    fn scan_remove(&self, species: &str) -> ScanData {
+        let Ok(mut s) = self.scan.lock() else {
+            return ScanData::default();
+        };
+        s.remove(species);
+        s.data()
+    }
+
+    fn scan_clear(&self) -> ScanData {
+        let Ok(mut s) = self.scan.lock() else {
+            return ScanData::default();
+        };
+        s.clear();
+        s.data()
+    }
+
     fn practice(&self, id: i64) -> Option<PracticeData> {
         crate::diag::line(&format!("practice: opened battle {id}"));
         let (summary, events, team) = {

@@ -214,6 +214,15 @@ pub trait Backend {
     fn scan_state(&self) -> ScanData {
         ScanData::default()
     }
+    /// Removes one scanned Pokémon from the current team scan.
+    fn scan_remove(&self, species: &str) -> ScanData {
+        let _ = species;
+        self.scan_state()
+    }
+    /// Clears all scanned Pokémon while keeping the team scan running.
+    fn scan_clear(&self) -> ScanData {
+        self.scan_state()
+    }
     /// A stored battle as turns to practise, when its team is known.
     fn practice(&self, id: i64) -> Option<PracticeData> {
         let _ = id;

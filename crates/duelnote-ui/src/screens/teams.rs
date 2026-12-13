@@ -844,6 +844,10 @@ impl TeamsView {
 
     fn scan_panel(&self, d: &ScanData, cx: &mut Context<Self>) -> AnyElement {
         let cancel = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.stop_scan(cx));
+        let clear = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+            this.scan = Some(this.backend.scan_clear());
+            cx.notify();
+        });
         let paste = d.paste.clone();
         let save = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
             this.stop_scan(cx);
@@ -878,9 +882,9 @@ impl TeamsView {
             .child(
                 div()
                     .type_style(text::CAPTION, text::REGULAR, color::SOFT)
-                    .child("Open Box → Check Summary or Team Preview → Show Summary in the game and flip through your six. Duelnote reads each one's moves, ability, held item, nature and Stat Points, then opens the builder to review before saving."),
+                    .child("Open Box for held items, then flip through Check Summary (or Show Summary) for moves, ability, nature and Stat Points."),
             )
-            .children(d.members.iter().map(|m| {
+            .children(d.members.iter().enumerate().map(|(idx, m)| {
                 let mut sub = Vec::new();
                 if let Some(a) = &m.ability {
                     sub.push(a.clone());
@@ -889,11 +893,16 @@ impl TeamsView {
                     sub.push(it.clone());
                 }
                 let sub_line = (!sub.is_empty()).then(|| sub.join(" · "));
+                let sp_remove = m.species.clone();
+                let on_remove = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                    this.scan = Some(this.backend.scan_remove(&sp_remove));
+                    cx.notify();
+                });
                 div()
                     .flex()
                     .items_center()
-                    .gap(space::S4)
-                    .px(space::S4)
+                    .gap(space::S3)
+                    .px(space::S3)
                     .py(space::S3)
                     .child(MemberChip::new(Some(m.species.clone())))
                     .child(
@@ -920,6 +929,18 @@ impl TeamsView {
                     .child(tick(m.item.is_some(), "Item"))
                     .child(tick(m.stats, "Stats"))
                     .child(tick(m.moves, "Moves"))
+                    .child(
+                        div()
+                            .id(("scan-remove", idx))
+                            .cursor_pointer()
+                            .px(space::S2)
+                            .py(space::S1)
+                            .rounded(radius::PILL)
+                            .type_style(text::CAPTION, text::STRONG, color::SOFT)
+                            .hover(|s| s.bg(color::HOVER_ON_VEIL).text_color(color::TEXT))
+                            .on_click(on_remove)
+                            .child("×"),
+                    )
             }))
             .child(div().flex_1())
             .child(
@@ -930,10 +951,16 @@ impl TeamsView {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(space::S3)
                     .child(Button::new("scan-cancel", "Cancel").compact().on_click(cancel))
                     .when(!d.members.is_empty(), |el| {
                         el.child(
+                            Button::new("scan-clear", "Clear all")
+                                .compact()
+                                .on_click(clear),
+                        )
+                        .child(
                             Button::new("scan-save", "Review & save")
                                 .primary()
                                 .compact()

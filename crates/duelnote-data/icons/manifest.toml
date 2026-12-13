@@ -4243,3 +4243,893 @@ size = 22413
 path = "sprites/shiny/zoroark.png"
 hash = "300cb3610920e3f8ad7c2442072cbbfdff3e31d8"
 size = 19515
+
+[[icons]]
+path = "items/abomasite.png"
+hash = "9035a3443576ac662baec7c15be6e7d48f646e45"
+size = 11977
+
+[[icons]]
+path = "items/absolite-z.png"
+hash = "9827f3defd8b904c7fc0b9f4e7be3092b80597fe"
+size = 15099
+
+[[icons]]
+path = "items/absolite.png"
+hash = "70a203ea84955e921144a9f0c3d5a4caf1323fa5"
+size = 12625
+
+[[icons]]
+path = "items/adrenaline-orb.png"
+hash = "5ae3d90417882b5a9f5b4cc1a5801515e7a641a5"
+size = 2997
+
+[[icons]]
+path = "items/aerodactylite.png"
+hash = "45cc2a5091e27fb4d78610b5990b63c24ad58775"
+size = 12391
+
+[[icons]]
+path = "items/aggronite.png"
+hash = "24a264405e939b0d72bb291154fc3ab98fc83789"
+size = 11780
+
+[[icons]]
+path = "items/air-balloon.png"
+hash = "188a4614f80416a8ad4f43f912ed6bd6208675b3"
+size = 2313
+
+[[icons]]
+path = "items/alakazite.png"
+hash = "1aba902fc9549b1aece8302d08f2ef1b22b28de8"
+size = 12198
+
+[[icons]]
+path = "items/altarianite.png"
+hash = "0f72cf0ac859b6f8d92fb4f880ccde5c997659a2"
+size = 11904
+
+[[icons]]
+path = "items/ampharosite.png"
+hash = "eb99de625bb74bd3e376dc8d2d0f25b0d9540c1b"
+size = 12537
+
+[[icons]]
+path = "items/aspear-berry.png"
+hash = "4d62337785c5a2a73efe322f774243a711f08527"
+size = 3634
+
+[[icons]]
+path = "items/assault-vest.png"
+hash = "86a7847f8da4172092e40343a5143e828809124a"
+size = 4384
+
+[[icons]]
+path = "items/audinite.png"
+hash = "5c9b41a3135522237550772a6defae71ecbb762b"
+size = 11572
+
+[[icons]]
+path = "items/babiri-berry.png"
+hash = "90951266ac8abc3fcdcab143d53df31b48c9b80e"
+size = 4077
+
+[[icons]]
+path = "items/banettite.png"
+hash = "fc03ae4211675f29b7d2806a14f4e42dd232166a"
+size = 12396
+
+[[icons]]
+path = "items/barbaracite.png"
+hash = "fa4d78c9a762492d280defaadcd80b9763ebf613"
+size = 12579
+
+[[icons]]
+path = "items/baxcalibrite.png"
+hash = "15a60c563502f319ea1680c664f6e7a0124a20fa"
+size = 13889
+
+[[icons]]
+path = "items/beedrillite.png"
+hash = "8079ec1e6066f19f417b4c0ff9d381f5b6e5ced9"
+size = 12558
+
+[[icons]]
+path = "items/big-root.png"
+hash = "072176ba72247e314e8cdcf1a98a35a69fed12fd"
+size = 4641
+
+[[icons]]
+path = "items/binding-band.png"
+hash = "dc4ba706135c1e6c5db7517d2f8a9d94a542edc7"
+size = 3801
+
+[[icons]]
+path = "items/black-belt.png"
+hash = "e8ed68788a37d90ba31d003e9b2e20a9d119f098"
+size = 2927
+
+[[icons]]
+path = "items/black-glasses.png"
+hash = "094f074a79ba6c9924596fe959a1418801ad1e70"
+size = 2687
+
+[[icons]]
+path = "items/blastoisinite.png"
+hash = "ce65be2d5d5b4d880c52ba80327cb65c415f2404"
+size = 12410
+
+[[icons]]
+path = "items/blazikenite.png"
+hash = "8b831d29bf357b0b688370c3636be82f45dd0353"
+size = 13204
+
+[[icons]]
+path = "items/bright-powder.png"
+hash = "13da14ae9e7e20725fb10b5c91289615f2fd5804"
+size = 3555
+
+[[icons]]
+path = "items/cameruptite.png"
+hash = "c6f1c0de54d474d2787ec48139914ef0c1e9da85"
+size = 12412
+
+[[icons]]
+path = "items/chandelurite.png"
+hash = "2aa528a6b4d74e316261780052b866010129c65c"
+size = 12202
+
+[[icons]]
+path = "items/charcoal.png"
+hash = "3ca41efa640ef8b5f32f30fd8762c3414d5f5bcc"
+size = 3061
+
+[[icons]]
+path = "items/charizardite-x.png"
+hash = "5dff48e00ae8977ccb7442628f04d1b93be4c2a5"
+size = 12612
+
+[[icons]]
+path = "items/charizardite-y.png"
+hash = "e2dab33a9464b8eb86c6d397dfa58896158e4314"
+size = 12275
+
+[[icons]]
+path = "items/charti-berry.png"
+hash = "dcbea431b1131353dbc23f8f3dc784af5b7b782a"
+size = 3488
+
+[[icons]]
+path = "items/cheri-berry.png"
+hash = "e4a14f0442935301a4481cee2da26742d3bfd49b"
+size = 3493
+
+[[icons]]
+path = "items/chesnaughtite.png"
+hash = "6a982fae870efdad035d5fa7ce5251ade112da08"
+size = 12337
+
+[[icons]]
+path = "items/chesto-berry.png"
+hash = "11f886507f07d82333c6fc81d806cbc12d6b0917"
+size = 3077
+
+[[icons]]
+path = "items/chilan-berry.png"
+hash = "c45177fe2d2fac0e4847944a2b420c85958ae9c1"
+size = 3215
+
+[[icons]]
+path = "items/chimechite.png"
+hash = "effbcdaa9e197c1d439e5b3e485bfedcfa124433"
+size = 12330
+
+[[icons]]
+path = "items/choice-band.png"
+hash = "cbd6c9b8d7c75b4d24d3729939ab10dbcba08c23"
+size = 4100
+
+[[icons]]
+path = "items/choice-scarf.png"
+hash = "990eaa9a6c0e6e8c90075261357306f5de097914"
+size = 3119
+
+[[icons]]
+path = "items/choice-specs.png"
+hash = "a77282fa27e111b7ecb2ff7c6bf2792e7c5405e7"
+size = 3615
+
+[[icons]]
+path = "items/chople-berry.png"
+hash = "0a312d8fb058f8ca9682dea84e6a6fd5f4a3fa2a"
+size = 3426
+
+[[icons]]
+path = "items/clefablite.png"
+hash = "70c054707e94786b10af40e981ca9eb62dd8248c"
+size = 12302
+
+[[icons]]
+path = "items/coba-berry.png"
+hash = "f166aab3ffe82cbb4715334a372e80415ff034c3"
+size = 3265
+
+[[icons]]
+path = "items/colbur-berry.png"
+hash = "8b5f735dadbdcd0ab909cc4ca90737eb7977f874"
+size = 3478
+
+[[icons]]
+path = "items/crabominite.png"
+hash = "988efbdb24d46fccbaa386f515aada30946c02a0"
+size = 11023
+
+[[icons]]
+path = "items/damp-rock.png"
+hash = "e4556ba97a80c7148f768f25eb3f2f42a615f17e"
+size = 4407
+
+[[icons]]
+path = "items/delphoxite.png"
+hash = "a9da9802d52cee984ade7e66f572a9d652f8cb26"
+size = 11599
+
+[[icons]]
+path = "items/dragalgite.png"
+hash = "797b7c1e53267b377f5e50396db2e33bf5ea638b"
+size = 13762
+
+[[icons]]
+path = "items/dragon-fang.png"
+hash = "c952029233607a43b7e29293df47ccd48d9e159e"
+size = 2893
+
+[[icons]]
+path = "items/dragoninite.png"
+hash = "b8769e0a979450a17b8837a2329fe76b1496fcbb"
+size = 12307
+
+[[icons]]
+path = "items/drampanite.png"
+hash = "8c82dd4b55523418906db91a8ad2cbbd10ee23f0"
+size = 12172
+
+[[icons]]
+path = "items/eelektrossite.png"
+hash = "e59ffb119c060019d2d533de0e342101e49469f6"
+size = 12240
+
+[[icons]]
+path = "items/eject-button.png"
+hash = "fc3b07db31c77b4b2e4bf9d5cb09a00d3eba37c1"
+size = 3860
+
+[[icons]]
+path = "items/electric-seed.png"
+hash = "310c475e4bf120ee36fd4624bd2703f03c01347e"
+size = 3520
+
+[[icons]]
+path = "items/emboarite.png"
+hash = "8277c2746d3cd5beb1309e78467108e677c6f22a"
+size = 11939
+
+[[icons]]
+path = "items/excadrite.png"
+hash = "db0bf1488c081a263e0df3d8e294c58ac8bafbfd"
+size = 11489
+
+[[icons]]
+path = "items/expert-belt.png"
+hash = "43b9c61171600d58f02a82606f0861a8de8534db"
+size = 3700
+
+[[icons]]
+path = "items/fairy-feather.png"
+hash = "7f239c312f8ccdd46d7c00285c99940ff7300ad6"
+size = 2494
+
+[[icons]]
+path = "items/falinksite.png"
+hash = "fb274aaed1f47c47b113324575f010de6c5403b2"
+size = 13686
+
+[[icons]]
+path = "items/feraligite.png"
+hash = "11662b5962deb7064f041a6c9d8ec6d7133d04a2"
+size = 12577
+
+[[icons]]
+path = "items/flame-orb.png"
+hash = "321fc6fbaef12a1bf5d0b754deebd53476019560"
+size = 4470
+
+[[icons]]
+path = "items/floettite.png"
+hash = "af9c5b21472c4f20b0dabcf64ff1443221f441ee"
+size = 11082
+
+[[icons]]
+path = "items/focus-band.png"
+hash = "cdbf1b3009d495d4de4d44e4ba05c6b689f41812"
+size = 3447
+
+[[icons]]
+path = "items/focus-sash.png"
+hash = "73304d05d0da12d4db9dd1085829a6af879f4e0c"
+size = 3244
+
+[[icons]]
+path = "items/froslassite.png"
+hash = "1f1f37ceee2af3876ee751fd7e234d20628f117d"
+size = 11894
+
+[[icons]]
+path = "items/galladite.png"
+hash = "8883d96a14cf013dfb1c29302bc9693ce7ef9dc0"
+size = 12475
+
+[[icons]]
+path = "items/garchompite-z.png"
+hash = "950b59e8317526dca6ce4e63f399069066977ee3"
+size = 12747
+
+[[icons]]
+path = "items/garchompite.png"
+hash = "ffe95538767fc97c3ff2e5a73eb4a4fd50f168d8"
+size = 11813
+
+[[icons]]
+path = "items/gardevoirite.png"
+hash = "7d317cb9dfaf1d9be9d5897166c38088c4e697a1"
+size = 12467
+
+[[icons]]
+path = "items/gengarite.png"
+hash = "eeec70d047fb54b5eeb99c3311e63eee1720db8f"
+size = 12313
+
+[[icons]]
+path = "items/glalitite.png"
+hash = "2392cad5749766e7d9b4f5581ca3c19a4c794684"
+size = 12535
+
+[[icons]]
+path = "items/glimmoranite.png"
+hash = "4c1b62c53228ff6820f4e94f811176c95d8c9354"
+size = 12444
+
+[[icons]]
+path = "items/golisopite.png"
+hash = "ff303a378a9fe7581cbf7187699e9326927cb928"
+size = 13090
+
+[[icons]]
+path = "items/golurkite.png"
+hash = "defb8490ea5911fdabad5735df3730801f68cdfc"
+size = 12354
+
+[[icons]]
+path = "items/grassy-seed.png"
+hash = "48856de0a8850cada6e78529db6f70682e2578d8"
+size = 3473
+
+[[icons]]
+path = "items/greninjite.png"
+hash = "7732e160a702e5801503be4c9cf61e3885306119"
+size = 12530
+
+[[icons]]
+path = "items/gyaradosite.png"
+hash = "b5149b712f6af528c1459d225064f75af203ba24"
+size = 12674
+
+[[icons]]
+path = "items/haban-berry.png"
+hash = "4049a11fc4a2954f127abb977793f8807b032106"
+size = 2974
+
+[[icons]]
+path = "items/hard-stone.png"
+hash = "041989658f12812538bdfaefd7cc09d53d75b645"
+size = 2198
+
+[[icons]]
+path = "items/hawluchanite.png"
+hash = "03b35ef354ff216c9d81bbb297ebb4770ccb5d30"
+size = 12680
+
+[[icons]]
+path = "items/heat-rock.png"
+hash = "5898857321be2b39187959f2506f8ec3ca73f076"
+size = 4014
+
+[[icons]]
+path = "items/heatranite.png"
+hash = "4b93a6b5ec27f07b53cfe4c88c50cedf94c383bd"
+size = 13505
+
+[[icons]]
+path = "items/heracronite.png"
+hash = "243c5bf64076d1eda8dd3ce7300e52396411d0a5"
+size = 12247
+
+[[icons]]
+path = "items/houndoominite.png"
+hash = "e7d93eb6ce46d858a73d7aa42ecd1c00681e172b"
+size = 12348
+
+[[icons]]
+path = "items/icy-rock.png"
+hash = "c569bdf47789d5f8fa29c270669a9be04c4ad2a8"
+size = 3790
+
+[[icons]]
+path = "items/iron-ball.png"
+hash = "a0a12968342a42d0c44e1fce31561334f1071875"
+size = 2876
+
+[[icons]]
+path = "items/kangaskhanite.png"
+hash = "1172fe93a265109b5e009fd651e7ecab54ac19dd"
+size = 12611
+
+[[icons]]
+path = "items/kasib-berry.png"
+hash = "0bc207612b7f737ed25e346172eb97018ca7087d"
+size = 3188
+
+[[icons]]
+path = "items/kebia-berry.png"
+hash = "f0915dfdbe26d7ffd03d0bcaee01fbaf8ca58976"
+size = 3240
+
+[[icons]]
+path = "items/kings-rock.png"
+hash = "2e5e2a510760781eb00dffcee555f6b7653ffc84"
+size = 3397
+
+[[icons]]
+path = "items/latiasite.png"
+hash = "a703f2f94510d9d67e1aeba73e61b04bfe15b7f8"
+size = 13093
+
+[[icons]]
+path = "items/latiosite.png"
+hash = "1730f565194e93e79202b4eedd34984360818d17"
+size = 12866
+
+[[icons]]
+path = "items/leek.png"
+hash = "ee241ffbed62b39c7d09bed06eac81fd4d28ef1e"
+size = 2634
+
+[[icons]]
+path = "items/leftovers.png"
+hash = "7f5620bb3edac63c8972ae4cbd19eb86d3bb997b"
+size = 3328
+
+[[icons]]
+path = "items/leppa-berry.png"
+hash = "7feaa5a960942c8148a367c98f646d7ad4b500da"
+size = 3576
+
+[[icons]]
+path = "items/life-orb.png"
+hash = "379131098ece1e48f5971b3a4649a7d4c647974e"
+size = 4634
+
+[[icons]]
+path = "items/light-ball.png"
+hash = "4ea2bd35f679fdf9dc1ab1ac04e7080f3fda4aef"
+size = 4163
+
+[[icons]]
+path = "items/light-clay.png"
+hash = "2bafae2871400a3697401ffc892b561af1b5f890"
+size = 3800
+
+[[icons]]
+path = "items/lopunnite.png"
+hash = "9aedbd0ca4cd0d5d7c46f42dbdd2dbc077d112f7"
+size = 12337
+
+[[icons]]
+path = "items/lucarionite-z.png"
+hash = "fb8452b0dea722ee8c1513875c1841e68ad5bbca"
+size = 13920
+
+[[icons]]
+path = "items/lucarionite.png"
+hash = "7c500fcef2a01e1779206ec81dfaba778c4b843f"
+size = 12454
+
+[[icons]]
+path = "items/lum-berry.png"
+hash = "c9368e8d8da03021db76d0640493dec5a1db08bf"
+size = 3144
+
+[[icons]]
+path = "items/magnet.png"
+hash = "20b0fa92849beaa5a6916fd48c0b570b07a729b4"
+size = 2523
+
+[[icons]]
+path = "items/malamarite.png"
+hash = "e334499f70ddea337bc9febb218ef5ecc66c3a03"
+size = 13619
+
+[[icons]]
+path = "items/manectite.png"
+hash = "81d6883292cbbcd3b1113404d32ae5bb0e9d48d5"
+size = 12537
+
+[[icons]]
+path = "items/mawilite.png"
+hash = "36085a6ecc8eb2c595aafb0820bff0298ff74092"
+size = 14204
+
+[[icons]]
+path = "items/medichamite.png"
+hash = "34370b6347d20b83079697e38f7a2746acab59b9"
+size = 12487
+
+[[icons]]
+path = "items/meganiumite.png"
+hash = "9a5f618bff8b3d82bb63d2361d2af6f8174937bc"
+size = 12354
+
+[[icons]]
+path = "items/mental-herb.png"
+hash = "afbb4c783701afc6df596f7f7ac7a8d13b751d23"
+size = 2890
+
+[[icons]]
+path = "items/meowsticite.png"
+hash = "87fcffd420b2d08a4ead4a228cd7fb1ec7308620"
+size = 11509
+
+[[icons]]
+path = "items/metagrossite.png"
+hash = "b3b40a5fbe0b84713db1641a02ca34c99a254e2a"
+size = 13548
+
+[[icons]]
+path = "items/metal-coat.png"
+hash = "329378f31e4b15f64163736adb8c2494ef0c6629"
+size = 3187
+
+[[icons]]
+path = "items/metronome.png"
+hash = "5550fc1a84b3693132409bc47515e00fac4c236b"
+size = 3639
+
+[[icons]]
+path = "items/miracle-seed.png"
+hash = "cea6a52836543e61ed5186bbbb63388cddca3328"
+size = 3537
+
+[[icons]]
+path = "items/mirror-herb.png"
+hash = "95732c58d51342c6e540d2525618d59ff0ae7858"
+size = 4591
+
+[[icons]]
+path = "items/misty-seed.png"
+hash = "06aa283c5ab7af139f09559214454377e14fc76e"
+size = 3511
+
+[[icons]]
+path = "items/muscle-band.png"
+hash = "5873ba432b266064a5e0765cd3392322d88e440f"
+size = 3578
+
+[[icons]]
+path = "items/mystic-water.png"
+hash = "a10e12d47d0720cebdbdadcfbfd7fb047847aa3d"
+size = 3863
+
+[[icons]]
+path = "items/never-melt-ice.png"
+hash = "b7400bb4f942a965b9da014f9fc7f957d6e19f10"
+size = 3391
+
+[[icons]]
+path = "items/normal-gem.png"
+hash = "bb31509b6ea90006856794db457229219f5e2cdc"
+size = 2720
+
+[[icons]]
+path = "items/occa-berry.png"
+hash = "9a772f597e03a9c433e351063dca96b6eb849514"
+size = 3523
+
+[[icons]]
+path = "items/oran-berry.png"
+hash = "b9b0c20b2535dc5a53583ae7fd9296524888ddeb"
+size = 3093
+
+[[icons]]
+path = "items/passho-berry.png"
+hash = "497486f724e4df1db33efecb4913098181ca83e3"
+size = 3277
+
+[[icons]]
+path = "items/payapa-berry.png"
+hash = "f67b9b54e26fe16d2ae8f7f5c6f596bba614c1dc"
+size = 3149
+
+[[icons]]
+path = "items/pecha-berry.png"
+hash = "1decb3abcd8ea47e4a218b9f959a5d16f608d6db"
+size = 3232
+
+[[icons]]
+path = "items/persim-berry.png"
+hash = "1ce929abac5a25c4a6bcbc7b63484e6f187544de"
+size = 3322
+
+[[icons]]
+path = "items/pidgeotite.png"
+hash = "7fe370b85d758f69ec00772eebaf8d06e5a933e0"
+size = 12113
+
+[[icons]]
+path = "items/pinsirite.png"
+hash = "3c1a498973aaf491d27aa3396c584730ca0dac2c"
+size = 12128
+
+[[icons]]
+path = "items/poison-barb.png"
+hash = "167d95b27560fc71d651e71aae05c40fa0b09a4b"
+size = 2416
+
+[[icons]]
+path = "items/psychic-seed.png"
+hash = "0222778c519cb84f02500008907ad7171243eb8f"
+size = 3495
+
+[[icons]]
+path = "items/pyroarite.png"
+hash = "dc62e7e3a86a962b3e6decdc0fc58134098ae9c0"
+size = 13766
+
+[[icons]]
+path = "items/quick-claw.png"
+hash = "26be2b0c3601c9609f32ba6f6b5a24e58a5e5f68"
+size = 2858
+
+[[icons]]
+path = "items/raichunite-x.png"
+hash = "c6356e4b6d680561d552f47bdde14f5507d135e1"
+size = 13552
+
+[[icons]]
+path = "items/raichunite-y.png"
+hash = "3faf8ea47e2d8fdaa92c0839b54e82d004e37701"
+size = 13255
+
+[[icons]]
+path = "items/rawst-berry.png"
+hash = "8a9c82873e598bc29053ad79e608277b6de152f0"
+size = 3249
+
+[[icons]]
+path = "items/red-card.png"
+hash = "ec451f114df7f6bd97f654eac0e6e2f11b105323"
+size = 2013
+
+[[icons]]
+path = "items/rindo-berry.png"
+hash = "8b1c7c94fae6cb8e33d7be6ab1f930e61fadd8b4"
+size = 2889
+
+[[icons]]
+path = "items/rocky-helmet.png"
+hash = "d628222bf7db76678f7c0e4976da611d033e8bd3"
+size = 4251
+
+[[icons]]
+path = "items/roseli-berry.png"
+hash = "dd5388d0133f3e19f3fcec7959e5b7f93d74a3f8"
+size = 3954
+
+[[icons]]
+path = "items/sablenite.png"
+hash = "45a22dfcfc6f1c88d0bf650f8760fbd51c947e6c"
+size = 12211
+
+[[icons]]
+path = "items/salamencite.png"
+hash = "dd1ba577903147e4fc905bbe577eb439c5632245"
+size = 13222
+
+[[icons]]
+path = "items/sceptilite.png"
+hash = "5e4102f0585cbe20a5a35551ca7df7aa9597bc72"
+size = 13767
+
+[[icons]]
+path = "items/scizorite.png"
+hash = "0d0e342506fbb790c142684527fe02b57c5028d6"
+size = 12126
+
+[[icons]]
+path = "items/scolipite.png"
+hash = "b803a7b3da2afc65d4dc659a0ea912d9fd15f966"
+size = 13118
+
+[[icons]]
+path = "items/scope-lens.png"
+hash = "3b014b81f0fbdab7ff7cf92a55415e4232d1c031"
+size = 3503
+
+[[icons]]
+path = "items/scovillainite.png"
+hash = "a5edef5e4925c77bd78ab0024141c4432a3098ed"
+size = 12272
+
+[[icons]]
+path = "items/scraftinite.png"
+hash = "26b1a25aaedfc8c2ebcd59d696d8a6428b10b6dc"
+size = 12923
+
+[[icons]]
+path = "items/sharp-beak.png"
+hash = "bff0e83f6b585739c21ea505790ca58d13e669df"
+size = 3004
+
+[[icons]]
+path = "items/sharpedonite.png"
+hash = "9d2dcd871dc9db5d68daa47049656f50f750c1a7"
+size = 12590
+
+[[icons]]
+path = "items/shed-shell.png"
+hash = "9f288941e9319e47243f4ff42145f91b18824efd"
+size = 3937
+
+[[icons]]
+path = "items/shell-bell.png"
+hash = "da8819c94c7b86707c78902ebf4eb037fb104c01"
+size = 3269
+
+[[icons]]
+path = "items/shuca-berry.png"
+hash = "3a184563908591035d0b391dbd1e444a0ffb8640"
+size = 2687
+
+[[icons]]
+path = "items/silk-scarf.png"
+hash = "0812c93b6c416e19860ee05e5a04bd34d26e1149"
+size = 2928
+
+[[icons]]
+path = "items/silver-powder.png"
+hash = "c5039476517456556258e41f11b55605a8a9aeab"
+size = 2560
+
+[[icons]]
+path = "items/sitrus-berry.png"
+hash = "0f6d06d7de43d8f44f232dac0addab60d80f1822"
+size = 3621
+
+[[icons]]
+path = "items/skarmorite.png"
+hash = "2c447db26eacc62840c5113211fcf33d07e62fd0"
+size = 12398
+
+[[icons]]
+path = "items/slowbronite.png"
+hash = "92eaeccd144b6d78954b4cd628f2f9d1b9126455"
+size = 11881
+
+[[icons]]
+path = "items/smooth-rock.png"
+hash = "051abd9e1260721c5d94bad96615dde4523c675e"
+size = 3756
+
+[[icons]]
+path = "items/soft-sand.png"
+hash = "66074fdb7e7438d787e977bc05cbd6c4eb23c1ef"
+size = 3544
+
+[[icons]]
+path = "items/spell-tag.png"
+hash = "fbcb79e4ece6274f6bfb71d541f971b5ca19c476"
+size = 2761
+
+[[icons]]
+path = "items/staraptite.png"
+hash = "024164c0de12f2cd3389edc63912c33acc7da7a0"
+size = 13610
+
+[[icons]]
+path = "items/starminite.png"
+hash = "f8f264ea7c87c718ba1414c9b97780d82643822c"
+size = 12689
+
+[[icons]]
+path = "items/steelixite.png"
+hash = "cd88c1e8fbb1d80a9b61538aa1ce69df8adcf145"
+size = 12368
+
+[[icons]]
+path = "items/swampertite.png"
+hash = "481d4805e1647d3b9879ccf6fa318899c1ecbefe"
+size = 13798
+
+[[icons]]
+path = "items/tanga-berry.png"
+hash = "2aa0a39316bd58f390984885d58c36c2859e7d29"
+size = 3423
+
+[[icons]]
+path = "items/tatsugirinite.png"
+hash = "bb8f199b6f04a731cdb915e587da2501c719591d"
+size = 13340
+
+[[icons]]
+path = "items/terrain-extender.png"
+hash = "d91f2f94f4e40d3f3a4656bffe7edd9538c1abe6"
+size = 3594
+
+[[icons]]
+path = "items/toxic-orb.png"
+hash = "8dab3b0b7f1d9231d3040bcab5a2501f14ecd2d7"
+size = 4514
+
+[[icons]]
+path = "items/twisted-spoon.png"
+hash = "89e7134b114b5cfe4f252e8ffe9e860e96686d38"
+size = 2387
+
+[[icons]]
+path = "items/tyranitarite.png"
+hash = "8fa99d447fbea9875c03a8a9a6d7d85b7aaa819b"
+size = 12277
+
+[[icons]]
+path = "items/venusaurite.png"
+hash = "bdd212ed7585b8b57bf4b7521021773676a5470d"
+size = 12398
+
+[[icons]]
+path = "items/victreebelite.png"
+hash = "bfcc2badbf05ca29e2b3a9c30fde47c8eb60e213"
+size = 11965
+
+[[icons]]
+path = "items/wacan-berry.png"
+hash = "129a3212ebb2e1ff0d9a092023d681f07eed6581"
+size = 3485
+
+[[icons]]
+path = "items/weakness-policy.png"
+hash = "ab966288fdb356303c8f2eec2b7b1309d1b991ec"
+size = 3751
+
+[[icons]]
+path = "items/white-herb.png"
+hash = "fa359a03302cd752759998687070d66fc6ae91a5"
+size = 2631
+
+[[icons]]
+path = "items/wide-lens.png"
+hash = "3f313cc459f74353eb0e5121d548ccb6661f76a1"
+size = 3261
+
+[[icons]]
+path = "items/wise-glasses.png"
+hash = "eba2938a5b3ec8062f5ce759173f0672919ee67b"
+size = 2979
+
+[[icons]]
+path = "items/yache-berry.png"
+hash = "6e6847360b9ac9ebc0b7d9158c6ec7d233786335"
+size = 3444
+
+[[icons]]
+path = "items/zoom-lens.png"
+hash = "f38052444639daee499062ff354dfb5894b8a849"
+size = 3642

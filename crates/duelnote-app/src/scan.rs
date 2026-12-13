@@ -239,6 +239,20 @@ impl ScanState {
         }
     }
 
+    /// Removes one scanned member by species name.
+    pub fn remove(&mut self, species: &str) {
+        if let Some(at) = self.index_of(species) {
+            let removed = self.members.remove(at);
+            if self
+                .last
+                .as_deref()
+                .is_some_and(|l| normalize(l) == normalize(&removed.species))
+            {
+                self.last = self.members.last().map(|m| m.species.clone());
+            }
+        }
+    }
+
     /// Resets scanned members between battles.
     pub fn clear(&mut self) {
         self.members.clear();
@@ -451,5 +465,20 @@ mod tests {
         assert_eq!(scan.members.len(), 2);
         assert_eq!(scan.members[0].item.as_deref(), Some("Charizardite Y"));
         assert_eq!(scan.members[1].item.as_deref(), Some("Slowbronite"));
+    }
+
+    #[test]
+    fn remove_and_clear_update_scanned_members() {
+        let mut scan = ScanState::default();
+        scan.set_item("Slowbro", "Slowbronite".into(), true);
+        scan.set_item("Garchomp", "Choice Scarf".into(), true);
+        scan.last = Some("Garchomp".into());
+        scan.remove("Garchomp");
+        assert_eq!(scan.members.len(), 1);
+        assert_eq!(scan.members[0].species, "Slowbro");
+        assert_eq!(scan.last.as_deref(), Some("Slowbro"));
+        scan.clear();
+        assert!(scan.members.is_empty());
+        assert_eq!(scan.last, None);
     }
 }
