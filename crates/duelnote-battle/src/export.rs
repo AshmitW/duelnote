@@ -176,7 +176,12 @@ fn foe(state: &BattleState, side: Side) -> Option<String> {
     }
     let foes = state.side(side.other());
     let i = foes.active[0]?;
-    Some(ident(state, side.other(), &foes.team[i].name))
+    let m = &foes.team[i];
+    let shown = m.nickname.clone().unwrap_or_else(|| {
+        let base = m.name.split('-').next().unwrap_or(&m.name);
+        display(base)
+    });
+    Some(ident(state, side.other(), &shown))
 }
 
 fn message_lines(

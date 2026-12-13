@@ -127,7 +127,10 @@ impl ReviewView {
 
     fn act(&mut self, action: ReviewAction, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(f), Some(data)) = (self.on_action.clone(), &self.data) {
-            f(data.id, action, window, cx);
+            let id = data.id;
+            // Defer outside ReviewView's borrow: handling a fix synchronously
+            // reloads the battle and calls `review_view.update(...)`.
+            window.defer(cx, move |window, cx| f(id, action, window, cx));
         }
     }
 

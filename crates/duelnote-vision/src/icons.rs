@@ -105,17 +105,25 @@ fn colour_edges(image: &Image) -> Grey {
     Grey { w, h, px: out }
 }
 
-/// One icon at one scale: its edge values where the icon is solid.
+/// Masked zero-mean RGB pixels + L2 norm for untinted full-colour HUD icons.
+struct RgbPoints {
+    points: Vec<(usize, [f32; 3])>,
+    norm: f32,
+}
+
+/// One icon at one scale: its edge values where the icon is solid, plus
+/// optional zero-mean RGB pixels for untinted HUD portrait matching.
 struct Template {
     w: usize,
     h: usize,
     /// (offset in the template, edge value), mean removed.
     points: Vec<(usize, f32)>,
     norm: f32,
+    rgb: Option<RgbPoints>,
 }
 
 impl Template {
-    fn new(icon: &IconRgba, size: u32) -> Option<Self> {
+    fn new(icon: &IconRgba, size: u32, with_colour: bool) -> Option<Self> {
         // Composite on mid grey so the outline becomes an edge like in game.
         let rgb: Vec<u8> = icon
             .rgba
@@ -161,7 +169,54 @@ impl Template {
             p.1 -= mean;
         }
         let norm = points.iter().map(|p| p.1 * p.1).sum::<f32>().sqrt();
-        (norm > 0.).then_some(Template { w, h, points, norm })
+        if norm <= 0. {
+            return None;
+        }
+        let rgb = if with_colour {
+            let px = image.rgb.as_chunks::<3>().0;
+            let mut cpts: Vec<(usize, [f32; 3])> = (0..w * h)
+                .filter(|&i| solid.px[i] > 64.)
+                .map(|i| {
+                    let p = px[i];
+                    (i, [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])])
+                })
+                .collect();
+            if cpts.len() >= 16 {
+                let n = cpts.len() as f32;
+                let mut mean_c = [0f32; 3];
+                for (_, c) in &cpts {
+                    for k in 0..3 {
+                        mean_c[k] += c[k];
+                    }
+                }
+                for m in &mut mean_c {
+                    *m /= n;
+                }
+                let mut cnorm_sq = 0f32;
+                for (_, c) in &mut cpts {
+                    for k in 0..3 {
+                        c[k] -= mean_c[k];
+                        cnorm_sq += c[k] * c[k];
+                    }
+                }
+                let cnorm = cnorm_sq.sqrt();
+                (cnorm > 0.).then_some(RgbPoints {
+                    points: cpts,
+                    norm: cnorm,
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Some(Template {
+            w,
+            h,
+            points,
+            norm,
+            rgb,
+        })
     }
 
     /// Cosine similarity with another template of the same dimensions, used to
@@ -203,6 +258,39 @@ impl Template {
             0.
         } else {
             dot / (self.norm * var.sqrt())
+        }
+    }
+
+    /// Masked per-channel zero-mean RGB cross-correlation at (ox, oy).
+    fn rgb_score(&self, slot: &Image, ox: usize, oy: usize) -> f32 {
+        let Some(RgbPoints {
+            points: cpts,
+            norm: cnorm,
+        }) = &self.rgb
+        else {
+            return 0.;
+        };
+        let n = cpts.len() as f32;
+        let sw = slot.width as usize;
+        let px = slot.rgb.as_chunks::<3>().0;
+        let mut sum = [0f32; 3];
+        let mut sum_sq = 0f32;
+        let mut dot = 0f32;
+        for &(i, t) in cpts {
+            let (x, y) = (i % self.w, i / self.w);
+            let p = px[(oy + y) * sw + ox + x];
+            for k in 0..3 {
+                let v = f32::from(p[k]);
+                sum[k] += v;
+                sum_sq += v * v;
+                dot += t[k] * v;
+            }
+        }
+        let var = sum_sq - (sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]) / n;
+        if var <= 0. {
+            0.
+        } else {
+            dot / (*cnorm * var.sqrt())
         }
     }
 }
@@ -290,23 +378,34 @@ pub struct IconMatcher {
 }
 
 impl IconMatcher {
-    /// Builds templates for icons drawn `sizes` pixels wide on the frame.
+    /// Builds edge-only templates for tinted slots (such as Team Preview).
     /// Multiple variants sharing the same `name` (such as normal + shiny
     /// portraits of one species) merge into one entry whose score is the best
     /// match across its variants.
     pub fn new(icons: &[IconRgba], sizes: &[f32], shrink: f32) -> Self {
+        Self::build(icons, sizes, shrink, false)
+    }
+
+    /// Builds edge + RGB templates for untinted full-colour HUD health boxes.
+    /// Keeps shiny variants separate from normal ones so both match with high
+    /// colour confidence.
+    pub fn new_coloured(icons: &[IconRgba], sizes: &[f32], shrink: f32) -> Self {
+        Self::build(icons, sizes, shrink, true)
+    }
+
+    fn build(icons: &[IconRgba], sizes: &[f32], shrink: f32, with_colour: bool) -> Self {
         let mut merged: Vec<(String, Vec<Template>)> = Vec::new();
         for icon in icons {
             let templates: Vec<Template> = sizes
                 .iter()
-                .filter_map(|s| Template::new(icon, (s * shrink).round() as u32))
+                .filter_map(|s| Template::new(icon, (s * shrink).round() as u32, with_colour))
                 .collect();
             if templates.is_empty() {
                 continue;
             }
             if let Some((_, existing)) = merged.iter_mut().find(|(n, _)| n == &icon.name) {
                 for t in templates {
-                    if !existing.iter().any(|e| e.similarity(&t) >= 0.95) {
+                    if with_colour || !existing.iter().any(|e| e.similarity(&t) >= 0.95) {
                         existing.push(t);
                     }
                 }
@@ -332,7 +431,8 @@ impl IconMatcher {
     pub fn rank(&self, slot: &Image, top: usize) -> Vec<IconMatch> {
         let w = (slot.width as f32 * self.shrink).round() as u32;
         let h = (slot.height as f32 * self.shrink).round() as u32;
-        let edges = colour_edges(&slot.resize(w, h));
+        let resized = slot.resize(w, h);
+        let edges = colour_edges(&resized);
         let mut ranked: Vec<IconMatch> = matching_pool().install(|| {
             self.icons
                 .par_iter()
@@ -353,13 +453,22 @@ impl IconMatcher {
                                 }
                             }
                         }
-                        best = best.max(coarse.0);
+                        let mut best_t = coarse;
                         let (cx, cy) = (coarse.1, coarse.2);
                         for oy in cy.saturating_sub(1)..=(cy + 1).min(max_y) {
                             for ox in cx.saturating_sub(1)..=(cx + 1).min(max_x) {
-                                best = best.max(t.score(&edges, ox, oy));
+                                let s = t.score(&edges, ox, oy);
+                                if s > best_t.0 {
+                                    best_t = (s, ox, oy);
+                                }
                             }
                         }
+                        let combined = if t.rgb.is_some() {
+                            0.5 * best_t.0 + 0.5 * t.rgb_score(&resized, best_t.1, best_t.2).max(0.)
+                        } else {
+                            best_t.0
+                        };
+                        best = best.max(combined);
                     }
                     IconMatch {
                         name: name.clone(),
@@ -756,5 +865,54 @@ mod tests {
         let blank = Image::new(cw, ch, [155u8, 220, 45].repeat((cw * ch) as usize));
         let blank_ranked = matcher.rank(&blank, 2);
         assert!(!is_sure_item(&blank_ranked), "{blank_ranked:?}");
+    }
+
+    #[test]
+    fn coloured_icon_matcher_separates_identical_shapes_and_keeps_shinies() {
+        let two_tone = |name: &str, top: [u8; 3], bot: [u8; 3]| -> IconRgba {
+            let (w, h) = (40, 40);
+            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    if (8..32).contains(&x) && (8..32).contains(&y) {
+                        let c = if y < 20 { top } else { bot };
+                        rgba.extend_from_slice(&[c[0], c[1], c[2], 255]);
+                    } else {
+                        rgba.extend_from_slice(&[0, 0, 0, 0]);
+                    }
+                }
+            }
+            IconRgba {
+                name: name.into(),
+                width: w,
+                height: h,
+                rgba,
+            }
+        };
+        let normal = two_tone("sylveon", [250, 175, 205], [245, 245, 250]);
+        let shiny = two_tone("sylveon", [110, 195, 245], [245, 245, 250]);
+        let rival = two_tone("sharpedo", [20, 75, 145], [240, 215, 45]);
+        let matcher = IconMatcher::new_coloured(&[normal, shiny.clone(), rival], &[40.], 1.);
+        assert_eq!(matcher.len(), 2);
+
+        // Render the shiny variant directly onto a magenta opponent HUD bar.
+        let (sw, sh) = (64u32, 64u32);
+        let mut rgb = Vec::with_capacity((sw * sh * 3) as usize);
+        for y in 0..sh {
+            for x in 0..sw {
+                let (ix, iy) = (x.wrapping_sub(10), y.wrapping_sub(12));
+                if ix < shiny.width && iy < shiny.height {
+                    let p = ((iy * shiny.width + ix) * 4) as usize;
+                    if shiny.rgba[p + 3] > 128 {
+                        rgb.extend_from_slice(&shiny.rgba[p..p + 3]);
+                        continue;
+                    }
+                }
+                rgb.extend_from_slice(&[225, 55, 135]);
+            }
+        }
+        let ranked = matcher.rank(&Image::new(sw, sh, rgb), 2);
+        assert_eq!(ranked[0].name, "sylveon", "{ranked:?}");
+        assert!(is_sure(&ranked), "{ranked:?}");
     }
 }

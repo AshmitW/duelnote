@@ -141,12 +141,19 @@ pub struct Pipeline {
     /// Health-box matchers: their previewed six, and everything.
     hud_theirs: Option<IconMatcher>,
     hud_all: Option<IconMatcher>,
-    /// Per shown name: the last sure species and how many times in a row.
-    hud_votes: HashMap<(Side, String), (String, u8)>,
+    /// Per shown name: accumulated SlotVotes and frame count for health-box portraits.
+    hud_slot_votes: HashMap<(Side, String), (SlotVotes, u8)>,
+    /// Shown names already identified to a species (or named by the user).
+    hud_done: HashMap<(Side, String), String>,
     /// Their sure preview species, for the health-box matcher.
     hud_preview: Vec<String>,
+    /// True when Team Preview recognised all 6 opponent icons, so Battle HUD
+    /// matching stays locked strictly to that roster (+ Mega forms).
+    hud_preview_complete: bool,
     /// Your saved team's species, matched before every picture.
     own_species: Vec<String>,
+    /// True when your own Team Preview scanned all 6 members.
+    own_preview_complete: bool,
     hud_yours: Option<IconMatcher>,
     /// Cached held-item icons for Box left-rail team scanning.
     item_icons: Option<Vec<IconRgba>>,
@@ -225,10 +232,13 @@ impl Pipeline {
             hud_icons: None,
             hud_theirs: None,
             hud_all: None,
-            hud_votes: HashMap::new(),
+            hud_slot_votes: HashMap::new(),
+            hud_done: HashMap::new(),
             hud_preview: Vec::new(),
+            hud_preview_complete: false,
 
             own_species: Vec::new(),
+            own_preview_complete: false,
             hud_yours: None,
             item_icons: None,
             item_matcher: None,
@@ -272,6 +282,9 @@ impl Pipeline {
         if !members.is_empty() {
             if members.len() >= 4 {
                 self.set_own_species(members.iter().map(|m| m.species.clone()).collect());
+            }
+            if members.len() >= 6 {
+                self.own_preview_complete = true;
             }
             self.observe(time, Observation::OwnPreview { members });
         }
@@ -1105,6 +1118,7 @@ impl Pipeline {
         species.dedup();
         if species != self.own_species {
             self.own_species = species;
+            self.own_preview_complete = false;
             self.hud_yours = None;
         }
     }
@@ -1113,7 +1127,8 @@ impl Pipeline {
     /// remembered from an earlier battle.
     pub fn name_battler(&mut self, time: Duration, side: Side, shown: &str, species: &str) {
         let key = (side, duelnote_battle::names::normalize(shown));
-        self.hud_votes.insert(key.clone(), (species.to_string(), 2));
+        self.hud_done.insert(key.clone(), species.to_string());
+        self.hud_slot_votes.remove(&key);
         self.observe(
             time,
             Observation::Identified {
@@ -1157,15 +1172,19 @@ impl Pipeline {
             .or(self.preview_format)
             .map(format_of)
             .unwrap_or(Format::Singles);
+        self.hud_preview_complete = opponents.len() >= 6 && opponents.iter().all(Option::is_some);
         self.hud_preview = opponents.iter().flatten().cloned().collect();
         self.hud_theirs = None;
-        self.hud_votes.clear();
+        self.hud_slot_votes.clear();
+        self.hud_done.clear();
 
         self.observe(time, Observation::Preview { format, opponents });
     }
 
-    /// Matches the picture in each health box whose battler isn't known yet.
-    /// Two sure matches in a row name the species behind the shown name.
+    /// Matches the picture in each health box whose battler isn't known yet,
+    /// accumulating scores with `SlotVotes` just like Team Preview. When Team
+    /// Preview recognised all 6 species, matching stays locked strictly to that
+    /// roster (+ Mega forms) so nicknamed opponents settle in under a second.
     fn match_hud_icons(&mut self, time: Duration, image: &Image, now: &ScreenReading) {
         let Some(dir) = self.icon_dir.clone() else {
             return;
@@ -1183,26 +1202,48 @@ impl Pipeline {
             .collect();
         let base = |n: &str| duelnote_battle::names::normalize(duelnote_vision::base_species(n));
         // A short list per side, with Mega forms: a box shows the Mega art
-        // once it has Mega Evolved.
-        let short = |names: &[String]| -> Vec<IconRgba> {
+        // once it has Mega Evolved. When `strict_forms` is set (from recognised
+        // Team Preview icon names), keep only the previewed form + its Megas so
+        // Kanto Ninetales never competes with previewed Ninetales-Alola.
+        let short = |names: &[String], strict_forms: bool| -> Vec<IconRgba> {
+            let exact: Vec<String> = names
+                .iter()
+                .map(|n| duelnote_battle::names::normalize(n))
+                .collect();
             let bases: Vec<String> = names
                 .iter()
                 .map(|n| base(&n.to_lowercase().replace(' ', "-")))
                 .collect();
             icons
                 .iter()
-                .filter(|i| bases.contains(&base(&i.name)))
+                .filter(|i| {
+                    let is_mega = i.name.to_ascii_lowercase().split('-').any(|p| p == "mega");
+                    if strict_forms {
+                        exact.contains(&duelnote_battle::names::normalize(&i.name))
+                            || (is_mega && bases.contains(&base(&i.name)))
+                    } else {
+                        bases.contains(&base(&i.name))
+                    }
+                })
                 .cloned()
                 .collect()
         };
         if self.hud_theirs.is_none() && !self.hud_preview.is_empty() {
-            self.hud_theirs = Some(IconMatcher::new(&short(&self.hud_preview), &sizes, 0.5));
+            self.hud_theirs = Some(IconMatcher::new_coloured(
+                &short(&self.hud_preview, true),
+                &sizes,
+                0.5,
+            ));
         }
         if self.hud_yours.is_none() && !self.own_species.is_empty() {
-            self.hud_yours = Some(IconMatcher::new(&short(&self.own_species), &sizes, 0.5));
+            self.hud_yours = Some(IconMatcher::new_coloured(
+                &short(&self.own_species, false),
+                &sizes,
+                0.5,
+            ));
         }
-        // Every picture is slow to match: only now and then, when the short
-        // list didn't settle it.
+        // Full-catalog matching is slow and only used when Team Preview was
+        // missing or incomplete (e.g. joined mid-battle or wrong own team).
         let try_all = self.frames.is_multiple_of(HUD_ALL_EVERY);
         let mut found = Vec::new();
         let boxes = [
@@ -1214,11 +1255,15 @@ impl Pipeline {
             (Side::Own, &now.own, ["own_hud_icon_a", "own_hud_icon_b"]),
         ];
         for (side, readings, regions) in boxes {
+            let locked = match side {
+                Side::Opponent => self.hud_preview_complete,
+                Side::Own => self.own_preview_complete,
+            };
             for (reading, region) in readings.iter().zip(regions) {
                 let Some(b) = reading else { continue };
                 let name = b.name.text.trim().to_string();
                 let key = (side, duelnote_battle::names::normalize(&name));
-                if key.1.chars().count() < 2 || self.hud_votes.get(&key).is_some_and(|v| v.1 >= 2) {
+                if key.1.chars().count() < 2 || self.hud_done.contains_key(&key) {
                     continue;
                 }
                 let Ok(r) = profile.region(region) else {
@@ -1229,28 +1274,44 @@ impl Pipeline {
                     Side::Opponent => self.hud_theirs.as_ref(),
                     Side::Own => self.hud_yours.as_ref(),
                 };
-                let mut ranked = short_list.map(|m| m.rank(&crop, 5)).unwrap_or_default();
-                let mut sure = duelnote_vision::is_sure(&ranked)
-                    && ranked.first().is_some_and(|m| m.score >= HUD_SHORT_SCORE);
-                if !sure && try_all {
-                    let all = self
-                        .hud_all
-                        .get_or_insert_with(|| IconMatcher::new(icons, &sizes, 0.5));
-                    ranked = all.rank(&crop, 5);
-                    sure = duelnote_vision::is_sure(&ranked);
-                }
-
-                if !sure {
+                let ranked = if locked {
+                    short_list.map(|m| m.rank(&crop, 5)).unwrap_or_default()
+                } else {
+                    let short_ranked = short_list.map(|m| m.rank(&crop, 5)).unwrap_or_default();
+                    let short_sure = duelnote_vision::is_sure(&short_ranked)
+                        && short_ranked
+                            .first()
+                            .is_some_and(|m| m.score >= HUD_SHORT_SCORE);
+                    if short_sure {
+                        short_ranked
+                    } else if try_all {
+                        let all = self
+                            .hud_all
+                            .get_or_insert_with(|| IconMatcher::new(icons, &sizes, 0.5));
+                        let all_ranked = all.rank(&crop, 5);
+                        if duelnote_vision::is_sure(&all_ranked) {
+                            all_ranked
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        continue;
+                    }
+                };
+                if ranked.is_empty() {
                     continue;
                 }
-                let best = ranked[0].name.clone();
-                let vote = self.hud_votes.entry(key).or_insert((best.clone(), 0));
-                if vote.0 == best {
-                    vote.1 += 1;
-                } else {
-                    *vote = (best.clone(), 1);
-                }
-                if vote.1 == 2 {
+                let entry = self
+                    .hud_slot_votes
+                    .entry(key.clone())
+                    .or_insert_with(|| (SlotVotes::default(), 0));
+                entry.0.add(&ranked);
+                entry.1 = entry.1.saturating_add(1);
+                let voted = entry.0.ranked(5);
+                if entry.1 >= 2 && duelnote_vision::is_sure(&voted) {
+                    let best = voted[0].name.clone();
+                    self.hud_done.insert(key.clone(), best.clone());
+                    self.hud_slot_votes.remove(&key);
                     found.push((side, name, best));
                 }
             }

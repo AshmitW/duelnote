@@ -137,6 +137,10 @@ impl SideState {
         {
             return;
         }
+        let is_mega_species = species
+            .to_ascii_lowercase()
+            .split('-')
+            .any(|part| part == "mega");
         match (target, holder) {
             (Some(t), Some(h)) if !self.team[h].previewed => self.merge(h, t),
             // The name matched another preview icon ("Pikachu" on a
@@ -150,7 +154,13 @@ impl SideState {
                 });
                 self.move_state(h, self.team.len() - 1);
             }
-            (Some(_), None) => {}
+            (Some(t), None) => {
+                // Mid-battle portrait upgrade (e.g. "Ninetales" -> "ninetales-alola"):
+                // keep Mega Evolution tracked separately in `mon.mega`.
+                if !is_mega_species && species.contains('-') && !self.team[t].name.contains('-') {
+                    self.team[t].name = species.to_string();
+                }
+            }
             (None, None) => self.team.push(MonState {
                 name: species.to_string(),
                 ..MonState::default()
@@ -251,20 +261,25 @@ impl SideState {
         };
     }
 
-    /// A battler seen in battle: its shown name replaces a preview icon name.
+    /// A battler seen in battle: its shown name replaces a plain lowercase
+    /// preview icon name ("regice" -> "Regice"), while preserving any form
+    /// suffix recognised at team preview ("ninetales-alola", "zoroark-hisui").
     fn reveal(&mut self, name: &str) -> usize {
         let i = self.find_or_add(name);
         let mon = &mut self.team[i];
         mon.seen = true;
-        let icon_name = mon.name.contains('-') || mon.name.chars().all(|c| !c.is_uppercase());
+        let has_form = mon.name.contains('-');
+        let plain_icon_name = !has_form && mon.name.chars().all(|c| !c.is_uppercase());
         let species = mon.name.split('-').next().unwrap_or("");
         let foreign = names::species(name)
             .is_some_and(|s| names::same_mon(s, &mon.name) && !names::same_mon(name, &mon.name));
         if foreign && mon.nickname.is_none() {
             mon.nickname = Some(name.to_string());
         }
-        // A clipped reading ("hold") never replaces a full name.
-        if icon_name
+        // A clipped reading ("hold") never replaces a full name, and a bare
+        // base-species name ("Ninetales") must never strip a previewed form
+        // suffix ("ninetales-alola").
+        if plain_icon_name
             && !foreign
             && mon.nickname.is_none()
             && names::normalize(name).len() >= species.len()
@@ -1023,5 +1038,66 @@ mod tests {
         let latios = s.mon(Side::Opponent, "Latios").unwrap();
         assert_eq!(latios.stages.get("Sp. Atk"), Some(&2));
         assert_eq!(s.field.weather, Some(Weather::Rain));
+    }
+
+    #[test]
+    fn regional_form_preserved_on_switch_in_and_midbattle_upgrade() {
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Doubles,
+                opponents: vec![
+                    Some("regice".into()),
+                    Some("ninetales-alola".into()),
+                    Some("zoroark-hisui".into()),
+                ],
+            },
+            ..message(0, "")
+        };
+        let events = [
+            preview,
+            message(0, "Noel sent out Regice and Ninetales!"),
+            hp(1, Side::Opponent, "Ninetales", Hp::Percent(4)),
+            message(1, "Noel withdrew Ninetales!"),
+            message(1, "Noel sent out Zoroark!"),
+            hp(1, Side::Opponent, "Zoroark", Hp::Percent(21)),
+        ];
+        let s = BattleState::from_events(&events);
+        assert_eq!(s.opponent.team.len(), 3);
+        let regice = s.mon(Side::Opponent, "Regice").unwrap();
+        assert_eq!(regice.name, "Regice");
+        let ninetales = s.mon(Side::Opponent, "Ninetales").unwrap();
+        assert_eq!(ninetales.name, "ninetales-alola");
+        assert_eq!(ninetales.hp, Some(Hp::Percent(4)));
+        let zoroark = s.mon(Side::Opponent, "Zoroark").unwrap();
+        assert_eq!(zoroark.name, "zoroark-hisui");
+        assert_eq!(zoroark.hp, Some(Hp::Percent(21)));
+
+        // Mid-battle without preview: portrait upgrades bare "Ninetales" to
+        // "ninetales-alola", while a Mega portrait leaves base "Slowbro" intact.
+        let mid = [
+            message(0, "Noel sent out Ninetales and Slowbro!"),
+            Event {
+                side: Some(Side::Opponent),
+                kind: EventKind::Identified {
+                    mon: "Ninetales".into(),
+                    species: "ninetales-alola".into(),
+                },
+                ..message(1, "")
+            },
+            Event {
+                side: Some(Side::Opponent),
+                kind: EventKind::Identified {
+                    mon: "Slowbro".into(),
+                    species: "slowbro-mega".into(),
+                },
+                ..message(1, "")
+            },
+        ];
+        let s2 = BattleState::from_events(&mid);
+        assert_eq!(
+            s2.mon(Side::Opponent, "Ninetales").unwrap().name,
+            "ninetales-alola"
+        );
+        assert_eq!(s2.mon(Side::Opponent, "Slowbro").unwrap().name, "Slowbro");
     }
 }
