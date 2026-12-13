@@ -59,6 +59,9 @@ pub struct SideState {
     pub screens: Vec<(Screen, u16)>,
     /// Preview icons that couldn't be recognised.
     pub unrecognised: usize,
+    /// Most recently hit team index on this side this turn (for attributing
+    /// Illusion breaks in Doubles).
+    last_hit: Option<usize>,
     /// Takes updates for a battler whose name wasn't read, when it can't be
     /// told which one it is. Never shown.
     unread: MonState,
@@ -199,6 +202,9 @@ impl SideState {
                 *slot = into;
             }
         }
+        if self.last_hit == Some(from) {
+            self.last_hit = Some(into);
+        }
     }
 
     /// Ties nicknames to preview icons where only one fits: by elimination,
@@ -252,6 +258,15 @@ impl SideState {
             } else if *slot > from {
                 *slot -= 1;
             }
+        }
+        if let Some(hit) = self.last_hit {
+            self.last_hit = Some(if hit == from {
+                into
+            } else if hit > from {
+                hit - 1
+            } else {
+                hit
+            });
         }
         let mon = &mut self.team[into];
         *mon = MonState {
@@ -316,6 +331,38 @@ impl SideState {
             for slot in self.active.iter_mut().filter(|s| **s == Some(i)) {
                 *slot = None;
             }
+        }
+    }
+
+    fn break_illusion(&mut self, name: &str, slots: u8) {
+        let i = self.reveal(name);
+        let active = &mut self.active[..usize::from(slots)];
+        if active.contains(&Some(i)) {
+            return;
+        }
+        let slot = self
+            .last_hit
+            .and_then(|h| active.iter().position(|s| *s == Some(h)))
+            .or_else(|| (active.len() == 1).then_some(0))
+            .or_else(|| active.iter().position(Option::is_none))
+            .or_else(|| {
+                active
+                    .iter()
+                    .position(|s| s.is_some_and(|j| self.team[j].fainted))
+            })
+            .or_else(|| active.iter().rposition(Option::is_some));
+        if let Some(slot) = slot {
+            if let Some(old) = active[slot]
+                && old != i
+            {
+                let stages = std::mem::take(&mut self.team[old].stages);
+                let status = self.team[old].status.take();
+                self.team[i].stages = stages;
+                if status.is_some() {
+                    self.team[i].status = status;
+                }
+            }
+            active[slot] = Some(i);
         }
     }
 }
@@ -464,7 +511,10 @@ impl BattleState {
                     }
                 }
             }
-            EventKind::TurnStarted => {}
+            EventKind::TurnStarted => {
+                self.own.last_hit = None;
+                self.opponent.last_hit = None;
+            }
             EventKind::Hp { mon, hp } => {
                 if let Some(side) = event.side {
                     let slots = usize::from(self.slots());
@@ -590,6 +640,9 @@ impl BattleState {
                 if *status != Status::Confusion {
                     self.mon_mut(mon).status = Some(*status);
                 }
+                if let Some(i) = self.side(mon.side).find(&mon.name) {
+                    self.side_mut(mon.side).last_hit = Some(i);
+                }
             }
             Message::CuredStatus { mon, status } => {
                 let m = self.mon_mut(mon);
@@ -665,15 +718,23 @@ impl BattleState {
             }
             Message::IllusionBroke { mon } => {
                 let slots = self.slots();
-                self.side_mut(mon.side).send_out(&mon.name, slots);
+                self.side_mut(mon.side).break_illusion(&mon.name, slots);
             }
-            Message::Effective { .. }
-            | Message::CriticalHit { .. }
+            Message::Effective {
+                target: Some(mon), ..
+            }
+            | Message::CriticalHit { target: Some(mon) }
+            | Message::LostHp { mon } => {
+                if let Some(i) = self.side(mon.side).find(&mon.name) {
+                    self.side_mut(mon.side).last_hit = Some(i);
+                }
+            }
+            Message::Effective { target: None, .. }
+            | Message::CriticalHit { target: None }
             | Message::HitTimes { .. }
             | Message::Recoil { .. }
             | Message::Flinched { .. }
             | Message::Protected { .. }
-            | Message::LostHp { .. }
             | Message::EnergyDrained { .. }
             | Message::HpRestored { .. }
             | Message::WeatherDamage { .. }
@@ -1112,5 +1173,67 @@ mod tests {
             "ninetales-alola"
         );
         assert_eq!(s2.mon(Side::Opponent, "Slowbro").unwrap().name, "Slowbro");
+    }
+
+    #[test]
+    fn illusion_broke_replaces_disguised_slot_in_doubles() {
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Doubles,
+                opponents: vec![
+                    Some("zoroark-hisui".into()),
+                    Some("sylveon".into()),
+                    Some("whimsicott".into()),
+                    Some("sharpedo".into()),
+                ],
+            },
+            ..message(0, "")
+        };
+        let events = [
+            preview,
+            message(0, "Noel sent out Shark Zaddy and WHATDOESHEDO!"),
+            Event {
+                side: Some(Side::Opponent),
+                kind: EventKind::Identified {
+                    mon: "Shark Zaddy".into(),
+                    species: "sharpedo".into(),
+                },
+                ..message(0, "")
+            },
+            Event {
+                side: Some(Side::Opponent),
+                kind: EventKind::Identified {
+                    mon: "WHATDOESHEDO".into(),
+                    species: "whimsicott".into(),
+                },
+                ..message(0, "")
+            },
+            message(1, "The opposing WHATDOESHEDO was frozen solid!"),
+            message(1, "The opposing Zoroark's illusion wore off!"),
+            message(2, "Noel withdrew Zoroark!"),
+            message(2, "Noel sent out Jane Hyper!"),
+            Event {
+                side: Some(Side::Opponent),
+                kind: EventKind::Identified {
+                    mon: "Jane Hyper".into(),
+                    species: "sylveon".into(),
+                },
+                ..message(2, "")
+            },
+        ];
+        let s = BattleState::from_events(&events);
+        let active: Vec<&str> = s
+            .opponent
+            .active
+            .iter()
+            .flatten()
+            .map(|&i| s.opponent.team[i].name.as_str())
+            .collect();
+        assert_eq!(active, ["sharpedo", "sylveon"]);
+        assert_eq!(
+            s.mon(Side::Opponent, "Zoroark").unwrap().status,
+            Some(Status::Freeze)
+        );
+        assert_eq!(s.mon(Side::Opponent, "Whimsicott").unwrap().status, None);
     }
 }

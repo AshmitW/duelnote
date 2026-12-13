@@ -909,10 +909,10 @@ pub fn calc_moments(
                 (false, true) => format!("Didn't knock it out; the calc gave it {chance:.0}%"),
                 (false, false) => match took {
                     Some(d) if d > 0. => format!(
-                        "Took {:.0}%, the calc said {:.0}–{:.0}%",
+                        "Took {:.0}%, the calc said {}–{}%",
                         d * 100.,
-                        t.low * 100.,
-                        t.high * 100.
+                        (t.low * 100.).floor() as i32,
+                        (t.high * 100.).floor() as i32,
                     ),
                     _ => "Didn't knock it out".to_string(),
                 },
