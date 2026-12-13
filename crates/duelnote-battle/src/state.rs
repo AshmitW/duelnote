@@ -125,6 +125,14 @@ impl SideState {
         let is_it = |m: &MonState| base(&m.name) == base(species);
         let target = self.team.iter().position(is_it);
         let holder = self.find(shown).filter(|&h| Some(h) != target);
+        // Never collapse two distinct active Doubles slots onto the same team
+        // entry (even Imposter Ditto must keep its own separate active MonState).
+        if let (Some(t), Some(h)) = (target, holder)
+            && self.active.contains(&Some(t))
+            && self.active.contains(&Some(h))
+        {
+            return;
+        }
         match (target, holder) {
             (Some(t), Some(h)) if !self.team[h].previewed => self.merge(h, t),
             // The name matched another preview icon ("Pikachu" on a
@@ -859,6 +867,43 @@ mod tests {
         assert_eq!(mine.name, "Primarina");
         assert_eq!(mine.moves, ["Moonblast"]);
         assert_eq!(s.own.team.len(), 1);
+    }
+
+    #[test]
+    fn identify_never_collapses_two_active_doubles_partners_into_one_mon() {
+        let preview = Event {
+            kind: EventKind::Preview {
+                format: Format::Doubles,
+                opponents: vec![Some("lucario".into()), Some("incineroar".into())],
+            },
+            ..message(0, "")
+        };
+        let identified = |turn, side, mon: &str, species: &str| Event {
+            side: Some(side),
+            kind: EventKind::Identified {
+                mon: mon.into(),
+                species: species.into(),
+            },
+            ..message(turn, "")
+        };
+        let events = [
+            preview,
+            message(0, "Kaito sent out Lucario and Incineroar!"),
+            identified(0, Side::Opponent, "Lucario", "lucario"),
+            // Bad HUD portrait misread on the second active slot must not merge
+            // Incineroar into already-active Lucario.
+            identified(0, Side::Opponent, "Incineroar", "lucario"),
+            message(0, "The opposing Incineroar's Attack fell!"),
+            message(1, "The opposing Incineroar used Darkest Lariat!"),
+        ];
+        let s = BattleState::from_events(&events);
+        assert_ne!(s.opponent.active[0], s.opponent.active[1]);
+        let lucario = s.mon(Side::Opponent, "Lucario").unwrap();
+        let incin = s.mon(Side::Opponent, "Incineroar").unwrap();
+        assert_eq!(lucario.stages.get("Attack"), None);
+        assert_eq!(lucario.nickname, None);
+        assert_eq!(incin.stages.get("Attack"), Some(&-1));
+        assert_eq!(incin.moves, ["Darkest Lariat"]);
     }
 
     #[test]

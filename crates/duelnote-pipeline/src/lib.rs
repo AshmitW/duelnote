@@ -33,6 +33,11 @@ const HUD_ICON_EVERY: u32 = 3;
 /// And against every cached picture only this often, as that is slow.
 const HUD_ALL_EVERY: u32 = 30;
 
+/// Minimum score for a short-list HUD match: a tiny 5–6 species shortlist
+/// can satisfy `SURE_MARGIN` by chance when the true species is missing from
+/// the list, so weaker short-list hits defer to the full-catalog matcher.
+const HUD_SHORT_SCORE: f32 = 0.48;
+
 /// Until the layout settles, its labels are looked for this often (frames),
 /// doubling up to `CALIBRATE_MOST` while checks find nothing new.
 const CALIBRATE_EVERY: u32 = 20;
@@ -259,6 +264,9 @@ impl Pipeline {
     /// Records your own team as read from Team Preview / Show Summary.
     pub fn observe_own_preview(&mut self, time: Duration, members: Vec<TeamMember>) {
         if !members.is_empty() {
+            if members.len() >= 4 {
+                self.set_own_species(members.iter().map(|m| m.species.clone()).collect());
+            }
             self.observe(time, Observation::OwnPreview { members });
         }
     }
@@ -1086,7 +1094,8 @@ impl Pipeline {
                     Side::Own => self.hud_yours.as_ref(),
                 };
                 let mut ranked = short_list.map(|m| m.rank(&crop, 5)).unwrap_or_default();
-                let mut sure = duelnote_vision::is_sure(&ranked);
+                let mut sure = duelnote_vision::is_sure(&ranked)
+                    && ranked.first().is_some_and(|m| m.score >= HUD_SHORT_SCORE);
                 if !sure && try_all {
                     let all = self
                         .hud_all
@@ -1223,36 +1232,48 @@ pub fn load_icons(dir: &Path, profile: &Profile) -> Option<IconMatcher> {
     Some(IconMatcher::new(&icons, &[profile.icon_size], 0.5))
 }
 
-/// Every cached icon, Mega forms included.
-fn load_all_icons(dir: &Path) -> Vec<IconRgba> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path();
-            let name = path.file_stem()?.to_string_lossy().into_owned();
-            IconRgba::from_png(&name, &std::fs::read(&path).ok()?)
-        })
-        .collect()
-}
-
-/// The cached icons. Mega forms never show at team preview, so they are left out.
-fn load_icon_list(dir: &Path) -> Option<Vec<IconRgba>> {
-    let mut icons = Vec::new();
-    for entry in std::fs::read_dir(dir).ok()? {
-        let path = entry.ok()?.path();
-        let name = path.file_stem()?.to_string_lossy().into_owned();
-        if name.contains("-mega") {
+/// Loads PNG icons from one folder, optionally skipping `-mega` forms.
+fn read_icons_in(dir: &Path, skip_mega: bool, out: &mut Vec<IconRgba>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("png") {
+            continue;
+        }
+        let Some(name) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        if skip_mega && name.contains("-mega") {
             continue;
         }
         if let Some(icon) = std::fs::read(&path)
             .ok()
             .and_then(|b| IconRgba::from_png(&name, &b))
         {
-            icons.push(icon);
+            out.push(icon);
         }
     }
+}
+
+/// Every cached species icon (normal and shiny, Mega forms included).
+fn load_all_icons(dir: &Path) -> Vec<IconRgba> {
+    let mut icons = Vec::new();
+    read_icons_in(dir, false, &mut icons);
+    read_icons_in(&dir.join("shiny"), false, &mut icons);
+    icons
+}
+
+/// The cached team-preview icons (normal and shiny). Mega forms never show at
+/// team preview, so they are left out.
+fn load_icon_list(dir: &Path) -> Option<Vec<IconRgba>> {
+    if !dir.is_dir() {
+        return None;
+    }
+    let mut icons = Vec::new();
+    read_icons_in(dir, true, &mut icons);
+    read_icons_in(&dir.join("shiny"), true, &mut icons);
     (!icons.is_empty()).then_some(icons)
 }
 

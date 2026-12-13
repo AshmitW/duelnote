@@ -2124,3 +2124,2122 @@ path = "sprites/zoroark.png"
 hash = "e8543bd29d2bb2554b396080739124340dd8ed58"
 size = 16233
 
+[[icons]]
+path = "sprites/shiny/abomasnow-mega.png"
+hash = "799db4b79dc75b784556730a852abe5d32c7d590"
+size = 25628
+
+[[icons]]
+path = "sprites/shiny/abomasnow.png"
+hash = "489d43e3dd65e49aabc0ec5fc0c6f3e366a85c71"
+size = 19896
+
+[[icons]]
+path = "sprites/shiny/absol-mega-z.png"
+hash = "15cd5b4c4f55105c13f69df7d7f5e20e77895984"
+size = 22964
+
+[[icons]]
+path = "sprites/shiny/absol-mega.png"
+hash = "86462eeb9173f83b3376eb8750a376a838bbab1f"
+size = 21917
+
+[[icons]]
+path = "sprites/shiny/absol.png"
+hash = "780127873ae990cd49b43498f54006320b6f093b"
+size = 16706
+
+[[icons]]
+path = "sprites/shiny/aegislash-blade.png"
+hash = "04521183b7ca0d1f7ef3a50ba5d9531204b15641"
+size = 16709
+
+[[icons]]
+path = "sprites/shiny/aegislash.png"
+hash = "6fdc498aeb9426c1a87a9eab03a9de8c9e0fc942"
+size = 17704
+
+[[icons]]
+path = "sprites/shiny/aerodactyl-mega.png"
+hash = "d4a5d1e16c870f225466b0168e28c2e17d00c2e4"
+size = 16766
+
+[[icons]]
+path = "sprites/shiny/aerodactyl.png"
+hash = "d1e13f00cfa3fbb9081b905257aa4dc2c2eab1ea"
+size = 17612
+
+[[icons]]
+path = "sprites/shiny/aggron-mega.png"
+hash = "28f2572885b28869374a1205571a5e6ed7825e00"
+size = 25101
+
+[[icons]]
+path = "sprites/shiny/aggron.png"
+hash = "b702c31c250e9fb3f590d28ba9852ca8b35b74f8"
+size = 25101
+
+[[icons]]
+path = "sprites/shiny/alakazam-mega.png"
+hash = "ac0f912533e2a56f46de5772fe3d12ba1567ddc0"
+size = 22735
+
+[[icons]]
+path = "sprites/shiny/alakazam.png"
+hash = "399855bcb6c61a0efaa3c1d2672e331839428c78"
+size = 26983
+
+[[icons]]
+path = "sprites/shiny/alcremie-caramel-swirl.png"
+hash = "2221f4ef6d9407e8b85d4715f7e45e25900d1e46"
+size = 13174
+
+[[icons]]
+path = "sprites/shiny/alcremie-lemon-cream.png"
+hash = "1a02a74966a7ec8b855d63cb266d5db728076477"
+size = 13172
+
+[[icons]]
+path = "sprites/shiny/alcremie-matcha-cream.png"
+hash = "8d1234e83aa8271ffd2c04e7e8e92a9ed9985bdf"
+size = 13173
+
+[[icons]]
+path = "sprites/shiny/alcremie-mint-cream.png"
+hash = "cc58369268548360f72cfbae9f8a139b295a742b"
+size = 13171
+
+[[icons]]
+path = "sprites/shiny/alcremie-rainbow-swirl.png"
+hash = "0a24b6509d8cc33783001900429bb45fa4545ccb"
+size = 13174
+
+[[icons]]
+path = "sprites/shiny/alcremie-ruby-cream.png"
+hash = "c5e2ad05ddfe75383b209dc0c309f31982027cae"
+size = 13171
+
+[[icons]]
+path = "sprites/shiny/alcremie-ruby-swirl.png"
+hash = "0edba5a041e38a76d0e4755ae946778d821e6da2"
+size = 13171
+
+[[icons]]
+path = "sprites/shiny/alcremie-salted-cream.png"
+hash = "1bb00cf2a3bf9eb27b95d4012b6740e33bb929c3"
+size = 13173
+
+[[icons]]
+path = "sprites/shiny/alcremie.png"
+hash = "09f7dc4c90383fba3524f7db7e192520a0b89f7f"
+size = 13160
+
+[[icons]]
+path = "sprites/shiny/altaria-mega.png"
+hash = "ab81c298355ebf14249f5745c381307799fa79b5"
+size = 17438
+
+[[icons]]
+path = "sprites/shiny/altaria.png"
+hash = "e84f03feb17a241c22d986cd6f77108db1a96ab8"
+size = 15581
+
+[[icons]]
+path = "sprites/shiny/ampharos-mega.png"
+hash = "46e67275ffd5ee4a3e0e954848d6dba5d7bcf7d7"
+size = 17079
+
+[[icons]]
+path = "sprites/shiny/ampharos.png"
+hash = "b0d3933621b2667bd3b6a25dbd87dc7f44a8d3ea"
+size = 16404
+
+[[icons]]
+path = "sprites/shiny/annihilape.png"
+hash = "0313c1f26d4d5ad9ad185697cfad9964c4a015eb"
+size = 22790
+
+[[icons]]
+path = "sprites/shiny/appletun.png"
+hash = "c031a12d2476c228c12cccc1adf419e2c69c2a7d"
+size = 13188
+
+[[icons]]
+path = "sprites/shiny/araquanid.png"
+hash = "abdd9d99f184f4918f2a1ac492cc8b914d20d8d9"
+size = 17328
+
+[[icons]]
+path = "sprites/shiny/arbok.png"
+hash = "84c8375a335d3cd1b0d263d7593e6a82de0893ad"
+size = 18808
+
+[[icons]]
+path = "sprites/shiny/arboliva.png"
+hash = "7aa30dae79eee7239b008f481933987863246e62"
+size = 16943
+
+[[icons]]
+path = "sprites/shiny/arcanine-hisui.png"
+hash = "838842e1adf24cd8f58de7ef02ca449dd4f2804c"
+size = 21610
+
+[[icons]]
+path = "sprites/shiny/arcanine.png"
+hash = "e4b09864579955666445919cb5e6cd49006d9342"
+size = 22779
+
+[[icons]]
+path = "sprites/shiny/archaludon.png"
+hash = "54181decce475a565bf36cb567a65e444d91dfa4"
+size = 23273
+
+[[icons]]
+path = "sprites/shiny/ariados.png"
+hash = "3c010acf505611f28533e5bfe63c47cd80c1b120"
+size = 14165
+
+[[icons]]
+path = "sprites/shiny/armarouge.png"
+hash = "6a1ba17fa661773e1ecab474afb0d9bb8e85e9cd"
+size = 14561
+
+[[icons]]
+path = "sprites/shiny/aromatisse.png"
+hash = "5acf518457f06adc996800effdfd1b3472c60510"
+size = 15455
+
+[[icons]]
+path = "sprites/shiny/audino-mega.png"
+hash = "586cef8537eb2b491809e5e29dcfa28bb1dc7bee"
+size = 21109
+
+[[icons]]
+path = "sprites/shiny/audino.png"
+hash = "4afd9424c6a7fb62b6eaba2b2c82f93638be68cb"
+size = 14743
+
+[[icons]]
+path = "sprites/shiny/aurorus.png"
+hash = "58eca08968de75d299af6000e4c8ef622fe61eb1"
+size = 14466
+
+[[icons]]
+path = "sprites/shiny/avalugg-hisui.png"
+hash = "87aa4d99c3e7d10c3ce5cbc3b7c987ce86e2e296"
+size = 16748
+
+[[icons]]
+path = "sprites/shiny/avalugg.png"
+hash = "ca31ff87161942cd71f2b4b55b8153f743176bde"
+size = 19836
+
+[[icons]]
+path = "sprites/shiny/azumarill.png"
+hash = "95d9de709eb2cce64f3bb8411b6083a61b7e4d6a"
+size = 16967
+
+[[icons]]
+path = "sprites/shiny/banette-mega.png"
+hash = "88c74d4ef2edb2bfb283d038542c98b296f1f6f6"
+size = 17782
+
+[[icons]]
+path = "sprites/shiny/banette.png"
+hash = "72b6805efef8dc3c828379ca12c83fad1a887d2e"
+size = 16152
+
+[[icons]]
+path = "sprites/shiny/barbaracle-mega.png"
+hash = "19c1b38ba4fd174794ec65caf6848eded581f2e0"
+size = 23765
+
+[[icons]]
+path = "sprites/shiny/barbaracle.png"
+hash = "46e6f9bea0702b0c4d55c78b4be64548af6c526e"
+size = 24236
+
+[[icons]]
+path = "sprites/shiny/basculegion-female.png"
+hash = "a19f37e4b25dd000d7a4c85b0fd3e0e882f97b5d"
+size = 22373
+
+[[icons]]
+path = "sprites/shiny/basculegion.png"
+hash = "d1e34ef5c034a494fe61d1f172bf7b7768a30cca"
+size = 22828
+
+[[icons]]
+path = "sprites/shiny/bastiodon.png"
+hash = "dc62142a78599a9da15deb9a0556e15c8c063815"
+size = 21437
+
+[[icons]]
+path = "sprites/shiny/baxcalibur-mega.png"
+hash = "df1d078d6fd8576665d3109c35b2a60f003d338c"
+size = 14825
+
+[[icons]]
+path = "sprites/shiny/baxcalibur.png"
+hash = "77c7241e19c0952f0ae846e0afd8ea1f009b768a"
+size = 18203
+
+[[icons]]
+path = "sprites/shiny/beartic.png"
+hash = "eef7ee6692f393337a189bd4ce0439ca7feaa8b5"
+size = 20052
+
+[[icons]]
+path = "sprites/shiny/beedrill-mega.png"
+hash = "ae71c719679e521e04428cb6097cdb22c71d6492"
+size = 22960
+
+[[icons]]
+path = "sprites/shiny/beedrill.png"
+hash = "5dffc9e1cba21f9a8e44c4ae168986361458924c"
+size = 22192
+
+[[icons]]
+path = "sprites/shiny/bellibolt.png"
+hash = "cee7b0f9c9d635d0e2d6054922f1fcd7e1123b2d"
+size = 16414
+
+[[icons]]
+path = "sprites/shiny/blastoise-mega.png"
+hash = "fce7b37597a76abd0ed4daeedfe01c05cced9dab"
+size = 21546
+
+[[icons]]
+path = "sprites/shiny/blastoise.png"
+hash = "c31fd66ab598662fd9231993e852b112efc0fd90"
+size = 23249
+
+[[icons]]
+path = "sprites/shiny/blaziken-mega.png"
+hash = "23588c4ca561b1dc0c49bd98134ec429e846b0a6"
+size = 19002
+
+[[icons]]
+path = "sprites/shiny/blaziken.png"
+hash = "1753645d4e67c34a70ae15bf87057157b92a8085"
+size = 21146
+
+[[icons]]
+path = "sprites/shiny/camerupt-mega.png"
+hash = "0dc07a3759628008d95e98b7a28f39808a67326f"
+size = 21299
+
+[[icons]]
+path = "sprites/shiny/camerupt.png"
+hash = "67a3a71f7acaf549e1507bd007164250a207f44f"
+size = 22287
+
+[[icons]]
+path = "sprites/shiny/castform-rainy.png"
+hash = "936883d9867762918c41884f8c675834e58c7bd7"
+size = 10866
+
+[[icons]]
+path = "sprites/shiny/castform-snowy.png"
+hash = "0cd257bb587f5d97b93698c6c9a80a2f212e0208"
+size = 16152
+
+[[icons]]
+path = "sprites/shiny/castform-sunny.png"
+hash = "fca8ccbf1efae9b0167c1e815ffd043d5dadac28"
+size = 14378
+
+[[icons]]
+path = "sprites/shiny/castform.png"
+hash = "93c98d9023c5004a6f832cffe543bb9e30daa3fc"
+size = 9537
+
+[[icons]]
+path = "sprites/shiny/ceruledge.png"
+hash = "985a5c670598ab32a07395767148a6b09bc1d15c"
+size = 13894
+
+[[icons]]
+path = "sprites/shiny/chandelure-mega.png"
+hash = "e8264258bc30cf8006b5636665eb28eb9b22a362"
+size = 18467
+
+[[icons]]
+path = "sprites/shiny/chandelure.png"
+hash = "b6486aefd4a18240ed095504ee9c660a7809daf5"
+size = 19201
+
+[[icons]]
+path = "sprites/shiny/charizard-mega-x.png"
+hash = "fee74d2082397e0fe5118219ec213f6c0a92ec59"
+size = 19347
+
+[[icons]]
+path = "sprites/shiny/charizard-mega-y.png"
+hash = "ccc826e00bd212b891c4f03a0903f88bbca02b84"
+size = 21391
+
+[[icons]]
+path = "sprites/shiny/charizard.png"
+hash = "07255f699a9ffcc009d60aad5ac70596cf0fc92f"
+size = 19461
+
+[[icons]]
+path = "sprites/shiny/chesnaught-mega.png"
+hash = "60938474325d9d599e41c27d3051599ed89fd585"
+size = 25359
+
+[[icons]]
+path = "sprites/shiny/chesnaught.png"
+hash = "cfe4d8a9783f9ee531d4625cd820e2f985183e9f"
+size = 21182
+
+[[icons]]
+path = "sprites/shiny/chimecho-mega.png"
+hash = "9734331d013d268def2bba0f041648dda3cb5ced"
+size = 32264
+
+[[icons]]
+path = "sprites/shiny/chimecho.png"
+hash = "fd40837800d6e91dfba47e8b1e3f2275cb382d50"
+size = 8389
+
+[[icons]]
+path = "sprites/shiny/cinderace.png"
+hash = "b57a748171b5c3b7d45658ff07407396a439a6c7"
+size = 13927
+
+[[icons]]
+path = "sprites/shiny/clawitzer.png"
+hash = "fcdd0a9f0c40925ebe04c805a8bedb0eedd8df23"
+size = 16886
+
+[[icons]]
+path = "sprites/shiny/clefable-mega.png"
+hash = "984e1edf302a591dbe6fa78429eace55f55330b1"
+size = 13857
+
+[[icons]]
+path = "sprites/shiny/clefable.png"
+hash = "bb0dd4498839df23a0b50f310b2c371fe3ba1aa6"
+size = 17251
+
+[[icons]]
+path = "sprites/shiny/cobalion.png"
+hash = "aacf52bd64da86907d807f29ca1c5b99807b7c58"
+size = 15115
+
+[[icons]]
+path = "sprites/shiny/cofagrigus.png"
+hash = "60d0636581511e57e072060ee45b18457568d7a3"
+size = 21353
+
+[[icons]]
+path = "sprites/shiny/conkeldurr.png"
+hash = "a23a63b35d92296786fa46d3aee3c2032e6cfae8"
+size = 20531
+
+[[icons]]
+path = "sprites/shiny/corviknight.png"
+hash = "a9e587490ecf1ebae745cb5ee6634a0c7f7be2a6"
+size = 19030
+
+[[icons]]
+path = "sprites/shiny/crabominable-mega.png"
+hash = "7c9f9e020a2f267c3d4a425a6fac76fcd0362dcd"
+size = 29094
+
+[[icons]]
+path = "sprites/shiny/crabominable.png"
+hash = "88e3c7c68c897472a161287ac5b980fdbdce7421"
+size = 18134
+
+[[icons]]
+path = "sprites/shiny/cryogonal.png"
+hash = "e5164a99c8eaeef4bdb23b98e3e80a5d2fb1954e"
+size = 19702
+
+[[icons]]
+path = "sprites/shiny/decidueye-hisui.png"
+hash = "5576b7c88a382ccb07def033182fdeb76b99260a"
+size = 16435
+
+[[icons]]
+path = "sprites/shiny/decidueye.png"
+hash = "798bffd26be5688860de5651df7e8d4507957261"
+size = 16369
+
+[[icons]]
+path = "sprites/shiny/dedenne.png"
+hash = "f9d0bd5b1c1a5a417f9363f73a1e2138805e574f"
+size = 12483
+
+[[icons]]
+path = "sprites/shiny/delphox-mega.png"
+hash = "5f4a74ef645756f38b6a745f5af75ecca7f011f9"
+size = 25694
+
+[[icons]]
+path = "sprites/shiny/delphox.png"
+hash = "7bcea8615701d22657a6e25483fddc5be3ef08b6"
+size = 17021
+
+[[icons]]
+path = "sprites/shiny/diggersby.png"
+hash = "05a82a02ecb382652fb00b8a42ac253c95f0158b"
+size = 18093
+
+[[icons]]
+path = "sprites/shiny/ditto.png"
+hash = "a9698890ab0dfb4e85ba3c950e1816dea8451448"
+size = 8846
+
+[[icons]]
+path = "sprites/shiny/dondozo.png"
+hash = "3e57261a6632c8a8b09cd0f52b68327931a2c3d3"
+size = 17584
+
+[[icons]]
+path = "sprites/shiny/dragalge-mega.png"
+hash = "cdb4c78add4ecb2f84a77c95112640c916a9061b"
+size = 21144
+
+[[icons]]
+path = "sprites/shiny/dragalge.png"
+hash = "e7fb72f3e6effbaa21c4d06c881eca0aeba29a42"
+size = 13776
+
+[[icons]]
+path = "sprites/shiny/dragapult.png"
+hash = "2ab44e752b8b60173f4020e009e7b2aba85907a2"
+size = 18820
+
+[[icons]]
+path = "sprites/shiny/dragonite-mega.png"
+hash = "a9b286ba93b981d5a2dac7e9a47f08e53c83a61b"
+size = 23082
+
+[[icons]]
+path = "sprites/shiny/dragonite.png"
+hash = "afe5ae7dbdb0482d257092e3ded4cd180070b514"
+size = 22604
+
+[[icons]]
+path = "sprites/shiny/drampa-mega.png"
+hash = "7d2b86ff978d14f39ce860f6162a364054631295"
+size = 19120
+
+[[icons]]
+path = "sprites/shiny/drampa.png"
+hash = "74add4390afa4e43f5264285d31aa3429f094ecc"
+size = 18528
+
+[[icons]]
+path = "sprites/shiny/eelektross-mega.png"
+hash = "a638edd6cb4171c4471e084bd736429919023b80"
+size = 16093
+
+[[icons]]
+path = "sprites/shiny/eelektross.png"
+hash = "9859dd82fe9d21f24d08be75519575b265870cf3"
+size = 22118
+
+[[icons]]
+path = "sprites/shiny/emboar-mega.png"
+hash = "48a92d60e7c76663479dfb1bc8e423291bd48a2d"
+size = 23472
+
+[[icons]]
+path = "sprites/shiny/emboar.png"
+hash = "b5932d7673c88b6a4fb93f8074f3c673e641326d"
+size = 26240
+
+[[icons]]
+path = "sprites/shiny/emolga.png"
+hash = "268725d886bd549c79283e431b175ea927605c7f"
+size = 12991
+
+[[icons]]
+path = "sprites/shiny/empoleon.png"
+hash = "76e7e13d36d2b55d62c4bd8a48226911f866c8b9"
+size = 18262
+
+[[icons]]
+path = "sprites/shiny/espathra.png"
+hash = "ce9bbfbb6fa95a0029c1bc3d848f5a2c4f4edfa9"
+size = 18632
+
+[[icons]]
+path = "sprites/shiny/espeon.png"
+hash = "e2a7c38e430650c81205c52779c214a105079f5b"
+size = 15296
+
+[[icons]]
+path = "sprites/shiny/excadrill-mega.png"
+hash = "80a67b4e3083551ef6e8be50acbefef7faa045fd"
+size = 18924
+
+[[icons]]
+path = "sprites/shiny/excadrill.png"
+hash = "8aa7e44cd71220b931e9bc22ea338c38378643c5"
+size = 14441
+
+[[icons]]
+path = "sprites/shiny/falinks-mega.png"
+hash = "fc4c197189ecd5713b196209c2ba4176964b05df"
+size = 17114
+
+[[icons]]
+path = "sprites/shiny/falinks.png"
+hash = "55b20ee93796c88ede54c0be41a4f8a2c4273e64"
+size = 15578
+
+[[icons]]
+path = "sprites/shiny/farfetchd.png"
+hash = "fb88eb10a73c7a600e87ff6b1a67a8bd0896c563"
+size = 13943
+
+[[icons]]
+path = "sprites/shiny/farigiraf.png"
+hash = "4d5715934167b477608e20f3417541b382a301fc"
+size = 14125
+
+[[icons]]
+path = "sprites/shiny/feraligatr-mega.png"
+hash = "e89b8c3ccaf8e67c6a408783ea93e256d9066831"
+size = 20443
+
+[[icons]]
+path = "sprites/shiny/feraligatr.png"
+hash = "31dde4bf81633d92e6c9d91f3260b816ee00dba5"
+size = 24275
+
+[[icons]]
+path = "sprites/shiny/flamigo.png"
+hash = "aaa4da305adc837937046ffadd3f57f7d8b1e0ab"
+size = 9260
+
+[[icons]]
+path = "sprites/shiny/flapple.png"
+hash = "17c48feaf56338fc93eb8101515094231609b49f"
+size = 12598
+
+[[icons]]
+path = "sprites/shiny/flareon.png"
+hash = "ba13bf54b50286c435c9769ed6cc6c4785927f6d"
+size = 17591
+
+[[icons]]
+path = "sprites/shiny/floette-eternal.png"
+hash = "c091f5e68caee181cdb6250a5be81aee6b062757"
+size = 11919
+
+[[icons]]
+path = "sprites/shiny/floette-mega.png"
+hash = "6dc8fe0573538a395752f62f541ac3652fea79a0"
+size = 16007
+
+[[icons]]
+path = "sprites/shiny/florges-blue.png"
+hash = "b2d7aafa0951d69687dec334b2a1dcb55e97e26c"
+size = 18898
+
+[[icons]]
+path = "sprites/shiny/florges-orange.png"
+hash = "46c45b48324ae48e3649cda2b83b7931dec5cc1a"
+size = 19021
+
+[[icons]]
+path = "sprites/shiny/florges-white.png"
+hash = "c1b7ee7442d19df1ae9a1c34fc84ed729e1e1f0f"
+size = 19150
+
+[[icons]]
+path = "sprites/shiny/florges-yellow.png"
+hash = "53773219ba4dc1fbe25a2ea4158f795535b32fae"
+size = 19129
+
+[[icons]]
+path = "sprites/shiny/florges.png"
+hash = "e7956c628f9d086b0cac1501c7ceb4bd29a5c1af"
+size = 19013
+
+[[icons]]
+path = "sprites/shiny/flygon.png"
+hash = "e9d0fef211289bca0ab99127a883904cad45b2b4"
+size = 22296
+
+[[icons]]
+path = "sprites/shiny/forretress.png"
+hash = "0dd9fed6aa902bcb56087cc993b4cc6b60453bb2"
+size = 17640
+
+[[icons]]
+path = "sprites/shiny/froslass-mega.png"
+hash = "ca8c1f26999f2c16db385a840dc1542699d592b7"
+size = 20139
+
+[[icons]]
+path = "sprites/shiny/froslass.png"
+hash = "e30f06f0c3fd78837ab6e973ef43f1550ee69007"
+size = 16550
+
+[[icons]]
+path = "sprites/shiny/furfrou-dandy.png"
+hash = "0da630b98b5efce0522af2c2fa63a1fa4a2ef935"
+size = 14000
+
+[[icons]]
+path = "sprites/shiny/furfrou-debutante.png"
+hash = "19be5530f23f89f2536e0fbf85734fa7d6d4a95b"
+size = 13698
+
+[[icons]]
+path = "sprites/shiny/furfrou-diamond.png"
+hash = "e4a830d23d220061000f94993432073cb72adfd3"
+size = 13385
+
+[[icons]]
+path = "sprites/shiny/furfrou-heart.png"
+hash = "9cc0e5dea0f2953619b14df1445a291ea3d4e85a"
+size = 14035
+
+[[icons]]
+path = "sprites/shiny/furfrou-kabuki.png"
+hash = "a5684e6de69426f426de05f8d8e6ee33cc43d2eb"
+size = 15784
+
+[[icons]]
+path = "sprites/shiny/furfrou-la-reine.png"
+hash = "73f86968992e00c64fa211df0da1a55cf69f8b7c"
+size = 14081
+
+[[icons]]
+path = "sprites/shiny/furfrou-matron.png"
+hash = "95f2e2a2c5cc756ac0b0bfe123a65427f8cc5721"
+size = 15510
+
+[[icons]]
+path = "sprites/shiny/furfrou-pharaoh.png"
+hash = "de7fb7ce8be25a11b82f09b2731f459904b0d23c"
+size = 13794
+
+[[icons]]
+path = "sprites/shiny/furfrou-star.png"
+hash = "59af3a2f80cef430913acbc68ab5e0928176b85d"
+size = 14419
+
+[[icons]]
+path = "sprites/shiny/furfrou.png"
+hash = "ce657d14f475b984ef6bc4dd8901840fbfbe1218"
+size = 12023
+
+[[icons]]
+path = "sprites/shiny/gallade-mega.png"
+hash = "04520551fb11b375fb53d4240bc3246fe053f6ab"
+size = 19159
+
+[[icons]]
+path = "sprites/shiny/gallade.png"
+hash = "b1dd8fb48f8b8fdd2126b22db81a19c7b2c8ab24"
+size = 12691
+
+[[icons]]
+path = "sprites/shiny/garbodor.png"
+hash = "9a9bf1a8ca99c2bf3a83e7076b7b46e5213d3f98"
+size = 22018
+
+[[icons]]
+path = "sprites/shiny/garchomp-mega-z.png"
+hash = "570d2b0ac42389d8791fc099f16b3c5d27c9cf1b"
+size = 16453
+
+[[icons]]
+path = "sprites/shiny/garchomp-mega.png"
+hash = "f36634f781d2442d3f60021e06db12fe14c62da6"
+size = 26088
+
+[[icons]]
+path = "sprites/shiny/garchomp.png"
+hash = "2cbf6a46fd0a63a0f668f378816b41bd09c1f578"
+size = 25329
+
+[[icons]]
+path = "sprites/shiny/gardevoir-mega.png"
+hash = "0bafd6a763c09420de5a83e51401383884e0ac28"
+size = 15253
+
+[[icons]]
+path = "sprites/shiny/gardevoir.png"
+hash = "712a1c805b98e4b9dbc25aca03cab48a62d1bf6d"
+size = 14484
+
+[[icons]]
+path = "sprites/shiny/garganacl.png"
+hash = "3d329a12123c918126192b3107983dea61f6f662"
+size = 20495
+
+[[icons]]
+path = "sprites/shiny/gengar-mega.png"
+hash = "45d71f72b16afaa4ccfd51373aa77a3563d28c2a"
+size = 20307
+
+[[icons]]
+path = "sprites/shiny/gengar.png"
+hash = "33a2e1a1635ca6ac6700fef2b8ddc79c0f3b059b"
+size = 16933
+
+[[icons]]
+path = "sprites/shiny/gholdengo.png"
+hash = "0d27c294769aca67ca6799d38c62de9f416c1dad"
+size = 14586
+
+[[icons]]
+path = "sprites/shiny/glaceon.png"
+hash = "4ad0f1b875fd58474efc91235f9c2aee37c3b4c4"
+size = 15662
+
+[[icons]]
+path = "sprites/shiny/glalie-mega.png"
+hash = "1b21f271f040424130df5eb27eb21f1d49187188"
+size = 25062
+
+[[icons]]
+path = "sprites/shiny/glalie.png"
+hash = "737bbd8d0e8805f1562f3218969c66895072e9c9"
+size = 21376
+
+[[icons]]
+path = "sprites/shiny/glimmora-mega.png"
+hash = "082dbaaa468c8922141bf58431489d4c4b57f5ac"
+size = 25371
+
+[[icons]]
+path = "sprites/shiny/glimmora.png"
+hash = "e686b67f6d1d1a268341baedaca16ec21cfa2023"
+size = 13635
+
+[[icons]]
+path = "sprites/shiny/gliscor.png"
+hash = "d531dbad8164a4c5e54e2c1863679a00ba728b55"
+size = 19212
+
+[[icons]]
+path = "sprites/shiny/gogoat.png"
+hash = "f267fa33c5756ce1418d69e3f8e1539ea649fa7a"
+size = 15762
+
+[[icons]]
+path = "sprites/shiny/golisopod-mega.png"
+hash = "50a2b97d89ce15d1ef0be5297fe871b1bd1f3088"
+size = 28999
+
+[[icons]]
+path = "sprites/shiny/golisopod.png"
+hash = "c741fb619308902e21999d4189c02a289c57c5a6"
+size = 28830
+
+[[icons]]
+path = "sprites/shiny/golurk-mega.png"
+hash = "642e99bd6ce8fcc11272524a296fcfd7698e9a0b"
+size = 27853
+
+[[icons]]
+path = "sprites/shiny/golurk.png"
+hash = "99aaaa36173023063d3fc9d629dcf90c1ac977b2"
+size = 25433
+
+[[icons]]
+path = "sprites/shiny/goodra-hisui.png"
+hash = "60e812060b79c52046aa55160b6d8bff2c8db105"
+size = 16010
+
+[[icons]]
+path = "sprites/shiny/goodra.png"
+hash = "da951b716d7f3feb418326f504d6acfe66474db7"
+size = 15870
+
+[[icons]]
+path = "sprites/shiny/gourgeist-jumbo.png"
+hash = "cd0fb2c0b55c0f42cbe998407a15eaace7585832"
+size = 14846
+
+[[icons]]
+path = "sprites/shiny/gourgeist-large.png"
+hash = "ec3c76f9eef9bfb2d8fdca30347b0f0d3119571c"
+size = 13874
+
+[[icons]]
+path = "sprites/shiny/gourgeist-small.png"
+hash = "0931f0f39bd44ac4cdcad5b13c1c2295f7b48578"
+size = 12305
+
+[[icons]]
+path = "sprites/shiny/gourgeist.png"
+hash = "ac232a7ed4e8e2c9c594686cddc9eda5e4ec6003"
+size = 13131
+
+[[icons]]
+path = "sprites/shiny/grafaiai.png"
+hash = "96a3330b786aa730969654fa34745bbcd4c21df5"
+size = 15978
+
+[[icons]]
+path = "sprites/shiny/grapploct.png"
+hash = "30e27dd3338aad1d5e19c802aaaeace66e783a38"
+size = 18726
+
+[[icons]]
+path = "sprites/shiny/greninja-mega.png"
+hash = "f8ec315546115886e546c2b9c7632e28dff7e9fb"
+size = 15833
+
+[[icons]]
+path = "sprites/shiny/greninja.png"
+hash = "5bfd08dd8229d8e15f1488064821e346bf5c5849"
+size = 16498
+
+[[icons]]
+path = "sprites/shiny/grimmsnarl.png"
+hash = "1061ad63dc9928fc71e46b2aaab6256d2ff9ef19"
+size = 21552
+
+[[icons]]
+path = "sprites/shiny/grumpig.png"
+hash = "d295dbbcb4b57625de420244b2ade6a28ffdc89e"
+size = 18007
+
+[[icons]]
+path = "sprites/shiny/gyarados-mega.png"
+hash = "9f2193dcbe68b25060fcd68774423a1f8240ce66"
+size = 19514
+
+[[icons]]
+path = "sprites/shiny/gyarados.png"
+hash = "70bbcd0c261bfe907b862f37ddef62810c0cb5be"
+size = 24438
+
+[[icons]]
+path = "sprites/shiny/hatterene.png"
+hash = "fbcaa9af02c0f71eab91f75a2799a0caf9f89df3"
+size = 14456
+
+[[icons]]
+path = "sprites/shiny/hawlucha-mega.png"
+hash = "877284bcaa87cdcb7a6e7cb3682a1694960d9ecc"
+size = 20374
+
+[[icons]]
+path = "sprites/shiny/hawlucha.png"
+hash = "b195a206698c51a00ea46742ab49183247628a97"
+size = 13176
+
+[[icons]]
+path = "sprites/shiny/heatran-mega.png"
+hash = "e1b6d0afe3bb900c0360487d0476bc444d6bc39a"
+size = 23261
+
+[[icons]]
+path = "sprites/shiny/heatran.png"
+hash = "cf745aef0f049b197b12a8928d7ca51b52315deb"
+size = 18109
+
+[[icons]]
+path = "sprites/shiny/heliolisk.png"
+hash = "ac301da0732f62e1564ba0502416ae4d51bda520"
+size = 12373
+
+[[icons]]
+path = "sprites/shiny/heracross-mega.png"
+hash = "0a4315c12a467f95b92eda69e54ab9c1be4e5cc6"
+size = 18735
+
+[[icons]]
+path = "sprites/shiny/heracross.png"
+hash = "34c9c068cf9cd5ba471cf8a4dc6d4feb953346fe"
+size = 18935
+
+[[icons]]
+path = "sprites/shiny/hippowdon.png"
+hash = "e5692be37c05eba29c4bc35af18a8471fddf6de6"
+size = 17884
+
+[[icons]]
+path = "sprites/shiny/houndoom-mega.png"
+hash = "28526afd69dbec6655b01bf4603d7e762d954685"
+size = 16934
+
+[[icons]]
+path = "sprites/shiny/houndoom.png"
+hash = "3c61d572da9ea235edbfa9b94a10c73de4b85938"
+size = 17783
+
+[[icons]]
+path = "sprites/shiny/houndstone.png"
+hash = "ae35cbd2752fdeb1d225ef0a51e1fe08407f5934"
+size = 22189
+
+[[icons]]
+path = "sprites/shiny/hydrapple.png"
+hash = "58a4df2fd26fb2f9bfb30e7c253d6dda91c053bf"
+size = 12512
+
+[[icons]]
+path = "sprites/shiny/hydreigon.png"
+hash = "7b365e26a55fb00f809f0f595df8948d44229201"
+size = 21919
+
+[[icons]]
+path = "sprites/shiny/incineroar.png"
+hash = "850129bc5bf310266cfce2fb2b5102f5339a67d0"
+size = 20740
+
+[[icons]]
+path = "sprites/shiny/indeedee-female.png"
+hash = "971db2014a895c511774a92ded65354249819a2d"
+size = 12947
+
+[[icons]]
+path = "sprites/shiny/indeedee.png"
+hash = "dd2fffab6eaf87619641addbefe17e49ae4836b6"
+size = 11808
+
+[[icons]]
+path = "sprites/shiny/infernape.png"
+hash = "4004128cc8f0507d6d7f079a25dff83358c30428"
+size = 24326
+
+[[icons]]
+path = "sprites/shiny/inteleon.png"
+hash = "159458c837209f73f16d08f7cff8beec8c365ddd"
+size = 11417
+
+[[icons]]
+path = "sprites/shiny/jolteon.png"
+hash = "732f21e97415b6c6beaebdc8364293c6618b7bd5"
+size = 19000
+
+[[icons]]
+path = "sprites/shiny/kangaskhan-mega.png"
+hash = "4d0f7df99a3f273425197c2dd9c82599c546348f"
+size = 23567
+
+[[icons]]
+path = "sprites/shiny/kangaskhan.png"
+hash = "2debd01af324d5e050bcfb5b8bc1a1b7f2eda871"
+size = 22799
+
+[[icons]]
+path = "sprites/shiny/kecleon.png"
+hash = "56c0d6091e99dd9edfdc10e4aeb16347617563b4"
+size = 14852
+
+[[icons]]
+path = "sprites/shiny/kingambit.png"
+hash = "5f522609dfd423114e20bfbcf37f7858a350768b"
+size = 18883
+
+[[icons]]
+path = "sprites/shiny/kleavor.png"
+hash = "f6cdd045214e5d3c19b6954cf23eab5e3d13801c"
+size = 16758
+
+[[icons]]
+path = "sprites/shiny/klefki.png"
+hash = "b99496fa5f3fef10b4c4fa70073f4c05bb7785d6"
+size = 10529
+
+[[icons]]
+path = "sprites/shiny/kommo-o.png"
+hash = "cc06a0051d7cdf21ed78291371e5a8c1ae18d9d7"
+size = 24525
+
+[[icons]]
+path = "sprites/shiny/krookodile.png"
+hash = "a97405aee3608ea472d7eb73799cdcb5d2bdd0bc"
+size = 23285
+
+[[icons]]
+path = "sprites/shiny/latias-mega.png"
+hash = "050a175663e3c8ff121afeb8839f189fd5365887"
+size = 11089
+
+[[icons]]
+path = "sprites/shiny/latias.png"
+hash = "48ff712edb8e628e5efdd4a6223614088201fe0a"
+size = 13095
+
+[[icons]]
+path = "sprites/shiny/latios-mega.png"
+hash = "caa9dc242d911df285df816459c17b0d5a99a2e2"
+size = 11092
+
+[[icons]]
+path = "sprites/shiny/latios.png"
+hash = "be57356b298300df1a602a1cff5b21d1c28b3c88"
+size = 18604
+
+[[icons]]
+path = "sprites/shiny/leafeon.png"
+hash = "d4cfab2b35ec5529ec349c519e3193df046926cb"
+size = 18066
+
+[[icons]]
+path = "sprites/shiny/liepard.png"
+hash = "2e15e0bdc498d6dc7226ffe9b740961ec4274171"
+size = 14526
+
+[[icons]]
+path = "sprites/shiny/lopunny-mega.png"
+hash = "c5315d95f72b7cb576abc2f47065d88d2d1e08e3"
+size = 22460
+
+[[icons]]
+path = "sprites/shiny/lopunny.png"
+hash = "7cb3a00bf16b967df2d10faf0895720f2fc52f62"
+size = 16927
+
+[[icons]]
+path = "sprites/shiny/lucario-mega-z.png"
+hash = "33267771d459ade99e86a65878192140720a3d21"
+size = 21957
+
+[[icons]]
+path = "sprites/shiny/lucario-mega.png"
+hash = "cd9bec07fba7175d3ffefd40b2de63d444deabb9"
+size = 17543
+
+[[icons]]
+path = "sprites/shiny/lucario.png"
+hash = "08a6560636da3293f3fb8215d68637449d6ba88b"
+size = 14246
+
+[[icons]]
+path = "sprites/shiny/luxray.png"
+hash = "98f123fd8c88c055c66155ab9ff647d9799d2ebe"
+size = 18276
+
+[[icons]]
+path = "sprites/shiny/lycanroc-dusk.png"
+hash = "e87533385cf110333e545754ceb6ddadaece39e6"
+size = 14608
+
+[[icons]]
+path = "sprites/shiny/lycanroc-midnight.png"
+hash = "c1e48ae1278d7b89a55c6df8d13315646b1c02db"
+size = 15273
+
+[[icons]]
+path = "sprites/shiny/lycanroc.png"
+hash = "2cd01ccf40ace54b9a8a946756306cc99aa666c8"
+size = 16069
+
+[[icons]]
+path = "sprites/shiny/mabosstiff.png"
+hash = "e82faa762cb8b97b322679e83a969f7070e6de78"
+size = 17383
+
+[[icons]]
+path = "sprites/shiny/machamp.png"
+hash = "8e46e4276c98f0eb441e43fb0cb31b7310208fac"
+size = 22025
+
+[[icons]]
+path = "sprites/shiny/malamar-mega.png"
+hash = "5222f5752c70b2dffabf5ceb9059ed6c7ea039ac"
+size = 16924
+
+[[icons]]
+path = "sprites/shiny/malamar.png"
+hash = "ba53113fbb4e1e8a8d02fc37acf37c248dd2edbc"
+size = 17908
+
+[[icons]]
+path = "sprites/shiny/mamoswine.png"
+hash = "cf0bae6e749198ce406679380eb4939408b19322"
+size = 20073
+
+[[icons]]
+path = "sprites/shiny/manectric-mega.png"
+hash = "b30bebee9a1d6b7790ba256c223f4c196691945b"
+size = 20014
+
+[[icons]]
+path = "sprites/shiny/manectric.png"
+hash = "eeaa50698c442b49f8ad2aed2e038916e94a3afe"
+size = 16473
+
+[[icons]]
+path = "sprites/shiny/maushold-three.png"
+hash = "ebcc0e2d6eec7a7cddeb536c3440f5fa41dd7b60"
+size = 10593
+
+[[icons]]
+path = "sprites/shiny/maushold.png"
+hash = "050a6102e0ac930b4cff178195a706601ca4fbb0"
+size = 10918
+
+[[icons]]
+path = "sprites/shiny/mawile-mega.png"
+hash = "6738988ac6774bc1c8fb9d40a112e5a1b9b05bbd"
+size = 20559
+
+[[icons]]
+path = "sprites/shiny/mawile.png"
+hash = "dae348493baa0104206d30eae963a3b0382f0d25"
+size = 13302
+
+[[icons]]
+path = "sprites/shiny/medicham-mega.png"
+hash = "a4290de9f7dd39e5914968b809ecdfe136da919d"
+size = 22104
+
+[[icons]]
+path = "sprites/shiny/medicham.png"
+hash = "b493516281a0e334894d2cbe3a64db5906acb9bf"
+size = 14483
+
+[[icons]]
+path = "sprites/shiny/meganium-mega.png"
+hash = "84a3c64959e5da20a9299287524a8a13f842e062"
+size = 23366
+
+[[icons]]
+path = "sprites/shiny/meganium.png"
+hash = "b6af9db372e9c6f7d0d4f2ac1bcb8f72601a1f2d"
+size = 15228
+
+[[icons]]
+path = "sprites/shiny/meowscarada.png"
+hash = "6f6c55e3613a70eb5b45d7328bb2fb4a3b2752b3"
+size = 17338
+
+[[icons]]
+path = "sprites/shiny/meowstic-female.png"
+hash = "340445e50a7db2ff5be621ec0e0a3999711aed53"
+size = 14917
+
+[[icons]]
+path = "sprites/shiny/meowstic-mega.png"
+hash = "d0f73e148f9d74cffedfc533373704b8bdca6f98"
+size = 17358
+
+[[icons]]
+path = "sprites/shiny/meowstic.png"
+hash = "08756297cd0f9e2b44e5f9d96eeb9aecb0c3af57"
+size = 16339
+
+[[icons]]
+path = "sprites/shiny/metagross-mega.png"
+hash = "163fc893cfa4407949e2e5769a5b826e09d0246a"
+size = 25754
+
+[[icons]]
+path = "sprites/shiny/metagross.png"
+hash = "3292569a82e41a40000e8dd104a7d28767a50aad"
+size = 19088
+
+[[icons]]
+path = "sprites/shiny/milotic.png"
+hash = "d906638fe826b872d2907c393e92cbbf3df309c0"
+size = 25204
+
+[[icons]]
+path = "sprites/shiny/mimikyu.png"
+hash = "f3d7fb63be2e0ac973370d621233a40e45eef5c1"
+size = 10198
+
+[[icons]]
+path = "sprites/shiny/morpeko-hangry.png"
+hash = "710b1dbb4438d770aa42c6402aec98877d105ac9"
+size = 10132
+
+[[icons]]
+path = "sprites/shiny/morpeko.png"
+hash = "68a64018b8f8ed8998e1b0e7487cd60ad4f7050f"
+size = 10241
+
+[[icons]]
+path = "sprites/shiny/mr-mime.png"
+hash = "dc486950780e07bc42ff1a26ac9e76ea419f09e9"
+size = 20709
+
+[[icons]]
+path = "sprites/shiny/mr-rime.png"
+hash = "8934b40cc11a6eb122be5722a924ccab266b70ff"
+size = 21645
+
+[[icons]]
+path = "sprites/shiny/mudsdale.png"
+hash = "39351b14e0d1b6d36609c20416be7bd5ba69e10e"
+size = 18989
+
+[[icons]]
+path = "sprites/shiny/musharna.png"
+hash = "bcecef610438c5a3e4309e3c48155ae88250ed08"
+size = 17318
+
+[[icons]]
+path = "sprites/shiny/ninetales-alola.png"
+hash = "3e8493fbc2e1f1316fb4da878061cff3a9d4e416"
+size = 18369
+
+[[icons]]
+path = "sprites/shiny/ninetales.png"
+hash = "03b8060110e0491e5bf61f8c9a360bb8ff995bbf"
+size = 22281
+
+[[icons]]
+path = "sprites/shiny/noivern.png"
+hash = "53d7dfbbee328e5ab2cd45dbb6849f4b3eab5490"
+size = 16604
+
+[[icons]]
+path = "sprites/shiny/oranguru.png"
+hash = "d29c36151528d4f792c17a38cba7a2f6626f037d"
+size = 19158
+
+[[icons]]
+path = "sprites/shiny/orthworm.png"
+hash = "0e845ac5d1fef8f9c99c0a597d1b33839ccc5f95"
+size = 17533
+
+[[icons]]
+path = "sprites/shiny/overqwil.png"
+hash = "0d66c52b2b2b32fb9c2302e7dc31133a227c3445"
+size = 15011
+
+[[icons]]
+path = "sprites/shiny/palafin-hero.png"
+hash = "d38874a83c1b9332c07bac3e869ac7d17b6e4eda"
+size = 16746
+
+[[icons]]
+path = "sprites/shiny/palafin.png"
+hash = "a76fc0db19cc9748811a1dc461c4004d7432626d"
+size = 15111
+
+[[icons]]
+path = "sprites/shiny/pangoro.png"
+hash = "75327c608032be4c5d27adc654004f393899897c"
+size = 21051
+
+[[icons]]
+path = "sprites/shiny/passimian.png"
+hash = "65b5a026780890f5c558df3e79911b7d3f9814a7"
+size = 18910
+
+[[icons]]
+path = "sprites/shiny/pawmot.png"
+hash = "1879746cf6a364a9c6c61d4d2f6808467be62e03"
+size = 16839
+
+[[icons]]
+path = "sprites/shiny/pelipper.png"
+hash = "b04c71147f27580e41e81ceb7b15012753e2bf51"
+size = 14799
+
+[[icons]]
+path = "sprites/shiny/perrserker.png"
+hash = "864c0f2c31ff63f25966b2ce668443b0e6a31e57"
+size = 16419
+
+[[icons]]
+path = "sprites/shiny/persian-alola.png"
+hash = "2d3536c56ebb15a18424af4640d95dcc20d0ee99"
+size = 20022
+
+[[icons]]
+path = "sprites/shiny/persian.png"
+hash = "74a6c24872a2ec46952c8872d9329d714b39778f"
+size = 19167
+
+[[icons]]
+path = "sprites/shiny/pidgeot-mega.png"
+hash = "cd16cfe65a133bb711fc8e0be8acb846b5cb9576"
+size = 16622
+
+[[icons]]
+path = "sprites/shiny/pidgeot.png"
+hash = "8ad29c6e4db7b90a15f54bce3ca315c09b320405"
+size = 22631
+
+[[icons]]
+path = "sprites/shiny/pikachu.png"
+hash = "dba982260f17287311516b519ba475e9a09e6bec"
+size = 12941
+
+[[icons]]
+path = "sprites/shiny/pincurchin.png"
+hash = "b7922bbdc65a808ce2c7288e5656d6e1df790cee"
+size = 9025
+
+[[icons]]
+path = "sprites/shiny/pinsir-mega.png"
+hash = "56a5f003a589961f297a9f9f71c3b8a6e30ff6f0"
+size = 22055
+
+[[icons]]
+path = "sprites/shiny/pinsir.png"
+hash = "37813099f30f5f534d3a3039bfd081a8630d4e5d"
+size = 17048
+
+[[icons]]
+path = "sprites/shiny/politoed.png"
+hash = "2e8d1e97545316f71badf2f90ee651a9c45bbe28"
+size = 17819
+
+[[icons]]
+path = "sprites/shiny/polteageist.png"
+hash = "78268eddbc15159e8651338ac300ba218477e6f2"
+size = 14751
+
+[[icons]]
+path = "sprites/shiny/porygon-z.png"
+hash = "e7299a262e98fe69435a83d0cc57de0d22268a0c"
+size = 11846
+
+[[icons]]
+path = "sprites/shiny/primarina.png"
+hash = "bed35481e721380a69c591c303b0d33dd52e0067"
+size = 20164
+
+[[icons]]
+path = "sprites/shiny/pyroar-female.png"
+hash = "4a9f57dba26a7d339aa9003cddf1f0ef9f1bac29"
+size = 15798
+
+[[icons]]
+path = "sprites/shiny/pyroar-mega.png"
+hash = "a1e3c09836fadcc907eef3fc2f064c5c14823b3d"
+size = 21428
+
+[[icons]]
+path = "sprites/shiny/pyroar.png"
+hash = "46e359c0d9743b4a482e011c257ece517acf859b"
+size = 19019
+
+[[icons]]
+path = "sprites/shiny/quaquaval.png"
+hash = "a5e22e148173f86c84d727d1d3049b805898d3aa"
+size = 19821
+
+[[icons]]
+path = "sprites/shiny/qwilfish.png"
+hash = "652841f303206f7e7b4d98770572fb84f33119bd"
+size = 14338
+
+[[icons]]
+path = "sprites/shiny/raichu-alola.png"
+hash = "7f32823a2188ee498abf630cc8bc5e0cb9afee74"
+size = 19312
+
+[[icons]]
+path = "sprites/shiny/raichu-mega-x.png"
+hash = "b12029298f2e948a78402349789bed528a00c4e4"
+size = 18255
+
+[[icons]]
+path = "sprites/shiny/raichu-mega-y.png"
+hash = "9bca2faa04c5862b27392fd4125d1ef4bcf1c86d"
+size = 18749
+
+[[icons]]
+path = "sprites/shiny/raichu.png"
+hash = "e93ef906a53714db81e0a54407ceffec0e7f7e3f"
+size = 19332
+
+[[icons]]
+path = "sprites/shiny/rampardos.png"
+hash = "4903916acab602301df7fb445e6c6e2cfa263d75"
+size = 17666
+
+[[icons]]
+path = "sprites/shiny/regice.png"
+hash = "87178d0560261df305e1770f01bbd5220b3fc701"
+size = 17817
+
+[[icons]]
+path = "sprites/shiny/regidrago.png"
+hash = "8deb64506ba4f0e78a0a6b6cccd79b2983fec151"
+size = 16652
+
+[[icons]]
+path = "sprites/shiny/regieleki.png"
+hash = "6b7015f99193b7099564e99e25a35262b69572a9"
+size = 13004
+
+[[icons]]
+path = "sprites/shiny/regigigas.png"
+hash = "484c4cbe5831c2f4eb3c89ba1b4cef1022c929e9"
+size = 23214
+
+[[icons]]
+path = "sprites/shiny/regirock.png"
+hash = "b3e7d6c45e473c973a77431b710a2dbd576ff4fc"
+size = 22875
+
+[[icons]]
+path = "sprites/shiny/registeel.png"
+hash = "7734b0fb2888f0b0cf4ecbf95d722abc99ecd1d8"
+size = 22180
+
+[[icons]]
+path = "sprites/shiny/reuniclus.png"
+hash = "7cd5768a6dafc7f2479c4bd2b4775be182854102"
+size = 13940
+
+[[icons]]
+path = "sprites/shiny/rhyperior.png"
+hash = "b49d5127816f9e2849e72a939420659df7cd8d0b"
+size = 26790
+
+[[icons]]
+path = "sprites/shiny/rillaboom.png"
+hash = "538eeef15938a84f79009a46845b38662ae02858"
+size = 22845
+
+[[icons]]
+path = "sprites/shiny/roserade.png"
+hash = "4c1e6025afa8359e0c89057ad3b79c304a7c27ae"
+size = 17539
+
+[[icons]]
+path = "sprites/shiny/rotom-fan.png"
+hash = "e6119a9f1b7ed7526457f7ac1907209b22473d98"
+size = 11518
+
+[[icons]]
+path = "sprites/shiny/rotom-frost.png"
+hash = "29e8b75e346e2f2c5f52ae148cc2c321dd245e25"
+size = 11022
+
+[[icons]]
+path = "sprites/shiny/rotom-heat.png"
+hash = "0bf73e13b178fd0c9f7174049161029adc8b9dcb"
+size = 10793
+
+[[icons]]
+path = "sprites/shiny/rotom-mow.png"
+hash = "42a60c9e54dc2a35c9ba91b6a7845a96c164fd70"
+size = 10781
+
+[[icons]]
+path = "sprites/shiny/rotom-wash.png"
+hash = "ea28adeffb6f8a56138ef38eb3c142d4b4d3ee7f"
+size = 10043
+
+[[icons]]
+path = "sprites/shiny/rotom.png"
+hash = "2564afb662e9b2f45c01128628ae28c52168f9ed"
+size = 8118
+
+[[icons]]
+path = "sprites/shiny/runerigus.png"
+hash = "8d94d79ba02e0dfb4d23a794619b98b0d4caa31e"
+size = 17282
+
+[[icons]]
+path = "sprites/shiny/sableye-mega.png"
+hash = "22b40916b859f3fd6bc53af0152b62f306040bb8"
+size = 21398
+
+[[icons]]
+path = "sprites/shiny/sableye.png"
+hash = "5c47391e5eba2e8a41007f14d0672ebb7c0bca96"
+size = 12007
+
+[[icons]]
+path = "sprites/shiny/salamence-mega.png"
+hash = "68f943cf19f0671ac5a58f784356dcb7e14b87c6"
+size = 18293
+
+[[icons]]
+path = "sprites/shiny/salamence.png"
+hash = "e8527d51f9959d51c0273f4a3b58eca5ebd7b811"
+size = 17204
+
+[[icons]]
+path = "sprites/shiny/salazzle.png"
+hash = "e306ead5a3261f8d56af5425571fec1d2421eb56"
+size = 15854
+
+[[icons]]
+path = "sprites/shiny/samurott-hisui.png"
+hash = "aa0b7dc8095b4733e5667c4b7fded4099fe2ac99"
+size = 22556
+
+[[icons]]
+path = "sprites/shiny/samurott.png"
+hash = "3fe6955cc8e3aa950588e10000fa333ff7c2cac0"
+size = 21144
+
+[[icons]]
+path = "sprites/shiny/sandaconda.png"
+hash = "9052133947d17ed261079d5c6a148447d0328dc0"
+size = 19278
+
+[[icons]]
+path = "sprites/shiny/sceptile-mega.png"
+hash = "f7031354966f9d3edf573d884173fb9736184ad1"
+size = 16445
+
+[[icons]]
+path = "sprites/shiny/sceptile.png"
+hash = "ba824496511e72d640af1938a86c301251318819"
+size = 21018
+
+[[icons]]
+path = "sprites/shiny/scizor-mega.png"
+hash = "c0edc324a185e4dc172f8a6220b7c5b03f00cf75"
+size = 19956
+
+[[icons]]
+path = "sprites/shiny/scizor.png"
+hash = "734605e4afd7403a06b9e99e6110230ac347f9b0"
+size = 22178
+
+[[icons]]
+path = "sprites/shiny/scolipede-mega.png"
+hash = "3331f2a75e9f756fc502fb004553cc50b4992788"
+size = 19005
+
+[[icons]]
+path = "sprites/shiny/scolipede.png"
+hash = "5e620f2baa470812b2dd5b2c8620301fe52b052d"
+size = 13571
+
+[[icons]]
+path = "sprites/shiny/scovillain-mega.png"
+hash = "a861de0efc91049f5b40eedf6ff8ba4c6a3973d7"
+size = 24304
+
+[[icons]]
+path = "sprites/shiny/scovillain.png"
+hash = "c7aa6b4c9cea4b192daaad0f1a20b75b29fdfde4"
+size = 18717
+
+[[icons]]
+path = "sprites/shiny/scrafty-mega.png"
+hash = "dfa02e8cfc3f05a424f1aacf7aa7c1fea247315b"
+size = 16963
+
+[[icons]]
+path = "sprites/shiny/scrafty.png"
+hash = "19ad8315df1224a0e09aa5b99e5442a129947558"
+size = 13686
+
+[[icons]]
+path = "sprites/shiny/serperior.png"
+hash = "41b95a41c3c0203c9e9c61e4f8f03ba8e11c92bb"
+size = 19385
+
+[[icons]]
+path = "sprites/shiny/seviper.png"
+hash = "0d96b11e6a48f12597f137956308196a0100b2d4"
+size = 16404
+
+[[icons]]
+path = "sprites/shiny/sharpedo-mega.png"
+hash = "0f888061934ca123bae6f32731b0166ef8b9c728"
+size = 16253
+
+[[icons]]
+path = "sprites/shiny/sharpedo.png"
+hash = "6eedf25bd7e4d1c41175f4c27fcaf43a96a45f14"
+size = 12556
+
+[[icons]]
+path = "sprites/shiny/simipour.png"
+hash = "bf37fb79c61822b02207b1772a7f7f909cc82345"
+size = 19185
+
+[[icons]]
+path = "sprites/shiny/simisage.png"
+hash = "8cc4905951e74e96bf6ee2abb00f9d63d06722c6"
+size = 15604
+
+[[icons]]
+path = "sprites/shiny/simisear.png"
+hash = "fd70ab18a9da264c404569763e82463f01e3399b"
+size = 19457
+
+[[icons]]
+path = "sprites/shiny/sinistcha.png"
+hash = "5254f07a740863068ec26e756ec30baf63128a9b"
+size = 11607
+
+[[icons]]
+path = "sprites/shiny/sirfetchd.png"
+hash = "de0aa0b8d1408f9a41920fccc2d78909cc595afd"
+size = 12081
+
+[[icons]]
+path = "sprites/shiny/skarmory-mega.png"
+hash = "b4fdbb7af78b62a80a164c1bc296af3005cd3985"
+size = 22112
+
+[[icons]]
+path = "sprites/shiny/skarmory.png"
+hash = "4472e39447e9ef1af6d78cb57628ad6990812695"
+size = 20675
+
+[[icons]]
+path = "sprites/shiny/skeledirge.png"
+hash = "74b0d147e7cf600063a068ab310c24cc260c556d"
+size = 17727
+
+[[icons]]
+path = "sprites/shiny/slowbro-galar.png"
+hash = "5938863645dc44cb14fefa0d5dcea48b3d4bc485"
+size = 19255
+
+[[icons]]
+path = "sprites/shiny/slowbro-mega.png"
+hash = "bab622d09d2312cb8a73d4e0d0dee48efa29ed5e"
+size = 19110
+
+[[icons]]
+path = "sprites/shiny/slowbro.png"
+hash = "647ee11d1bd4b256a6478aa4f9817e7fd374e7be"
+size = 21648
+
+[[icons]]
+path = "sprites/shiny/slowking-galar.png"
+hash = "1719fa8ad821ced102de8412b555530eb977c3dc"
+size = 15997
+
+[[icons]]
+path = "sprites/shiny/slowking.png"
+hash = "a9e414853b6f726cbe659d305fb641d5c5b80d6a"
+size = 19707
+
+[[icons]]
+path = "sprites/shiny/slurpuff.png"
+hash = "97e1a1b7bc406640f21d059c974372cf6e1d03fc"
+size = 15394
+
+[[icons]]
+path = "sprites/shiny/sneasler.png"
+hash = "9e98e603e245108f47c64693a5a7dee4ce7a539e"
+size = 13795
+
+[[icons]]
+path = "sprites/shiny/snorlax.png"
+hash = "9446c322b2a56e59c242f141075b08ee1db4e41f"
+size = 18058
+
+[[icons]]
+path = "sprites/shiny/spiritomb.png"
+hash = "ef2a9d6309a40d37aa0ac5721a8898f822fb339d"
+size = 17065
+
+[[icons]]
+path = "sprites/shiny/squawkabilly-blue.png"
+hash = "b35e40288e593d26e10619823a4412f65981f655"
+size = 11562
+
+[[icons]]
+path = "sprites/shiny/squawkabilly-white.png"
+hash = "10c0f780144f11557aa29d8a5fb89f01ed782df7"
+size = 11803
+
+[[icons]]
+path = "sprites/shiny/squawkabilly-yellow.png"
+hash = "11d7bc5b3c79f510c56472b648f5d4387175c5fc"
+size = 11710
+
+[[icons]]
+path = "sprites/shiny/squawkabilly.png"
+hash = "6eb557b6901a7d5fc18191cd8cd3b47858512484"
+size = 11518
+
+[[icons]]
+path = "sprites/shiny/staraptor-mega.png"
+hash = "8f3fe6c28045a73b0e2ade0ece5ee79f05eae55d"
+size = 23333
+
+[[icons]]
+path = "sprites/shiny/staraptor.png"
+hash = "01d397c7810cf9280cc18909a1f79b312b52d58f"
+size = 18435
+
+[[icons]]
+path = "sprites/shiny/starmie-mega.png"
+hash = "b35232d2b4f377b0b66be9efc260c36ddd7679b7"
+size = 21487
+
+[[icons]]
+path = "sprites/shiny/starmie.png"
+hash = "d96de6176e00516c50ffd36a87a2bf967d0945d6"
+size = 19820
+
+[[icons]]
+path = "sprites/shiny/steelix-mega.png"
+hash = "6e224d04baf3e000739e4f8df6c917997cb476e3"
+size = 27203
+
+[[icons]]
+path = "sprites/shiny/steelix.png"
+hash = "b648d2ed76be144b1b97b53e3c9f7266d6c0f7b7"
+size = 22617
+
+[[icons]]
+path = "sprites/shiny/stunfisk-galar.png"
+hash = "e9ec85559ffaaf1b632161c11deb22392db5533e"
+size = 11633
+
+[[icons]]
+path = "sprites/shiny/stunfisk.png"
+hash = "3b2634de0b4a37edb2eca51350b1ba4bad15009f"
+size = 12781
+
+[[icons]]
+path = "sprites/shiny/swalot.png"
+hash = "95037f9ea33f7aa9daa8b5e21eadf4f8ae7540d2"
+size = 16284
+
+[[icons]]
+path = "sprites/shiny/swampert-mega.png"
+hash = "482748bff842a1aa60e1f6671000fdbccd16252f"
+size = 18382
+
+[[icons]]
+path = "sprites/shiny/swampert.png"
+hash = "fba86a46742d0d5162f04814efce3a277a406b82"
+size = 19713
+
+[[icons]]
+path = "sprites/shiny/sylveon.png"
+hash = "aab842d62406d4a996e0bc619d57936108037a80"
+size = 15026
+
+[[icons]]
+path = "sprites/shiny/talonflame.png"
+hash = "09b10e932c06ad226b73073923a875405e4ebda9"
+size = 16786
+
+[[icons]]
+path = "sprites/shiny/tatsugiri-curly-mega.png"
+hash = "cb4fc3ae3cc758d2df412a2d10de09eb601f6cb2"
+size = 20332
+
+[[icons]]
+path = "sprites/shiny/tatsugiri-droopy-mega.png"
+hash = "cb4fc3ae3cc758d2df412a2d10de09eb601f6cb2"
+size = 20332
+
+[[icons]]
+path = "sprites/shiny/tatsugiri-droopy.png"
+hash = "410e0cd41be4c4bc1d64727b6329a5241460db68"
+size = 10504
+
+[[icons]]
+path = "sprites/shiny/tatsugiri-stretchy-mega.png"
+hash = "cb4fc3ae3cc758d2df412a2d10de09eb601f6cb2"
+size = 20332
+
+[[icons]]
+path = "sprites/shiny/tatsugiri-stretchy.png"
+hash = "990ae733ce9bd030fdb20521da13cdddd3e14c7d"
+size = 10966
+
+[[icons]]
+path = "sprites/shiny/tatsugiri.png"
+hash = "68739f0f6ac2e3650854dc89c8883e2d1f4910cc"
+size = 11283
+
+[[icons]]
+path = "sprites/shiny/tauros-paldea-aqua.png"
+hash = "41187663488578b90f13d236abf87fc582b40864"
+size = 15866
+
+[[icons]]
+path = "sprites/shiny/tauros-paldea-blaze.png"
+hash = "33201eb4829050b102e70ba44f97ec997e9ad435"
+size = 13718
+
+[[icons]]
+path = "sprites/shiny/tauros-paldea-combat.png"
+hash = "f811669216e3f7d3d9574a8d234f270316fa4c69"
+size = 14638
+
+[[icons]]
+path = "sprites/shiny/tauros.png"
+hash = "e067c796751af5ccbd4f593ccc0e57328f022dd5"
+size = 18560
+
+[[icons]]
+path = "sprites/shiny/terrakion.png"
+hash = "89602eafa11e1e845da4df59453c3e13529c137f"
+size = 21773
+
+[[icons]]
+path = "sprites/shiny/thievul.png"
+hash = "de89008b41047c5687c2d21d9e7e6d22db3f8ffe"
+size = 12472
+
+[[icons]]
+path = "sprites/shiny/tinkaton.png"
+hash = "cd87a899450b848fe92c1cf509a30acd092d07b0"
+size = 22590
+
+[[icons]]
+path = "sprites/shiny/torkoal.png"
+hash = "38f9fbc7cfb2c1b1ca529071ea9d183255ce2c53"
+size = 16127
+
+[[icons]]
+path = "sprites/shiny/torterra.png"
+hash = "4e1c9e2721126c94a19ffcf69d763fb443c2ac8e"
+size = 23213
+
+[[icons]]
+path = "sprites/shiny/toucannon.png"
+hash = "7a1a5c398a6a0348188a818900f0c705f1f01e18"
+size = 15775
+
+[[icons]]
+path = "sprites/shiny/toxapex.png"
+hash = "5cdd6bec6f9c2880867fd767f78618962427f8f6"
+size = 17187
+
+[[icons]]
+path = "sprites/shiny/toxicroak.png"
+hash = "c64c3f6bd29a08af66e62f90a3279b0502473292"
+size = 19061
+
+[[icons]]
+path = "sprites/shiny/toxtricity-low-key.png"
+hash = "2b1ea77c218b37d1a1b7fa7db4353053a89cccf7"
+size = 13240
+
+[[icons]]
+path = "sprites/shiny/toxtricity.png"
+hash = "042203aa0a7f92e8e2d0f6a1c63c2a3101293c16"
+size = 13476
+
+[[icons]]
+path = "sprites/shiny/trevenant.png"
+hash = "ed869aacc9f9c3d98df0212094634fe38f2a3b5e"
+size = 20277
+
+[[icons]]
+path = "sprites/shiny/tsareena.png"
+hash = "aaf017a4da98ff87eeecf69444169ee22f52f2f9"
+size = 15741
+
+[[icons]]
+path = "sprites/shiny/typhlosion-hisui.png"
+hash = "3c1ea4e31a77bf6b3cfe924bc9c4bb23084ab58a"
+size = 17105
+
+[[icons]]
+path = "sprites/shiny/typhlosion.png"
+hash = "d9232216922d40301398fc79d4fc100a592252c7"
+size = 19316
+
+[[icons]]
+path = "sprites/shiny/tyranitar-mega.png"
+hash = "03295ef463a817801e9002792a1ea34d6139b2cf"
+size = 23425
+
+[[icons]]
+path = "sprites/shiny/tyranitar.png"
+hash = "aad2927315bcdf4dfbe6c4524e44cf35e36539cb"
+size = 23723
+
+[[icons]]
+path = "sprites/shiny/tyrantrum.png"
+hash = "9effbde8dd590ca82416378597940d9049c28d3d"
+size = 24116
+
+[[icons]]
+path = "sprites/shiny/umbreon.png"
+hash = "8f433002f7330ac7035f0cf40865f4c6a0530661"
+size = 14084
+
+[[icons]]
+path = "sprites/shiny/vanilluxe.png"
+hash = "4899f73748f2b49d08c948d17f8d81192b6b0d11"
+size = 19443
+
+[[icons]]
+path = "sprites/shiny/vaporeon.png"
+hash = "1112748fa62573d203b681fff8de2e9bf178acfe"
+size = 16283
+
+[[icons]]
+path = "sprites/shiny/venusaur-mega.png"
+hash = "208ce0e8201f2fce5efafcaad7d8c5342a9f4adf"
+size = 21233
+
+[[icons]]
+path = "sprites/shiny/venusaur.png"
+hash = "4a2994ca418dbbca9852dc1547da2e801840b5f6"
+size = 23801
+
+[[icons]]
+path = "sprites/shiny/victreebel-mega.png"
+hash = "28d2c23e3ef764425dc62a92501923d0a4bc3cdf"
+size = 19095
+
+[[icons]]
+path = "sprites/shiny/victreebel.png"
+hash = "d819c4dd1ae0db6db8420ba6466ca7ceed77bf50"
+size = 17817
+
+[[icons]]
+path = "sprites/shiny/vileplume.png"
+hash = "2f57955f1642b34565d7a560952236ad1a73518b"
+size = 14268
+
+[[icons]]
+path = "sprites/shiny/virizion.png"
+hash = "f9ce33e3a05c77f417d397c32dffd604bd3e332c"
+size = 16882
+
+[[icons]]
+path = "sprites/shiny/vivillon-archipelago.png"
+hash = "e06ab991f0d9b3714399d843591562b26aa9773f"
+size = 21525
+
+[[icons]]
+path = "sprites/shiny/vivillon-continental.png"
+hash = "3522238ff0edff2189d9985313042325ac0d68c8"
+size = 21840
+
+[[icons]]
+path = "sprites/shiny/vivillon-elegant.png"
+hash = "92fbe1c7fc081b04744b2cf69dc940002aaff4af"
+size = 21864
+
+[[icons]]
+path = "sprites/shiny/vivillon-fancy.png"
+hash = "0e6cbd66b9580339a697cee01b08518c8b9c021e"
+size = 23988
+
+[[icons]]
+path = "sprites/shiny/vivillon-garden.png"
+hash = "25913f16c25b44bf852bc86fff9711b432964260"
+size = 21374
+
+[[icons]]
+path = "sprites/shiny/vivillon-high-plains.png"
+hash = "0652596c30c37c54213c5d293b7793e3ed7e71ec"
+size = 21599
+
+[[icons]]
+path = "sprites/shiny/vivillon-icy-snow.png"
+hash = "ab929a448974d8c61a34a9ecdf693e4f8578f73d"
+size = 20754
+
+[[icons]]
+path = "sprites/shiny/vivillon-jungle.png"
+hash = "3120aed207a09fe00e24af393ed8ebdaffaaa39e"
+size = 20925
+
+[[icons]]
+path = "sprites/shiny/vivillon-marine.png"
+hash = "4eab7bfef215762ac2dbfb648f8c5b758536a450"
+size = 21369
+
+[[icons]]
+path = "sprites/shiny/vivillon-modern.png"
+hash = "4200fc22bd606845744ad93883cfb83498dc036a"
+size = 21697
+
+[[icons]]
+path = "sprites/shiny/vivillon-monsoon.png"
+hash = "08fbca1f8caa925d2d53f9b79e935e861b58f26f"
+size = 21558
+
+[[icons]]
+path = "sprites/shiny/vivillon-ocean.png"
+hash = "1fdb674f2ec08810c52ff00800f011f802018639"
+size = 24054
+
+[[icons]]
+path = "sprites/shiny/vivillon-pokeball.png"
+hash = "927f38e2e32418c98f107f25692fefc9a201d0ad"
+size = 22649
+
+[[icons]]
+path = "sprites/shiny/vivillon-polar.png"
+hash = "ab7e0c17e40231c5a5a750cda66ea649ab3341bd"
+size = 20902
+
+[[icons]]
+path = "sprites/shiny/vivillon-river.png"
+hash = "db67ea0b7e5a6f31434544cc4fabe785e96a19ad"
+size = 20780
+
+[[icons]]
+path = "sprites/shiny/vivillon-sandstorm.png"
+hash = "8235dbdc4b2cb021222539ae8819b3ee08c254c2"
+size = 21808
+
+[[icons]]
+path = "sprites/shiny/vivillon-savanna.png"
+hash = "d33701791f4110164590dd618bff106bc51145a6"
+size = 24285
+
+[[icons]]
+path = "sprites/shiny/vivillon-sun.png"
+hash = "5ee62c1736b15c98cd318b935890473a5121acfc"
+size = 22601
+
+[[icons]]
+path = "sprites/shiny/vivillon-tundra.png"
+hash = "da1fb144361c1c94bad6ad0f8d0c0ee9ba6d5072"
+size = 21878
+
+[[icons]]
+path = "sprites/shiny/vivillon.png"
+hash = "75b4e84ab549e14ba414d905f42b0f83064bc8bd"
+size = 22226
+
+[[icons]]
+path = "sprites/shiny/volcarona.png"
+hash = "963de2f3588f361cd3d4075f92dd078ee35dca6d"
+size = 19012
+
+[[icons]]
+path = "sprites/shiny/watchog.png"
+hash = "d595b597467db81082183f4f3675d9a6c7ef70b5"
+size = 12001
+
+[[icons]]
+path = "sprites/shiny/weavile.png"
+hash = "aecd6b62c77831fc9a40d257612947060aae72f5"
+size = 19275
+
+[[icons]]
+path = "sprites/shiny/whimsicott.png"
+hash = "2777c3d575797a363e41666b7211f448fd0f808d"
+size = 16609
+
+[[icons]]
+path = "sprites/shiny/wigglytuff.png"
+hash = "552c8f39c301fc4e3e8ab51fc0f614c3a89b6791"
+size = 18034
+
+[[icons]]
+path = "sprites/shiny/wyrdeer.png"
+hash = "7131dcb3b650c00db546e4abb34cb05f0cd66cc8"
+size = 16044
+
+[[icons]]
+path = "sprites/shiny/zangoose.png"
+hash = "f570e75edf6000ec47a4d770b9b4c183f2ce3d69"
+size = 18088
+
+[[icons]]
+path = "sprites/shiny/zoroark-hisui.png"
+hash = "c739ef90854b733a9bac4db58629344c6e518dc8"
+size = 22413
+
+[[icons]]
+path = "sprites/shiny/zoroark.png"
+hash = "300cb3610920e3f8ad7c2442072cbbfdff3e31d8"
+size = 19515

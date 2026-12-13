@@ -34,6 +34,14 @@ impl IconEntry {
         let file = self.path.rsplit('/').next().unwrap_or(&self.path);
         file.strip_suffix(".png").unwrap_or(file)
     }
+
+    pub fn is_shiny(&self) -> bool {
+        self.path.starts_with("sprites/shiny/")
+    }
+
+    pub fn is_item(&self) -> bool {
+        self.path.starts_with("items/")
+    }
 }
 
 impl IconManifest {
@@ -100,7 +108,13 @@ impl IconCache {
     }
 
     fn file(&self, entry: &IconEntry) -> PathBuf {
-        self.dir.join(format!("{}.png", entry.name()))
+        if entry.is_shiny() {
+            self.dir.join("shiny").join(format!("{}.png", entry.name()))
+        } else if entry.is_item() {
+            self.dir.join("items").join(format!("{}.png", entry.name()))
+        } else {
+            self.dir.join(format!("{}.png", entry.name()))
+        }
     }
 
     /// How many of the manifest's icons are cached. Sizes are compared, not
@@ -187,6 +201,12 @@ impl IconCache {
             });
         }
         let part = path.with_extension("part");
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| IconError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
         std::fs::write(&part, &bytes).map_err(|source| IconError::Io {
             path: part.clone(),
             source,
@@ -396,13 +416,36 @@ mod tests {
     fn manifest_is_pinned_and_complete() {
         let m = IconManifest::builtin();
         assert_eq!(m.commit.len(), 40);
-        assert_eq!(m.icons.len(), 424);
+        assert_eq!(m.icons.len(), 848);
+        assert_eq!(m.icons.iter().filter(|e| e.is_shiny()).count(), 424);
         assert!(
             m.icons
                 .iter()
                 .all(|e| e.hash.len() == 40 && e.path.ends_with(".png"))
         );
-        assert!(m.icons.iter().any(|e| e.name() == "garchomp"));
+        assert!(
+            m.icons
+                .iter()
+                .any(|e| !e.is_shiny() && e.name() == "garchomp")
+        );
+        assert!(
+            m.icons
+                .iter()
+                .any(|e| e.is_shiny() && e.name() == "incineroar")
+        );
+        let cache = IconCache::new("/tmp/icon-cache-layout-test");
+        let normal = m
+            .icons
+            .iter()
+            .find(|e| !e.is_shiny() && e.name() == "incineroar")
+            .unwrap();
+        let shiny = m
+            .icons
+            .iter()
+            .find(|e| e.is_shiny() && e.name() == "incineroar")
+            .unwrap();
+        assert_ne!(cache.file(normal), cache.file(shiny));
+        assert!(cache.file(shiny).ends_with("shiny/incineroar.png"));
     }
 
     #[test]

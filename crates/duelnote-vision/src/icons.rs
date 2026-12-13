@@ -164,6 +164,29 @@ impl Template {
         (norm > 0.).then_some(Template { w, h, points, norm })
     }
 
+    /// Cosine similarity with another template of the same dimensions, used to
+    /// drop redundant shiny variants whose edge map matches the normal icon.
+    fn similarity(&self, other: &Template) -> f32 {
+        if self.w != other.w || self.h != other.h || self.norm == 0. || other.norm == 0. {
+            return 0.;
+        }
+        let (mut i, mut j, mut dot) = (0, 0, 0f32);
+        while i < self.points.len() && j < other.points.len() {
+            let (pi, vi) = self.points[i];
+            let (pj, vj) = other.points[j];
+            if pi == pj {
+                dot += vi * vj;
+                i += 1;
+                j += 1;
+            } else if pi < pj {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        dot / (self.norm * other.norm)
+    }
+
     /// Normalised cross-correlation with the edge map at (ox, oy).
     fn score(&self, edges: &Grey, ox: usize, oy: usize) -> f32 {
         let n = self.points.len() as f32;
@@ -268,19 +291,33 @@ pub struct IconMatcher {
 
 impl IconMatcher {
     /// Builds templates for icons drawn `sizes` pixels wide on the frame.
-    /// Only pass icons that are legal in the current regulation.
+    /// Multiple variants sharing the same `name` (such as normal + shiny
+    /// portraits of one species) merge into one entry whose score is the best
+    /// match across its variants.
     pub fn new(icons: &[IconRgba], sizes: &[f32], shrink: f32) -> Self {
-        let icons = icons
-            .iter()
-            .map(|icon| {
-                let templates = sizes
-                    .iter()
-                    .filter_map(|s| Template::new(icon, (s * shrink).round() as u32))
-                    .collect();
-                (icon.name.clone(), templates)
-            })
-            .collect();
-        IconMatcher { icons, shrink }
+        let mut merged: Vec<(String, Vec<Template>)> = Vec::new();
+        for icon in icons {
+            let templates: Vec<Template> = sizes
+                .iter()
+                .filter_map(|s| Template::new(icon, (s * shrink).round() as u32))
+                .collect();
+            if templates.is_empty() {
+                continue;
+            }
+            if let Some((_, existing)) = merged.iter_mut().find(|(n, _)| n == &icon.name) {
+                for t in templates {
+                    if !existing.iter().any(|e| e.similarity(&t) >= 0.95) {
+                        existing.push(t);
+                    }
+                }
+            } else {
+                merged.push((icon.name.clone(), templates));
+            }
+        }
+        IconMatcher {
+            icons: merged,
+            shrink,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -428,5 +465,27 @@ mod tests {
         let ranked = matcher.rank(&slot(&target, 7, 4), 3);
         assert_eq!(ranked[0].name, "disc", "{ranked:?}");
         assert!(ranked[0].score > ranked[1].score + 0.1, "{ranked:?}");
+    }
+
+    #[test]
+    fn normal_and_shiny_variants_merge_under_one_species() {
+        let normal = shape("incineroar", |x, y| {
+            (8..32).contains(&x) && (8..32).contains(&y)
+        });
+        let shiny = shape("incineroar", |x, y| {
+            (x as i32 - 20).pow(2) + (y as i32 - 20).pow(2) < 144
+        });
+        let rival = shape("lucario", |x, y| {
+            (4..36).contains(&x) && (16..24).contains(&y)
+        });
+        let matcher = IconMatcher::new(&[normal, shiny, rival], &[40.], 1.);
+        assert_eq!(matcher.len(), 2);
+        let shiny_target = shape("incineroar", |x, y| {
+            (x as i32 - 20).pow(2) + (y as i32 - 20).pow(2) < 144
+        });
+        let ranked = matcher.rank(&slot(&shiny_target, 6, 4), 3);
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].name, "incineroar", "{ranked:?}");
+        assert!(is_sure(&ranked), "{ranked:?}");
     }
 }
