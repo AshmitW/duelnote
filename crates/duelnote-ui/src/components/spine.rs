@@ -136,6 +136,35 @@ fn bubble(
     motion_level: MotionLevel,
 ) -> AnyElement {
     let Some(side) = ev.side else {
+        if ev.check || ev.selected {
+            let ring_color = if ev.selected {
+                color::CHECK
+            } else {
+                color::CHECK_EDGE
+            };
+            let ring_w = if ev.selected { 1.5 } else { 1. };
+            return div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(space::S1)
+                .my(space::S1)
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(BUBBLE_MAX)
+                        .min_w_0()
+                        .px(space::S4)
+                        .py(space::S2)
+                        .rounded(radius::EVENT)
+                        .bg(color::CHECK_WASH)
+                        .shadow(vec![glow::ring(ring_color, ring_w)])
+                        .text_center()
+                        .type_style(text::CAPTION, text::REGULAR, color::CHECK)
+                        .child(ev.text.render(color::CHECK)),
+                )
+                .into_any_element();
+        }
         return div()
             .w_full()
             .py(px(2.))

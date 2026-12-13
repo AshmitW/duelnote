@@ -2367,8 +2367,13 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>, cx: &App) -> Vec<Spin
             // Key each line by its stable chronological index within its turn
             // so adding newer lines above never replays earlier animations.
             let turn_num = t.turn;
-            std::iter::once(SpineItem::Turn(label.into())).chain(
-                t.lines.iter().enumerate().rev().map(move |(idx, l)| {
+            // Newest first inside a turn, with the turn pill ("Start", "Turn 1", …)
+            // anchored at the bottom of its turn group so the spine reads bottom-up.
+            t.lines
+                .iter()
+                .enumerate()
+                .rev()
+                .map(move |(idx, l)| {
                     let side = match l.side {
                         LineSide::You => Some(Side::You),
                         LineSide::Them => Some(Side::Them),
@@ -2386,8 +2391,8 @@ fn log_items(data: &LiveData, newest_turns: Option<usize>, cx: &App) -> Vec<Spin
                         e = e.newest();
                     }
                     SpineItem::Event(e)
-                }),
-            )
+                })
+                .chain(std::iter::once(SpineItem::Turn(label.into())))
         })
         .collect()
 }

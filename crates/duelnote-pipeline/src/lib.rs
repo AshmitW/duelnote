@@ -54,6 +54,7 @@ const ICON_EVERY: Duration = Duration::from_millis(500);
 pub struct ScanRead {
     pub active: Option<(Option<String>, Summary)>,
     pub team_items: Vec<(String, String)>,
+    pub team_species: Vec<String>,
 }
 
 pub struct Config {
@@ -919,7 +920,7 @@ impl Pipeline {
     ) -> Result<ScanRead, String> {
         let lines = self.scan_lines(image)?;
         let mut team_items = read_team_items(&lines, species, items);
-        let box_items = self.read_box_item_icons(image, &lines, species, items);
+        let (team_species, box_items) = self.read_box_rail(image, &lines, species, items);
         for (sp, it) in box_items {
             if !team_items
                 .iter()
@@ -957,25 +958,26 @@ impl Pipeline {
         } else {
             None
         };
-        Ok(ScanRead { active, team_items })
+        Ok(ScanRead {
+            active,
+            team_items,
+            team_species,
+        })
     }
 
-    /// Matches held-item icons on the Box screen's left team rail using the
-    /// local `<icons>/items/*.png` cache. Each slot's icon crop is anchored to
-    /// its OCR-detected species name and row spacing so it scales across aspect
-    /// ratios.
-    fn read_box_item_icons(
+    /// Reads the Box screen's left team rail: returns every detected rail
+    /// species (so members without a matched held item still appear in Team
+    /// Scan) plus any `(species, held_item)` pairs matched against the local
+    /// `<icons>/items/*.png` cache.
+    fn read_box_rail(
         &mut self,
         image: &Image,
         lines: &[Line],
         species: &[String],
         items: &[String],
-    ) -> Vec<(String, String)> {
-        let Some(dir) = self.icon_dir.clone() else {
-            return Vec::new();
-        };
-        if items.is_empty() || image.width == 0 || image.height == 0 {
-            return Vec::new();
+    ) -> (Vec<String>, Vec<(String, String)>) {
+        if image.width == 0 || image.height == 0 {
+            return (Vec::new(), Vec::new());
         }
         let is_box_screen = lines.iter().any(|l| {
             let t = l.text.trim().to_ascii_lowercase();
@@ -989,7 +991,7 @@ impl Pipeline {
                 || t == "check summary"
         });
         if !is_box_screen {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         // Species names on the Box left rail sit in the left quarter of the frame.
         let left_limit = (image.width as f32 * 0.25) as u32;
@@ -1001,7 +1003,7 @@ impl Pipeline {
             })
             .collect();
         if rail.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         rail.sort_by_key(|(l, _)| l.y);
         // Keep one entry per vertical card row (rows are ~0.11 * H apart).
@@ -1016,6 +1018,13 @@ impl Pipeline {
             }
         }
         rows.truncate(6);
+        let rail_species: Vec<String> = rows.iter().map(|(_, sp)| sp.clone()).collect();
+        let Some(dir) = self.icon_dir.clone() else {
+            return (rail_species, Vec::new());
+        };
+        if items.is_empty() {
+            return (rail_species, Vec::new());
+        }
         // Estimate vertical row spacing `dy` from consecutive rows, falling back to 0.111 * H.
         let min_dy = image.height as f32 * 0.08;
         let max_dy = image.height as f32 * 0.16;
@@ -1030,6 +1039,11 @@ impl Pipeline {
         } else {
             gaps[gaps.len() / 2]
         };
+        // Selected green cards bulge slightly left compared to grey cards; use
+        // the rail's median x as a steady horizontal anchor for the item slot.
+        let mut xs: Vec<u32> = rows.iter().map(|(l, _)| l.x).collect();
+        xs.sort_unstable();
+        let anchor_x = xs[xs.len() / 2];
         let dy_key = (dy / 4.0).round() as u32 * 4;
         let item_icons = self.item_icons.get_or_insert_with(|| {
             let mut loaded = Vec::new();
@@ -1037,22 +1051,22 @@ impl Pipeline {
             loaded
         });
         if item_icons.is_empty() {
-            return Vec::new();
+            return (rail_species, Vec::new());
         }
         let rebuild = self.item_matcher.as_ref().is_none_or(|(k, _)| *k != dy_key);
         if rebuild {
-            let sizes = [dy * 0.31, dy * 0.35, dy * 0.39];
+            let sizes = [dy * 0.31, dy * 0.35, dy * 0.40];
             self.item_matcher = Some((dy_key, ItemMatcher::new(item_icons, &sizes, 0.5)));
         }
         let Some((_, matcher)) = self.item_matcher.as_ref() else {
-            return Vec::new();
+            return (rail_species, Vec::new());
         };
         let mut found = Vec::new();
         for (l, sp) in rows {
-            let x0 = l.x.saturating_add((dy * 1.02).round() as u32);
-            let y0 = l.y.saturating_add((dy * 0.14).round() as u32);
-            let w = (dy * 0.72).round() as u32;
-            let h = (dy * 0.68).round() as u32;
+            let x0 = anchor_x.saturating_add((dy * 0.96).round() as u32);
+            let y0 = l.y.saturating_add((dy * 0.12).round() as u32);
+            let w = (dy * 0.84).round() as u32;
+            let h = (dy * 0.72).round() as u32;
             if x0 >= image.width || y0 >= image.height {
                 continue;
             }
@@ -1078,7 +1092,7 @@ impl Pipeline {
                 }
             }
         }
-        found
+        (rail_species, found)
     }
 
     /// Reads a team member's summary screen, and the member it's for.

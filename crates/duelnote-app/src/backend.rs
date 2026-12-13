@@ -1226,7 +1226,7 @@ impl Backend for StoreBackend {
             let edit = match action {
                 ReviewAction::Keep { index } => {
                     let mut event = events.get(index)?.clone();
-                    event.confidence = 1.;
+                    event.confidence = duelnote_battle::replay::CONFIRMED;
                     Some(Edit::Replace { at: index, event })
                 }
                 ReviewAction::Remove { index } => Some(Edit::Remove { at: index }),
@@ -1239,7 +1239,7 @@ impl Backend for StoreBackend {
                     }
                     event.kind = EventKind::Message(parse(&text));
                     event.raw = Some(text);
-                    event.confidence = 1.;
+                    event.confidence = duelnote_battle::replay::CONFIRMED;
                     Some(Edit::Replace { at: index, event })
                 }
                 ReviewAction::Undo => None,
@@ -1709,6 +1709,28 @@ mod tests {
         assert_eq!(backend.history()[0].to_check, 2);
         // A changed move is not a misread name: nothing is learned from it.
         assert!(backend.store.borrow().word_fixes().unwrap().is_empty());
+
+        // Keeping an Unknown reading must clear it from `checks`, and Undo restores it.
+        let mut store2 = Store::in_memory().unwrap();
+        let id2 = store2
+            .save(
+                2,
+                "phone",
+                &[
+                    ev(0, "Go! Latias!", 1.),
+                    ev(1, "Some completely unrecognized battle line!", 1.),
+                ],
+            )
+            .unwrap();
+        let backend2 = StoreBackend::new(store2, std::env::temp_dir().join("duelnote-test-crops"));
+        assert_eq!(checks(&backend2.review(id2).unwrap()), 1);
+        let kept = backend2
+            .apply(id2, ReviewAction::Keep { index: 1 })
+            .unwrap();
+        assert_eq!(checks(&kept), 0);
+        assert_eq!(backend2.history()[0].to_check, 0);
+        let undone = backend2.apply(id2, ReviewAction::Undo).unwrap();
+        assert_eq!(checks(&undone), 1);
     }
 
     #[test]

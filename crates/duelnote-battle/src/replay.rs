@@ -13,6 +13,10 @@ use crate::{
 /// user to check. Long two-line messages often sit near 0.5 and are still
 /// right, so this stays low.
 pub const CHECK_BELOW: f32 = 0.5;
+/// Sentinel confidence set when the user explicitly confirms or edits a
+/// reading in Review. OCR confidences stay in `0.0..=1.0`, so anything at or
+/// above this value is treated as resolved even if its wording is `Unknown`.
+pub const CONFIRMED: f32 = 2.0;
 
 /// Which events the user should check: messages the grammar didn't
 /// recognise, ones barely held on screen, and an opponent's name that differs
@@ -47,6 +51,9 @@ pub fn checks(events: &[Event]) -> Vec<bool> {
                     }
                 }
             });
+            if e.confidence >= CONFIRMED {
+                return false;
+            }
             renamed || matches!(m, Message::Unknown(_)) || e.confidence < CHECK_BELOW
         })
         .collect()
@@ -143,5 +150,23 @@ mod tests {
             ev(2, EventKind::Message(parse("You lost to みなui3!"))),
         ];
         assert_eq!(checks(&events), [false, false, false, true, true, true]);
+    }
+
+    #[test]
+    fn confirmed_unknown_and_renamed_events_clear_checks() {
+        let mut unknown = ev(1, EventKind::Message(parse("Some future game message!")));
+        let mut renamed = ev(1, EventKind::Message(parse("You defeated SomeoneElse!")));
+        let mut events = vec![
+            ev(0, EventKind::Message(parse("Noel sent out Tatsugiri!"))),
+            unknown.clone(),
+            renamed.clone(),
+        ];
+        assert_eq!(checks(&events), [false, true, true]);
+
+        unknown.confidence = CONFIRMED;
+        renamed.confidence = CONFIRMED;
+        events[1] = unknown;
+        events[2] = renamed;
+        assert_eq!(checks(&events), [false, false, false]);
     }
 }

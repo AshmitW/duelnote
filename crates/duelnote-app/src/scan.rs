@@ -209,6 +209,17 @@ impl ScanState {
         at
     }
 
+    /// Ensures a Box left-rail member is present in the scan list even before
+    /// its held item or summary page is read.
+    pub fn ensure_member(&mut self, species: &str) {
+        if self.index_of(species).is_none() && self.members.len() < 6 {
+            self.members.push(Scanned {
+                species: species.to_string(),
+                ..Scanned::default()
+            });
+        }
+    }
+
     /// Records a held item read from a team-list row (Team Preview, Show
     /// Summary left rail, or Box team list).
     pub fn set_item(&mut self, species: &str, item: String, create_if_missing: bool) {

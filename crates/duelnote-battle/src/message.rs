@@ -939,9 +939,100 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
                 })
             },
         ),
+        t(
+            "Toxic spikes were scattered on the ground all around your side!",
+            |_| Some(Message::Hazard { side: Side::Own }),
+        ),
+        t(
+            "Toxic spikes were scattered on the ground all around the opposing side!",
+            |_| {
+                Some(Message::Hazard {
+                    side: Side::Opponent,
+                })
+            },
+        ),
+        t(
+            "Poison spikes were scattered on the ground all around your side!",
+            |_| Some(Message::Hazard { side: Side::Own }),
+        ),
+        t(
+            "Poison spikes were scattered on the ground all around the opposing side!",
+            |_| {
+                Some(Message::Hazard {
+                    side: Side::Opponent,
+                })
+            },
+        ),
+        t(
+            "Spikes were scattered on the ground all around your side!",
+            |_| Some(Message::Hazard { side: Side::Own }),
+        ),
+        t(
+            "Spikes were scattered on the ground all around the opposing side!",
+            |_| {
+                Some(Message::Hazard {
+                    side: Side::Opponent,
+                })
+            },
+        ),
+        t(
+            "A sticky web has been laid out on the ground around your side!",
+            |_| Some(Message::Hazard { side: Side::Own }),
+        ),
+        t(
+            "A sticky web has been laid out on the ground around the opposing side!",
+            |_| {
+                Some(Message::Hazard {
+                    side: Side::Opponent,
+                })
+            },
+        ),
         t("Pointed stones dug into {mon}!", |c| {
             Some(Message::HazardDamage { mon: mon(c[0]) })
         }),
+        t("{mon} was hurt by the spikes!", |c| {
+            Some(Message::HazardDamage { mon: mon(c[0]) })
+        }),
+        t(
+            "The toxic spikes disappeared from the ground around your side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The toxic spikes disappeared from the ground around the opposing side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The poison spikes disappeared from the ground around your side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The poison spikes disappeared from the ground around the opposing side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The spikes disappeared from the ground around your side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The spikes disappeared from the ground around the opposing side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The pointed stones disappeared from around your side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The pointed stones disappeared from around the opposing side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The sticky web disappeared from the ground around your side!",
+            |_| Some(Message::FieldCleared),
+        ),
+        t(
+            "The sticky web disappeared from the ground around the opposing side!",
+            |_| Some(Message::FieldCleared),
+        ),
         t("{mon} had its HP restored.", |c| {
             Some(Message::HpRestored { mon: mon(c[0]) })
         }),
@@ -1094,6 +1185,9 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
             Some(Message::CannotMove { mon: mon(c[0]) })
         }),
         t("{mon} is frozen solid!", |c| {
+            Some(Message::CannotMove { mon: mon(c[0]) })
+        }),
+        t("{mon} has no moves left that it can use!", |c| {
             Some(Message::CannotMove { mon: mon(c[0]) })
         }),
         t("It hurt itself in its confusion!", |_| {
@@ -1540,6 +1634,28 @@ mod tests {
         assert_eq!(
             parse("The battle has ended due to a forfeit."),
             Message::Forfeit
+        );
+    }
+
+    #[test]
+    fn round4_hazards_clear_and_struggle_prelude() {
+        assert_eq!(
+            parse("Toxic spikes were scattered on the ground all around your side!"),
+            Message::Hazard { side: Side::Own }
+        );
+        assert_eq!(
+            parse("The toxic spikes disappeared from the ground around your side!"),
+            Message::FieldCleared
+        );
+        assert_eq!(
+            parse("A sticky web has been laid out on the ground around the opposing side!"),
+            Message::Hazard {
+                side: Side::Opponent,
+            }
+        );
+        assert_eq!(
+            parse("Pawmot has no moves left that it can use!"),
+            Message::CannotMove { mon: own("Pawmot") }
         );
     }
 }

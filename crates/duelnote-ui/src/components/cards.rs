@@ -754,6 +754,8 @@ impl RenderOnce for EvidenceCrop {
 pub struct CorrectionCard {
     question: SharedString,
     explain: SharedString,
+    status: Option<SharedString>,
+    read_as: Option<SharedString>,
     crop: EvidenceCrop,
     choices: Vec<SharedString>,
     chosen: Option<usize>,
@@ -773,6 +775,8 @@ impl CorrectionCard {
         Self {
             question: question.into(),
             explain: "This reading was unsure. Pick what the game said.".into(),
+            status: None,
+            read_as: None,
             crop,
             choices,
             chosen: Some(0),
@@ -790,6 +794,16 @@ impl CorrectionCard {
 
     pub fn explain(mut self, explain: impl Into<SharedString>) -> Self {
         self.explain = explain.into();
+        self
+    }
+
+    pub fn read_as(mut self, text: impl Into<SharedString>) -> Self {
+        self.read_as = Some(text.into());
+        self
+    }
+
+    pub fn status(mut self, status: Option<SharedString>) -> Self {
+        self.status = status;
         self
     }
 
@@ -826,6 +840,20 @@ impl RenderOnce for CorrectionCard {
             .shadow(vec![glow::ring(color::CHECK_EDGE, 1.5)])
             .px(space::S9)
             .py(space::S8)
+            .when_some(self.status, |el, msg| {
+                el.child(
+                    div().mb(space::S3).flex().child(
+                        div()
+                            .px(space::S4)
+                            .py(space::S1)
+                            .rounded(radius::PILL)
+                            .bg(color::OK_WASH)
+                            .shadow(vec![glow::ring(color::OK_EDGE, 1.)])
+                            .type_style(text::PILL, text::STRONG, color::HP_OK)
+                            .child(msg),
+                    ),
+                )
+            })
             .child(
                 div()
                     .type_style(text::TITLE, text::STRONG, color::TEXT)
@@ -837,6 +865,31 @@ impl RenderOnce for CorrectionCard {
                     .child(self.explain),
             )
             .child(self.crop)
+            .when_some(self.read_as, |el, text| {
+                el.child(
+                    div()
+                        .mt(space::S3)
+                        .px(space::S4)
+                        .py(space::S2)
+                        .rounded(radius::CROP)
+                        .bg(color::DEEP)
+                        .flex()
+                        .flex_wrap()
+                        .gap(space::S2)
+                        .child(
+                            div()
+                                .type_style(text::CAPTION, text::REGULAR, color::MUTE)
+                                .child("Read as:"),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .type_style(text::CAPTION, text::STRONG, color::TEXT)
+                                .child(text),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex()

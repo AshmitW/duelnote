@@ -12,7 +12,7 @@ use crate::{
     assets::Icon,
     components::*,
     model::{BattleResult, LineSide, ReviewAction, ReviewData, ReviewLine, SnapshotRow},
-    theme::{color, layout, space, text},
+    theme::{color, glow, layout, radius, space, text},
 };
 
 type OnAction = Rc<dyn Fn(i64, ReviewAction, &mut Window, &mut App)>;
@@ -29,6 +29,8 @@ pub struct ReviewView {
     check: usize,
     chosen: usize,
     fix: Option<Entity<InputState>>,
+    /// Brief inline feedback after keeping, removing, fixing or undoing a check.
+    feedback: Option<SharedString>,
     playing: Option<Task<()>>,
     on_action: Option<OnAction>,
 }
@@ -47,6 +49,7 @@ impl ReviewView {
             check: 0,
             chosen: 0,
             fix: None,
+            feedback: None,
             playing: None,
             on_action: None,
         }
@@ -59,9 +62,16 @@ impl ReviewView {
         if !same {
             self.at = 0;
             self.check = 0;
+            self.feedback = None;
             self.playing = None;
         }
         self.at = self.at.min(data.turns.len().saturating_sub(1));
+        if let Some(turn) = data.turns.get(self.at) {
+            let count = turn.lines.iter().filter(|l| l.check).count();
+            if self.check >= count {
+                self.check = 0;
+            }
+        }
         self.chosen = 0;
         self.data = Some(data);
         cx.notify();
@@ -84,6 +94,7 @@ impl ReviewView {
         self.at = at.min(last);
         self.check = 0;
         self.chosen = 0;
+        self.feedback = None;
         cx.notify();
     }
 
@@ -128,6 +139,12 @@ impl ReviewView {
     fn act(&mut self, action: ReviewAction, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(f), Some(data)) = (self.on_action.clone(), &self.data) {
             let id = data.id;
+            self.feedback = Some(match &action {
+                ReviewAction::Keep { .. } => "Kept reading".into(),
+                ReviewAction::Remove { .. } => "Removed reading".into(),
+                ReviewAction::Replace { .. } => "Fix saved".into(),
+                ReviewAction::Undo => "Undid last fix".into(),
+            });
             // Defer outside ReviewView's borrow: handling a fix synchronously
             // reloads the battle and calls `review_view.update(...)`.
             window.defer(cx, move |window, cx| f(id, action, window, cx));
@@ -545,11 +562,13 @@ impl ReviewView {
                     "Something else".into(),
                 ],
             )
+            .read_as(line.text.clone())
+            .status(self.feedback.clone())
             .chosen(expanding.then_some(2))
             .explain(if left > 1 {
                 format!("This reading was unsure. {left} to check on this turn.")
             } else {
-                "This reading was unsure.".to_string()
+                "This reading was unsure. Last one on this turn.".to_string()
             })
             .on_choose({
                 let this = cx.entity().downgrade();
@@ -607,6 +626,24 @@ impl ReviewView {
                 card = card.field(field);
             }
             them = them.child(card);
+        } else if let Some(msg) = self.feedback.clone() {
+            them = them.child(
+                div()
+                    .rounded(radius::PANEL)
+                    .bg(color::OK_WASH)
+                    .shadow(vec![glow::ring(color::OK_EDGE, 1.)])
+                    .px(space::S8)
+                    .py(space::S5)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(space::S4)
+                    .child(
+                        div()
+                            .type_style(text::SECONDARY, text::STRONG, color::HP_OK)
+                            .child(format!("{msg} · All readings checked on this turn")),
+                    ),
+            );
         }
         let them = them.child(snapshot(
             Side::Them,

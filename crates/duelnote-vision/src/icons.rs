@@ -484,28 +484,42 @@ impl IconMatcher {
 }
 
 /// Minimum combined score for a Box held-item icon match.
-const SURE_ITEM_SCORE: f32 = 0.78;
+const SURE_ITEM_SCORE: f32 = 0.80;
 /// Minimum lead over the second-best item icon.
-const SURE_ITEM_MARGIN: f32 = 0.04;
-/// Minimum per-channel spatial standard deviation so flat empty cards
-/// (white or bright green) are never mistaken for an item icon.
-const MIN_ITEM_SPATIAL_STD: f32 = 16.0;
+const SURE_ITEM_MARGIN: f32 = 0.035;
+/// Near-twin icons (e.g. Expert Belt vs Black Belt) share >93% of pixels;
+/// accept a tighter margin when the full-resolution match itself is >= 0.91.
+const HIGH_ITEM_SCORE: f32 = 0.91;
+const HIGH_ITEM_MARGIN: f32 = 0.012;
+/// Minimum RGB distance from the card's border background so flat empty cards
+/// (lavender or bright green) are never mistaken for an item icon.
+const MIN_ITEM_BG_DIST: f32 = 35.0;
 
 /// Whether the top held-item icon match is confident enough to accept.
 pub fn is_sure_item(ranked: &[IconMatch]) -> bool {
     let Some(best) = ranked.first() else {
         return false;
     };
-    let rival = ranked.get(1);
-    best.score >= SURE_ITEM_SCORE && rival.is_none_or(|r| best.score - r.score >= SURE_ITEM_MARGIN)
+    let margin = ranked.get(1).map_or(best.score, |r| best.score - r.score);
+    (best.score >= SURE_ITEM_SCORE && margin >= SURE_ITEM_MARGIN)
+        || (best.score >= HIGH_ITEM_SCORE && margin >= HIGH_ITEM_MARGIN)
 }
 
 struct ColourTemplate {
     w: usize,
     h: usize,
-    /// `(offset_in_template, [r, g, b])` for opaque pixels (`alpha > 160`).
-    points: Vec<(usize, [f32; 3])>,
-    /// Flattened `(rgb - global_mean)` for normalized cross-correlation.
+    /// Premultiplied RGB (`fg * alpha`) per pixel so resizing never bleeds black.
+    pm: Vec<[f32; 3]>,
+    /// Alpha in `0.0..=1.0` per pixel for compositing onto the card's background.
+    alpha: Vec<f32>,
+    /// Pixel indices with `alpha > 0.5`, used for foreground-only colour closeness.
+    fg: Vec<usize>,
+}
+
+struct CompositedTemplate {
+    w: usize,
+    h: usize,
+    rgb: Vec<[f32; 3]>,
     centered: Vec<f32>,
     norm: f32,
 }
@@ -521,7 +535,7 @@ impl ColourTemplate {
         let px = icon.rgba.as_chunks::<4>().0;
         for y in 0..icon.height {
             for x in 0..icon.width {
-                if px[(y * icon.width + x) as usize][3] > 32 {
+                if px[(y * icon.width + x) as usize][3] > 20 {
                     min_x = min_x.min(x);
                     min_y = min_y.min(y);
                     max_x = max_x.max(x);
@@ -534,38 +548,70 @@ impl ColourTemplate {
         }
         let cw = max_x - min_x + 1;
         let ch = max_y - min_y + 1;
-        let mut rgb = Vec::with_capacity((cw * ch * 3) as usize);
-        let mut alpha = Vec::with_capacity((cw * ch * 3) as usize);
+        let mut premul = Vec::with_capacity((cw * ch * 3) as usize);
+        let mut alpha_rgb = Vec::with_capacity((cw * ch * 3) as usize);
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 let p = px[(y * icon.width + x) as usize];
-                rgb.extend_from_slice(&[p[0], p[1], p[2]]);
-                alpha.extend_from_slice(&[p[3], p[3], p[3]]);
+                let a = f32::from(p[3]) / 255.;
+                premul.extend_from_slice(&[
+                    (f32::from(p[0]) * a).round() as u8,
+                    (f32::from(p[1]) * a).round() as u8,
+                    (f32::from(p[2]) * a).round() as u8,
+                ]);
+                alpha_rgb.extend_from_slice(&[p[3], p[3], p[3]]);
             }
         }
         let scale = size as f32 / cw.max(ch) as f32;
         let nw = (cw as f32 * scale).round().max(1.) as u32;
         let nh = (ch as f32 * scale).round().max(1.) as u32;
-        let img = Image::new(cw, ch, rgb).resize(nw, nh);
-        let mask = Image::new(cw, ch, alpha).resize(nw, nh);
+        let img = Image::new(cw, ch, premul).resize(nw, nh);
+        let mask = Image::new(cw, ch, alpha_rgb).resize(nw, nh);
         let (w, h) = (nw as usize, nh as usize);
         let img_px = img.rgb.as_chunks::<3>().0;
         let mask_px = mask.rgb.as_chunks::<3>().0;
-        let mut points = Vec::new();
+        let mut pm = Vec::with_capacity(w * h);
+        let mut alpha = Vec::with_capacity(w * h);
+        let mut fg = Vec::new();
         for i in 0..w * h {
-            if mask_px[i][0] > 160 {
-                let p = img_px[i];
-                points.push((i, [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]));
+            let p = img_px[i];
+            let a = f32::from(mask_px[i][0]) / 255.;
+            pm.push([f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]);
+            alpha.push(a);
+            if a > 0.5 {
+                fg.push(i);
             }
         }
-        if points.len() < 16 {
+        if fg.len() < 8 {
             return None;
         }
-        let total = (points.len() * 3) as f32;
-        let mean = points.iter().map(|(_, c)| c[0] + c[1] + c[2]).sum::<f32>() / total;
-        let mut centered = Vec::with_capacity(points.len() * 3);
+        Some(ColourTemplate {
+            w,
+            h,
+            pm,
+            alpha,
+            fg,
+        })
+    }
+
+    fn composite(&self, bg: [f32; 3]) -> Option<CompositedTemplate> {
+        let len = self.w * self.h;
+        let mut rgb = Vec::with_capacity(len);
+        let mut sum = 0f32;
+        for i in 0..len {
+            let inv = 1. - self.alpha[i];
+            let c = [
+                self.pm[i][0] + inv * bg[0],
+                self.pm[i][1] + inv * bg[1],
+                self.pm[i][2] + inv * bg[2],
+            ];
+            sum += c[0] + c[1] + c[2];
+            rgb.push(c);
+        }
+        let mean = sum / (len * 3) as f32;
+        let mut centered = Vec::with_capacity(len * 3);
         let mut norm_sq = 0f32;
-        for (_, c) in &points {
+        for c in &rgb {
             for &ch_val in c {
                 let d = ch_val - mean;
                 centered.push(d);
@@ -573,60 +619,102 @@ impl ColourTemplate {
             }
         }
         let norm = norm_sq.sqrt();
-        (norm > 1e-3).then_some(ColourTemplate {
-            w,
-            h,
-            points,
+        (norm > 1e-3).then_some(CompositedTemplate {
+            w: self.w,
+            h: self.h,
+            rgb,
             centered,
             norm,
         })
     }
 
-    fn score(&self, crop: &Image, ox: usize, oy: usize) -> f32 {
+    fn score(&self, comp: &CompositedTemplate, crop: &Image, ox: usize, oy: usize) -> f32 {
         let cw = crop.width as usize;
         let px = crop.rgb.as_chunks::<3>().0;
-        let n = self.points.len() as f32;
-        let mut sum_ch = [0f32; 3];
-        let mut sum_sq_ch = [0f32; 3];
-        let mut mad = 0f32;
+        let total = (comp.w * comp.h * 3) as f32;
+        let mut sum = 0f32;
+        let mut sum_sq = 0f32;
         let mut dot = 0f32;
-        for (idx, &(i, tc)) in self.points.iter().enumerate() {
-            let (x, y) = (i % self.w, i / self.w);
-            let p = px[(oy + y) * cw + ox + x];
-            let pc = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
-            for k in 0..3 {
-                sum_ch[k] += pc[k];
-                sum_sq_ch[k] += pc[k] * pc[k];
-                mad += (pc[k] - tc[k]).abs();
-                dot += self.centered[idx * 3 + k] * pc[k];
+        let mut idx = 0usize;
+        for y in 0..comp.h {
+            let row = (oy + y) * cw + ox;
+            for x in 0..comp.w {
+                let p = px[row + x];
+                let r = f32::from(p[0]);
+                let g = f32::from(p[1]);
+                let b = f32::from(p[2]);
+                sum += r + g + b;
+                sum_sq += r * r + g * g + b * b;
+                dot += comp.centered[idx] * r
+                    + comp.centered[idx + 1] * g
+                    + comp.centered[idx + 2] * b;
+                idx += 3;
             }
         }
-        // Reject uniform card backgrounds (both white and bright green).
-        let spatial_var = (0..3)
-            .map(|k| (sum_sq_ch[k] - sum_ch[k] * sum_ch[k] / n).max(0.) / n)
-            .sum::<f32>()
-            / 3.;
-        if spatial_var.sqrt() < MIN_ITEM_SPATIAL_STD {
-            return 0.;
-        }
-        let total = n * 3.;
-        let sum_all = sum_ch[0] + sum_ch[1] + sum_ch[2];
-        let sum_sq_all = sum_sq_ch[0] + sum_sq_ch[1] + sum_sq_ch[2];
-        let var = sum_sq_all - sum_all * sum_all / total;
+        let var = sum_sq - sum * sum / total;
         if var <= 1e-3 {
             return 0.;
         }
-        let ncc = dot / (self.norm * var.sqrt());
-        let closeness = 1. - mad / (total * 255.);
-        (0.65 * ncc + 0.35 * closeness).max(0.)
+        let ncc = dot / (comp.norm * var.sqrt());
+        let mut fg_mad = 0f32;
+        for &i in &self.fg {
+            let (x, y) = (i % comp.w, i / comp.w);
+            let p = px[(oy + y) * cw + ox + x];
+            let tc = comp.rgb[i];
+            fg_mad += (f32::from(p[0]) - tc[0]).abs()
+                + (f32::from(p[1]) - tc[1]).abs()
+                + (f32::from(p[2]) - tc[2]).abs();
+        }
+        let fg_close = 1. - fg_mad / ((self.fg.len() * 3) as f32 * 255.);
+        (0.65 * ncc + 0.35 * fg_close).max(0.)
     }
 }
 
+/// Estimates the flat card background colour from the crop's top and left edges.
+fn estimate_card_bg(crop: &Image) -> [f32; 3] {
+    let (w, h) = (crop.width as usize, crop.height as usize);
+    let px = crop.rgb.as_chunks::<3>().0;
+    let mut rs = Vec::new();
+    let mut gs = Vec::new();
+    let mut bs = Vec::new();
+    for y in 0..h.min(2) {
+        for x in 0..w {
+            let p = px[y * w + x];
+            rs.push(p[0]);
+            gs.push(p[1]);
+            bs.push(p[2]);
+        }
+    }
+    for y in 2..h {
+        for x in 0..w.min(2) {
+            let p = px[y * w + x];
+            rs.push(p[0]);
+            gs.push(p[1]);
+            bs.push(p[2]);
+        }
+    }
+    let median = |v: &mut Vec<u8>| -> f32 {
+        if v.is_empty() {
+            return 0.;
+        }
+        v.sort_unstable();
+        f32::from(v[v.len() / 2])
+    };
+    [median(&mut rs), median(&mut gs), median(&mut bs)]
+}
+
+struct ItemEntry {
+    name: String,
+    coarse: Vec<ColourTemplate>,
+    full: Vec<ColourTemplate>,
+}
+
 /// Colour-aware matcher for un-tinted held-item icons on the Box left rail.
-/// Mega Stones and Berries share identical silhouettes, so matching uses
-/// masked RGB normalized cross-correlation and direct colour closeness.
+/// Composites premultiplied RGBA icons onto each card's detected background
+/// colour so hollow ribbons (Expert Belt, Choice Specs) and round stones match
+/// both silhouette and foreground colours on grey and bright-green cards alike.
 pub struct ItemMatcher {
-    items: Vec<(String, Vec<ColourTemplate>)>,
+    items: Vec<ItemEntry>,
     shrink: f32,
 }
 
@@ -635,11 +723,23 @@ impl ItemMatcher {
         let items = icons
             .iter()
             .filter_map(|icon| {
-                let templates: Vec<ColourTemplate> = sizes
+                let coarse: Vec<ColourTemplate> = sizes
                     .iter()
                     .filter_map(|s| ColourTemplate::new(icon, (s * shrink).round() as u32))
                     .collect();
-                (!templates.is_empty()).then(|| (icon.name.clone(), templates))
+                let full: Vec<ColourTemplate> = if shrink < 0.99 {
+                    sizes
+                        .iter()
+                        .filter_map(|s| ColourTemplate::new(icon, s.round() as u32))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                (!coarse.is_empty()).then(|| ItemEntry {
+                    name: icon.name.clone(),
+                    coarse,
+                    full,
+                })
             })
             .collect();
         ItemMatcher { items, shrink }
@@ -652,47 +752,113 @@ impl ItemMatcher {
     pub fn rank(&self, crop: &Image, top: usize) -> Vec<IconMatch> {
         let w = (crop.width as f32 * self.shrink).round().max(1.) as u32;
         let h = (crop.height as f32 * self.shrink).round().max(1.) as u32;
-        let small = crop.resize(w, h);
+        let small = if self.shrink < 0.99 {
+            crop.resize(w, h)
+        } else {
+            crop.clone()
+        };
+        let bg = estimate_card_bg(&small);
+        let max_dist_sq = small
+            .rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| {
+                let dr = f32::from(p[0]) - bg[0];
+                let dg = f32::from(p[1]) - bg[1];
+                let db = f32::from(p[2]) - bg[2];
+                dr * dr + dg * dg + db * db
+            })
+            .fold(0f32, f32::max);
+        if max_dist_sq < MIN_ITEM_BG_DIST * MIN_ITEM_BG_DIST {
+            return Vec::new();
+        }
         let (cw, ch) = (small.width as usize, small.height as usize);
-        let mut ranked: Vec<IconMatch> = matching_pool().install(|| {
+        let mut hits: Vec<(usize, f32, usize, usize)> = matching_pool().install(|| {
             self.items
                 .par_iter()
-                .map(|(name, templates)| {
-                    let mut best = 0f32;
-                    for t in templates {
+                .enumerate()
+                .map(|(idx, entry)| {
+                    let mut best = (0f32, 0usize, 0usize);
+                    for t in &entry.coarse {
                         if t.w > cw || t.h > ch {
                             continue;
                         }
+                        let Some(comp) = t.composite(bg) else {
+                            continue;
+                        };
                         let (max_x, max_y) = (cw - t.w, ch - t.h);
-                        let mut coarse = (0f32, 0, 0);
                         for oy in (0..=max_y).step_by(2) {
                             for ox in (0..=max_x).step_by(2) {
-                                let s = t.score(&small, ox, oy);
-                                if s > coarse.0 {
-                                    coarse = (s, ox, oy);
+                                let s = t.score(&comp, &small, ox, oy);
+                                if s > best.0 {
+                                    best = (s, ox, oy);
                                 }
                             }
                         }
-                        best = best.max(coarse.0);
-                        if coarse.0 > 0.4 {
-                            let (cx, cy) = (coarse.1, coarse.2);
+                        if self.shrink >= 0.99 && best.0 > 0.4 {
+                            let (cx, cy) = (best.1, best.2);
                             for oy in cy.saturating_sub(1)..=(cy + 1).min(max_y) {
                                 for ox in cx.saturating_sub(1)..=(cx + 1).min(max_x) {
-                                    best = best.max(t.score(&small, ox, oy));
+                                    let s = t.score(&comp, &small, ox, oy);
+                                    if s > best.0 {
+                                        best = (s, ox, oy);
+                                    }
                                 }
+                            }
+                        }
+                    }
+                    (idx, best.0, best.1, best.2)
+                })
+                .collect()
+        });
+        hits.sort_by(|a, b| b.1.total_cmp(&a.1));
+        if self.shrink < 0.99 {
+            let refine_n = top.max(6).min(hits.len());
+            let (fw, fh) = (crop.width as usize, crop.height as usize);
+            let inv_scale = 1. / self.shrink;
+            let mut refined: Vec<IconMatch> = hits[..refine_n]
+                .iter()
+                .map(|&(idx, coarse_score, cox, coy)| {
+                    let entry = &self.items[idx];
+                    let mut best = 0f32;
+                    let fx = (cox as f32 * inv_scale).round() as usize;
+                    let fy = (coy as f32 * inv_scale).round() as usize;
+                    for t in &entry.full {
+                        if t.w > fw || t.h > fh {
+                            continue;
+                        }
+                        let Some(comp) = t.composite(bg) else {
+                            continue;
+                        };
+                        let (max_x, max_y) = (fw - t.w, fh - t.h);
+                        let x_lo = fx.saturating_sub(4).min(max_x);
+                        let x_hi = (fx + 4).min(max_x);
+                        let y_lo = fy.saturating_sub(4).min(max_y);
+                        let y_hi = (fy + 4).min(max_y);
+                        for oy in y_lo..=y_hi {
+                            for ox in x_lo..=x_hi {
+                                best = best.max(t.score(&comp, crop, ox, oy));
                             }
                         }
                     }
                     IconMatch {
-                        name: name.clone(),
-                        score: best,
+                        name: entry.name.clone(),
+                        score: if best > 0. { best } else { coarse_score },
                     }
                 })
-                .collect()
-        });
-        ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
-        ranked.truncate(top);
-        ranked
+                .collect();
+            refined.sort_by(|a, b| b.score.total_cmp(&a.score));
+            refined.truncate(top);
+            return refined;
+        }
+        hits.truncate(top);
+        hits.into_iter()
+            .map(|(idx, score, _, _)| IconMatch {
+                name: self.items[idx].name.clone(),
+                score,
+            })
+            .collect()
     }
 }
 
@@ -865,6 +1031,55 @@ mod tests {
         let blank = Image::new(cw, ch, [155u8, 220, 45].repeat((cw * ch) as usize));
         let blank_ranked = matcher.rank(&blank, 2);
         assert!(!is_sure_item(&blank_ranked), "{blank_ranked:?}");
+
+        // Hollow dark ribbons with almost identical silhouettes (e.g. Expert Belt vs Black Belt)
+        // must separate cleanly at full-resolution refinement without tripping over flat dark fills.
+        let ribbon = |name: &str, jagged: bool| -> IconRgba {
+            let (w, h) = (48u32, 48u32);
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let top_bar = (6..=15).contains(&y) && (8..=40).contains(&x);
+                    let diag = (8..=40).contains(&x)
+                        && (y as i32 - (12 + (40 - x as i32) * 24 / 32)).abs() <= 4;
+                    let bot_bar = (33..=42).contains(&y) && (8..=40).contains(&x);
+                    let tips = jagged
+                        && (((2..=6).contains(&y) && (x == 10 || x == 14 || x == 18))
+                            || ((42..=46).contains(&y) && (x == 30 || x == 34 || x == 38)));
+                    if top_bar || diag || bot_bar || tips {
+                        let i = ((y * w + x) * 4) as usize;
+                        rgba[i..i + 4].copy_from_slice(&[72, 68, 78, 255]);
+                    }
+                }
+            }
+            IconRgba {
+                name: name.into(),
+                width: w,
+                height: h,
+                rgba,
+            }
+        };
+        let expert = ribbon("expert-belt", true);
+        let black = ribbon("black-belt", false);
+        let ribbon_matcher = ItemMatcher::new(&[expert.clone(), black], &[48.], 0.5);
+        let (rw, rh) = (80u32, 80u32);
+        let mut rrgb = Vec::with_capacity((rw * rh * 3) as usize);
+        for y in 0..rh {
+            for x in 0..rw {
+                let (ix, iy) = (x.wrapping_sub(16), y.wrapping_sub(14));
+                if ix < expert.width && iy < expert.height {
+                    let p = ((iy * expert.width + ix) * 4) as usize;
+                    if expert.rgba[p + 3] > 128 {
+                        rrgb.extend_from_slice(&expert.rgba[p..p + 3]);
+                        continue;
+                    }
+                }
+                rrgb.extend_from_slice(&[230, 224, 242]);
+            }
+        }
+        let rranked = ribbon_matcher.rank(&Image::new(rw, rh, rrgb), 2);
+        assert_eq!(rranked[0].name, "expert-belt", "{rranked:?}");
+        assert!(is_sure_item(&rranked), "{rranked:?}");
     }
 
     #[test]

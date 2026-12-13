@@ -1604,9 +1604,14 @@ fn scan_names(
     let Ok(read) = read else {
         return;
     };
-    if !read.team_items.is_empty()
+    if (!read.team_species.is_empty() || !read.team_items.is_empty())
         && let Ok(mut s) = scan.lock()
     {
+        if create_items {
+            for sp in &read.team_species {
+                s.ensure_member(sp);
+            }
+        }
         for (sp, item) in &read.team_items {
             s.set_item(sp, item.clone(), create_items);
         }
