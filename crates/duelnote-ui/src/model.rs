@@ -457,6 +457,8 @@ pub struct LiveData {
     pub your_moves_by_slot: Vec<Vec<String>>,
     /// Set once the battle is over.
     pub result: Option<BattleResult>,
+    /// When 2+ saved teams still tie after Team Preview ended without a pick.
+    pub ambiguous_teams: Vec<MatchedTeamOption>,
 }
 
 /// What the live watcher reports.

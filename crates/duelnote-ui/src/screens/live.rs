@@ -75,6 +75,8 @@ pub struct LiveView {
     /// Text filter for the vertical multi-team match picker modal (when 4+ teams tie).
     picker_search: Option<Entity<InputState>>,
     _picker_changes: Option<Subscription>,
+    /// Show the vertical team picker modal during an active battle when opened from the banner.
+    battle_picker_open: bool,
     /// Show every threat in `Watch for` instead of only the top 3.
     show_all_threats: bool,
     on_paste_team: Option<Callback>,
@@ -106,6 +108,7 @@ impl LiveView {
             species: None,
             picker_search: None,
             _picker_changes: None,
+            battle_picker_open: false,
             show_all_threats: false,
             on_paste_team: None,
         }
@@ -603,21 +606,29 @@ impl LiveView {
             )
             .child(theirs)
             .when(!p.ambiguous_teams.is_empty(), |el| {
-                el.child(self.team_picker_modal(p, cx))
+                el.child(self.team_picker_modal(
+                    &p.ambiguous_teams,
+                    "Still watching opponent preview in background",
+                    cx,
+                ))
             })
             .into_any_element()
     }
 
     /// Centred vertical scrollable modal asking which saved team is being
     /// played when 2+ teams match all Pokémon and held items on screen.
-    fn team_picker_modal(&self, p: &PreviewData, cx: &mut Context<Self>) -> AnyElement {
+    fn team_picker_modal(
+        &self,
+        ambiguous: &[crate::model::MatchedTeamOption],
+        bg_status: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let query = self
             .picker_search
             .as_ref()
             .map(|i| i.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
-        let filtered: Vec<_> = p
-            .ambiguous_teams
+        let filtered: Vec<_> = ambiguous
             .iter()
             .filter(|t| {
                 query.is_empty()
@@ -632,7 +643,7 @@ impl LiveView {
             })
             .cloned()
             .collect();
-        let total = p.ambiguous_teams.len();
+        let total = ambiguous.len();
         let mut cards = div().flex().flex_col().gap(space::S3);
         for cand in filtered {
             let tid = cand.id;
@@ -643,6 +654,10 @@ impl LiveView {
                 if let Some(prev) = this.preview.as_mut() {
                     prev.ambiguous_teams.clear();
                 }
+                if let Some(d) = this.data.as_mut() {
+                    d.ambiguous_teams.clear();
+                }
+                this.battle_picker_open = false;
                 cx.notify();
             });
             let record = if cand.wins + cand.losses > 0 {
@@ -766,7 +781,7 @@ impl LiveView {
                                     .child(
                                         div()
                                             .type_style(text::PILL, text::REGULAR, color::HP_OK)
-                                            .child("Still watching opponent preview in background"),
+                                            .child(bg_status.to_string()),
                                     ),
                             ),
                     )
@@ -1109,6 +1124,7 @@ fn demo_data() -> LiveData {
         your_moves: Vec::new(),
         your_moves_by_slot: Vec::new(),
         result: None,
+        ambiguous_teams: Vec::new(),
     }
 }
 
@@ -1470,6 +1486,7 @@ fn demo_doubles_data() -> LiveData {
             ],
         ],
         result: None,
+        ambiguous_teams: Vec::new(),
     }
 }
 
@@ -2174,7 +2191,7 @@ fn watch(
         .items_center()
         .justify_between()
         .gap(space::S3)
-        .child(watch_label(demo, cue))
+        .child(div().flex_1().min_w_0().child(watch_label(demo, cue)))
         .when(total > 3, |el| {
             let label = if show_all {
                 "Show top".to_string()
@@ -2494,6 +2511,24 @@ impl LiveView {
             .child(side(
                 "you-col",
                 div()
+                    .when(!data.ambiguous_teams.is_empty(), |el| {
+                        let open = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+                            this.battle_picker_open = true;
+                            cx.notify();
+                        });
+                        el.child(
+                            NoticeCard::new(
+                                format!("{} saved teams match this team", data.ambiguous_teams.len()),
+                                "Pick the one you're playing to unlock live damage ranges and link this battle.",
+                            )
+                            .action(
+                                Button::new("live-open-team-picker", "Choose team")
+                                    .primary()
+                                    .compact()
+                                    .on_click(open),
+                            ),
+                        )
+                    })
                     .child(side_cards(
                         e,
                         bp,
@@ -2836,6 +2871,19 @@ impl Render for LiveView {
                     .flex_col()
                     .child(bar)
                     .child(body),
+            )
+            .when_some(
+                self.battle_picker_open
+                    .then(|| self.data.as_ref().map(|d| d.ambiguous_teams.clone()))
+                    .flatten()
+                    .filter(|list| !list.is_empty()),
+                |el, list| {
+                    el.child(self.team_picker_modal(
+                        &list,
+                        "Still tracking the battle in background",
+                        cx,
+                    ))
+                },
             )
     }
 }

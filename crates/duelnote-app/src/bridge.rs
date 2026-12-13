@@ -293,6 +293,7 @@ pub fn live_data_with(
         your_moves: your_moves_by_slot.first().cloned().unwrap_or_default(),
         your_moves_by_slot,
         result: now.ended.then(|| result(now.outcome)),
+        ambiguous_teams: Vec::new(),
     }
 }
 

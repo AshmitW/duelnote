@@ -812,6 +812,7 @@ fn run(
     let live_scan = Scan::default();
     let mut picked_team: Option<i64> = None;
     let mut ambiguous_team = false;
+    let mut ambiguous_ids_live: Vec<i64> = Vec::new();
     let mut events: Vec<Event> = Vec::new();
     let mut started_at = now_ms();
     // A recording is read once; after that the watcher waits for a new choice.
@@ -955,6 +956,7 @@ fn run(
                     Pick::Team(id) => {
                         picked_team = Some(id);
                         ambiguous_team = false;
+                        ambiguous_ids_live.clear();
                         preview_cache = None;
                         team_just_picked = true;
                     }
@@ -1128,6 +1130,7 @@ fn run(
                             looked_up.clear();
                             picked_team = None;
                             ambiguous_team = false;
+                            ambiguous_ids_live.clear();
                             if let Ok(mut s) = live_scan.lock() {
                                 s.clear();
                             }
@@ -1195,6 +1198,7 @@ fn run(
                         looked_up.clear();
                         picked_team = None;
                         ambiguous_team = false;
+                        ambiguous_ids_live.clear();
                         if let Ok(mut s) = live_scan.lock() {
                             s.clear();
                         }
@@ -1237,10 +1241,12 @@ fn run(
                             let matches = matching_teams_for_preview(&teams, &scanned_team);
                             if matches.len() >= 2 {
                                 ambiguous_team = true;
-                                ambiguous_ids = matches;
+                                ambiguous_ids = matches.clone();
+                                ambiguous_ids_live = matches;
                                 None
                             } else if let Some(&id) = matches.first() {
                                 ambiguous_team = false;
+                                ambiguous_ids_live.clear();
                                 teams.iter().find(|t| t.id == id).and_then(|t| {
                                     Some((
                                         format!("{}, matched from preview", t.name),
@@ -1421,6 +1427,21 @@ fn run(
                             live_speed_rows(&order)
                         })
                         .unwrap_or_default();
+                    if ambiguous_team
+                        && !ambiguous_ids_live.is_empty()
+                        && let Some(s) = store.as_ref()
+                    {
+                        data.ambiguous_teams = matched_team_options(
+                            &ambiguous_ids_live,
+                            &teams,
+                            &s.list().unwrap_or_default(),
+                            &s.battle_teams().unwrap_or_default(),
+                            &s.tags().unwrap_or_default(),
+                            &s.team_tag_ids().unwrap_or_default(),
+                            Timestamp::now(),
+                            &jiff::tz::TimeZone::system(),
+                        );
+                    }
                     if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
                         return;
                     }
