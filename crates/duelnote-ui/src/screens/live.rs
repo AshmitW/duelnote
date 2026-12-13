@@ -1335,7 +1335,7 @@ fn side_cards(
 
 fn options(epoch: u64, bp: Breakpoint, data: &LiveData, demo: bool) -> Div {
     let row = bp == Breakpoint::Narrow;
-    if let Some(panel) = &data.panel {
+    if let Some(panel) = data.panel.as_ref().filter(|p| !p.options.is_empty()) {
         return live_options(epoch, row, data.doubles, panel);
     }
     if !demo {

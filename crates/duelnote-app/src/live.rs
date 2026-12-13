@@ -1324,28 +1324,30 @@ fn run(
                             .unwrap_or_default(),
                     });
                 }
-                let panels = calc
-                    .as_ref()
-                    .zip(team.as_ref())
-                    .map(|(c, (_, t))| panels_for(c, t, &pipeline))
-                    .unwrap_or_default();
-                let mut data = live_data(&events, panels, book.as_ref());
-                let own = team
-                    .as_ref()
-                    .map(|(_, t)| t.iter().map(|m| m.species.clone()).collect())
-                    .unwrap_or_else(|| saved_species(&teams));
-                offer_likely(&mut data, pipeline.state(), calc.as_ref(), &own);
-                fill_slot_moves(
-                    &mut data,
-                    team.as_ref().map(|(_, t)| t.as_slice()),
-                    &live_scan,
-                );
-                data.speed_cue = calc
-                    .as_ref()
-                    .zip(team.as_ref())
-                    .and_then(|(c, (_, t))| speed_cue(pipeline.state(), t, &c.book, &c.calc));
-                if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
-                    return;
+                if !duelnote_battle::storage::is_preview_only(&events) {
+                    let panels = calc
+                        .as_ref()
+                        .zip(team.as_ref())
+                        .map(|(c, (_, t))| panels_for(c, t, &pipeline))
+                        .unwrap_or_default();
+                    let mut data = live_data(&events, panels, book.as_ref());
+                    let own = team
+                        .as_ref()
+                        .map(|(_, t)| t.iter().map(|m| m.species.clone()).collect())
+                        .unwrap_or_else(|| saved_species(&teams));
+                    offer_likely(&mut data, pipeline.state(), calc.as_ref(), &own);
+                    fill_slot_moves(
+                        &mut data,
+                        team.as_ref().map(|(_, t)| t.as_slice()),
+                        &live_scan,
+                    );
+                    data.speed_cue = calc
+                        .as_ref()
+                        .zip(team.as_ref())
+                        .and_then(|(c, (_, t))| speed_cue(pipeline.state(), t, &c.book, &c.calc));
+                    if tx.send(LiveUpdate::Battle(Box::new(data))).is_err() {
+                        return;
+                    }
                 }
             }
         }
